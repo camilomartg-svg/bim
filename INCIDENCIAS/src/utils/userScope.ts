@@ -284,6 +284,10 @@ export function isTypeAllowedForBranch(
   typeScope: IssueTypeScope = 'GLOBAL',
   userBranch: UserBranchScope = 'NONE'
 ): boolean {
+  if (userBranch === 'ADMIN') {
+    return true;
+  }
+
   // Las incidencias que son globales le salen a todos los usuarios
   if (typeScope === 'GLOBAL') {
     return true;

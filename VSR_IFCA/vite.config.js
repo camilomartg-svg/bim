@@ -267,15 +267,17 @@ const syncIfcbPlugin = () => {
         ];
 
         targetDirs.forEach(td => {
-          if (!fs.existsSync(td)) fs.mkdirSync(td, { recursive: true });
-          if (fs.existsSync(ifcaAssetsDir)) {
-            const files = fs.readdirSync(ifcaAssetsDir);
-            for (const file of files) {
-              try {
-                fs.copyFileSync(path.join(ifcaAssetsDir, file), path.join(td, file));
-              } catch (copyErr) {}
+          try {
+            if (!fs.existsSync(td)) fs.mkdirSync(td, { recursive: true });
+            if (fs.existsSync(ifcaAssetsDir)) {
+              const files = fs.readdirSync(ifcaAssetsDir);
+              for (const file of files) {
+                try {
+                  fs.copyFileSync(path.join(ifcaAssetsDir, file), path.join(td, file));
+                } catch (copyErr) {}
+              }
             }
-          }
+          } catch (dirErr) {}
         });
 
         const targetHtmls = [
@@ -285,12 +287,14 @@ const syncIfcbPlugin = () => {
         ];
 
         targetHtmls.forEach(th => {
-          if (!fs.existsSync(th)) return;
-          let html = fs.readFileSync(th, 'utf8');
-          html = html.replace(/src="\.\/assets\/main-[^"]+\.js(?:\?[^"]*)?"/, `src="${jsSrc}"`);
-          if (cssHref) html = html.replace(/href="\.\/assets\/main-[^"]+\.css"/, `href="${cssHref}"`);
-          if (vpHref) html = html.replace(/href="\.\/assets\/viewpoints-manager-[^"]+\.js"/, `href="${vpHref}"`);
-          fs.writeFileSync(th, html, 'utf8');
+          try {
+            if (!fs.existsSync(th)) return;
+            let html = fs.readFileSync(th, 'utf8');
+            html = html.replace(/src="\.\/assets\/main-[^"]+\.js(?:\?[^"]*)?"/, `src="${jsSrc}"`);
+            if (cssHref) html = html.replace(/href="\.\/assets\/main-[^"]+\.css"/, `href="${cssHref}"`);
+            if (vpHref) html = html.replace(/href="\.\/assets\/viewpoints-manager-[^"]+\.js"/, `href="${vpHref}"`);
+            fs.writeFileSync(th, html, 'utf8');
+          } catch (htmlErr) {}
         });
         console.log('[Sync] Successfully synchronized build to VSR_IFCB.');
       } catch (e) {

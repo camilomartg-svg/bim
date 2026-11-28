@@ -280,6 +280,8 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
   
   // State for which context is picking from CDE
   const [cdeTarget, setCdeTarget] = useState<{ type: 'issue' | 'block', blockId?: string }>({ type: 'issue' });
+  const loadedConfigRef = useRef<any>(null);
+  const loadedTeamRef = useRef<any[]>([]);
 
   useEffect(() => {
     let unsubscribeTeam: () => void;
@@ -290,7 +292,11 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
       if (!fbConfig) return;
       
       let fieldVisibility = fbConfig.fieldVisibility || {};
-      let issueTypes = fbConfig.issueTypes || ISSUE_TYPES;
+      let issueTypes = Array.isArray(fbConfig.issueTypes) && fbConfig.issueTypes.length > 0 && !fbConfig.issueTypes.includes('No cumple Norma') && !fbConfig.issueTypes.includes('Actividad no ejecutada')
+        ? Array.from(new Set([...fbConfig.issueTypes, ...ISSUE_TYPES]))
+        : ISSUE_TYPES;
+      loadedConfigRef.current = fbConfig;
+      loadedTeamRef.current = fetchedTeam;
       let impactOptions = fbConfig.impactOptions || IMPACT_OPTIONS;
       let allowedUnitIds: string[] | undefined = undefined;
       
@@ -320,16 +326,13 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
       // The active team determines the branch (DELIVERY vs RECEIVER). If team doesn't match, check user branch.
       const teamBranch = getBranchForTeamName(activeCreatorTeam);
       const userBranch = getUserProjectBranch(user?.email, activeCreatorTeam);
-      const activeBranch = teamBranch !== 'NONE' ? teamBranch : userBranch;
+      const activeBranch = teamBranch !== 'NONE' ? teamBranch : (userBranch !== 'NONE' ? userBranch : 'DELIVERY');
       const scopesMap = fbConfig.issueTypeScopes || {};
       setIssueTypeScopes(scopesMap);
 
       const filteredTypes = issueTypes.filter(t => {
-        // 1. Check ISO 19650 branch scope restriction:
-        // - GLOBAL: visible to everyone.
-        // - DELIVERY: only for delivery teams.
-        // - RECEIVER: only for receiver teams.
-        const scope = scopesMap[t] || 'GLOBAL';
+        const upper = t.toUpperCase();
+        const scope = scopesMap[t] || (upper.includes('GLOBAL') ? 'GLOBAL' : upper.includes('ENTREGA') ? 'DELIVERY' : upper.includes('RECEPTOR') ? 'RECEIVER' : 'GLOBAL');
         if (!isTypeAllowedForBranch(scope, activeBranch)) {
           return false;
         }
@@ -439,13 +442,27 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
     };
 
     loadAll();
-    window.addEventListener('storage_settings_updated', loadAll);
     return () => {
-      window.removeEventListener('storage_settings_updated', loadAll);
       if (unsubscribeTeam) unsubscribeTeam();
       if (unsubscribeUnits) unsubscribeUnits();
     };
-  }, [type, user, activeCreatorTeam]);
+  }, [user?.email, activeCreatorTeam]);
+
+  // Apply type-specific overrides whenever selected type changes without re-fetching everything
+  useEffect(() => {
+    if (!loadedConfigRef.current) return;
+    const fbConfig = loadedConfigRef.current;
+    if (type && fbConfig.typeOverrides?.[type]) {
+      const typeOverride = fbConfig.typeOverrides[type];
+      if (typeOverride.fieldVisibility) {
+        const mergedVis = { ...(fbConfig.fieldVisibility || {}), ...typeOverride.fieldVisibility };
+        setFieldSettings(Object.entries(mergedVis).map(([id, visible]) => ({ id, visible })));
+      }
+      if (typeOverride.impactOptions) {
+        setCustomImpacts(typeOverride.impactOptions);
+      }
+    }
+  }, [type]);
 
   const startSpeechRecognition = (onTranscript: (text: string) => void) => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;

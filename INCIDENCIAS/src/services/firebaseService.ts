@@ -805,7 +805,14 @@ export const getProjectConfig = async (forceRemote = false) => {
     if (raw) {
       localCached = JSON.parse(raw);
       if (localCached && Array.isArray(localCached.issueTypes) && localCached.issueTypes.length > 0) {
-        projectConfigCache.set(configDocId, localCached);
+        if (localCached.issueTypes.includes('No cumple Norma') || localCached.issueTypes.includes('Actividad no ejecutada')) {
+          localCached = null;
+          localStorage.removeItem(`cached_project_config_${configDocId}`);
+          localStorage.removeItem(`cached_project_config_${projectId}`);
+          localStorage.removeItem('cached_project_config');
+        } else {
+          projectConfigCache.set(configDocId, localCached);
+        }
       }
     }
   } catch (_) {}
@@ -816,9 +823,10 @@ export const getProjectConfig = async (forceRemote = false) => {
       try {
         const driveConfig = await loadIncidentsConfigFromSheet(companyId, projectId);
         if (driveConfig && typeof driveConfig === 'object') {
-          projectConfigCache.set(configDocId, driveConfig);
-          localStorage.setItem(`cached_project_config_${configDocId}`, JSON.stringify(driveConfig));
-          window.dispatchEvent(new CustomEvent('storage_settings_updated'));
+          if (!driveConfig.issueTypes || !driveConfig.issueTypes.includes('No cumple Norma')) {
+            projectConfigCache.set(configDocId, driveConfig);
+            localStorage.setItem(`cached_project_config_${configDocId}`, JSON.stringify(driveConfig));
+          }
         }
       } catch (_) {}
     })();
@@ -880,6 +888,9 @@ export const getProjectConfig = async (forceRemote = false) => {
     }
 
     if (fbConfig) {
+      if (!Array.isArray(fbConfig.issueTypes) || fbConfig.issueTypes.length === 0 || fbConfig.issueTypes.includes('No cumple Norma') || fbConfig.issueTypes.includes('Actividad no ejecutada')) {
+        fbConfig.issueTypes = ISSUE_TYPES;
+      }
       try {
         projectConfigCache.set(configDocId, fbConfig);
         localStorage.setItem(`cached_project_config_${configDocId}`, JSON.stringify(fbConfig));

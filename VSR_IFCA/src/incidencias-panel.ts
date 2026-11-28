@@ -583,6 +583,15 @@ export class IncidenciasPanel {
       if (this.customWidth >= 960) this.customWidth = 720;
     }
     this.resolveUrlContext();
+    try {
+      const keys = ['cached_project_config', `cached_project_config_${this.projectId}`, `cached_project_config_${this.companyId}_${this.projectId}`];
+      for (const k of keys) {
+        const val = localStorage.getItem(k);
+        if (val && (val.includes('No cumple Norma') || val.includes('Actividad no ejecutada'))) {
+          localStorage.removeItem(k);
+        }
+      }
+    } catch (_) {}
     this.initBroadcastSync();
     this.loadProjectConfig().catch(() => {});
     this.loadFromLocalStorage();
@@ -599,7 +608,9 @@ export class IncidenciasPanel {
       const refreshed = this.issues.find(i => i.id === this.selectedIssue!.id);
       if (refreshed) this.selectedIssue = refreshed;
     }
-    this.render();
+    if (!this.isCreatingIssue) {
+      this.render();
+    }
   }
 
   public openCreateIssueModal() {
@@ -739,7 +750,9 @@ export class IncidenciasPanel {
       const refreshed = this.issues.find(i => i.id === this.selectedIssue!.id);
       if (refreshed) this.selectedIssue = refreshed;
     }
-    this.render();
+    if (!this.isCreatingIssue) {
+      this.render();
+    }
   }
 
   private projectConfig: any = null;
@@ -748,30 +761,19 @@ export class IncidenciasPanel {
     if (this.projectConfig) return this.projectConfig;
     const cacheKey = `cached_project_config_${this.companyId}_${this.projectId}`;
     try {
-      const raw = localStorage.getItem(cacheKey) || localStorage.getItem(`cached_project_config_${this.projectId}`);
+      const raw = localStorage.getItem(cacheKey) || localStorage.getItem(`cached_project_config_${this.projectId}`) || localStorage.getItem('cached_project_config');
       if (raw) {
-        this.projectConfig = JSON.parse(raw);
-        return this.projectConfig;
-      }
-    } catch (_) {}
-
-    try {
-      const res = await fetch(`${DRIVE_GATEWAY_URL}?action=text&id=1NiQ-B8YAIHWeaDNK7wTbWLjOloTSlTML`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.text) {
-          this.projectConfig = JSON.parse(data.text);
-          try {
-            localStorage.setItem(cacheKey, JSON.stringify(this.projectConfig));
-            localStorage.setItem(`cached_project_config_${this.projectId}`, JSON.stringify(this.projectConfig));
-            localStorage.setItem('cached_project_config', JSON.stringify(this.projectConfig));
-          } catch (_) {}
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.issueTypes) && (parsed.issueTypes.includes('No cumple Norma') || parsed.issueTypes.includes('Actividad no ejecutada'))) {
+          localStorage.removeItem(cacheKey);
+          localStorage.removeItem(`cached_project_config_${this.projectId}`);
+          localStorage.removeItem('cached_project_config');
+        } else if (parsed) {
+          this.projectConfig = parsed;
           return this.projectConfig;
         }
       }
-    } catch (e) {
-      console.warn('Could not load project config in incidencias-panel:', e);
-    }
+    } catch (_) {}
     return null;
   }
 
@@ -942,7 +944,9 @@ export class IncidenciasPanel {
       console.warn('[IncidenciasPanel] Remote sync warning, using local cache:', err);
     } finally {
       this.isSyncing = false;
-      this.render();
+      if (!this.isCreatingIssue) {
+        this.render();
+      }
     }
   }
 
@@ -1148,6 +1152,18 @@ export class IncidenciasPanel {
     }
 
     if (this.isCreatingIssue) {
+      const existingIframe = this.container.querySelector('#nora-create-issue-iframe');
+      if (existingIframe) {
+        const maxBtn = this.container.querySelector('#btn-inc-maximize');
+        if (maxBtn) {
+          maxBtn.className = `nora-inc-btn-icon ${this.isMaximized ? 'active' : ''}`;
+          maxBtn.title = this.isMaximized ? 'Restaurar tamaño del panel' : 'Maximizar a pantalla completa';
+          const iconSpan = maxBtn.querySelector('.material-symbols-outlined');
+          if (iconSpan) iconSpan.textContent = this.isMaximized ? 'fullscreen_exit' : 'fullscreen';
+        }
+        return;
+      }
+
       this.resolveUrlContext();
       this.initIframeMessageListener();
 
