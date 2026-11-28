@@ -3184,9 +3184,9 @@ body.dark-mode .right-tab-btn#right-tab-incidencias.active {
   border-bottom: 2px solid #fbbf24;
 }
 
-#properties-panel:not(.incidencias-mode):not(.incidencias-expanded):not(.incidencias-maximized) {
-  width: min(86vw, 360px);
-  max-width: 450px;
+#properties-panel:not(.incidencias-mode):not(.incidencias-expanded):not(.incidencias-maximized):not(.split-mode) {
+  width: 320px !important;
+  max-width: 360px !important;
 }
 
 #properties-panel.incidencias-mode {

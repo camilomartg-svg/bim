@@ -15,6 +15,7 @@ import './style.css';
 import { loadSecurityContext, isUserAuthorizedForFile, getUserEffectivePermissions, getStatusMatchesForFile } from './securityUtils';
 import { NoraAIWidget, NoraAIAction } from './nora-ai-widget';
 import { IncidenciasPanel } from './incidencias-panel';
+import './status-charts-module';
 import {
     COMMERCIAL_SHEET_PRESETS,
     extractModularWallPieces,
@@ -10602,7 +10603,6 @@ function initQuantitiesPanel() {
                     updateSelectedRowsInUI();
                     updateBulkActionBar();
                     highlightSelectionInViewer(all);
-                    renderTableData(all);
                 });
             });
 
@@ -12714,6 +12714,9 @@ function initStatusPanel() {
             sPanel.classList.remove('closed');
             toggleBtn.classList.add('active');
             renderStatusContent();
+            if (typeof (window as any).openStatusCharts === 'function') {
+                (window as any).openStatusCharts(extractAllElements());
+            }
             if (!firstLoadDone) {
                 firstLoadDone = true;
                 syncWithRemote();
@@ -12724,6 +12727,9 @@ function initStatusPanel() {
             const icon = maxBtn?.querySelector('.material-symbols-outlined');
             if (icon) icon.textContent = 'fullscreen';
             toggleBtn.classList.remove('active');
+            if (typeof (window as any).closeStatusCharts === 'function') {
+                (window as any).closeStatusCharts();
+            }
             stopTimelinePlayback();
             selectedTimelineDate = null;
             timelineIndex = null;
@@ -12743,6 +12749,9 @@ function initStatusPanel() {
             const icon = maxBtn?.querySelector('.material-symbols-outlined');
             if (icon) icon.textContent = 'fullscreen';
             toggleBtn.classList.remove('active');
+            if (typeof (window as any).closeStatusCharts === 'function') {
+                (window as any).closeStatusCharts();
+            }
             stopTimelinePlayback();
             selectedTimelineDate = null;
             timelineIndex = null;
@@ -12920,14 +12929,14 @@ function initStatusPanel() {
     function renderTableData(elements: any[]) {
         if (!contentArea) return;
 
+        (window as any).__noraExtractAllElements = extractAllElements;
+        (window as any).applyStatusColorizationToViewerGlobal = (els: any[]) => applyStatusColorizationToViewer(els);
+        (window as any).__noraHighlighter = highlighter;
+
         let filtered = elements;
 
-        // 1. Filtrado prioritario por selección activa en 3D (Requerimiento 3)
-        if (selectedElementIds.length > 0) {
-            const selSet = new Set(selectedElementIds.map(Number));
-            filtered = filtered.filter(e => selSet.has(Number(e.expressID !== undefined ? e.expressID : e.id)));
-        } else if ((window as any).__noraIsolatedVisibleIds instanceof Set) {
-            // 2. Filtrado por aislamiento activo en 3D (Requerimiento 2)
+        // Filtrado por aislamiento activo en 3D (cuando el usuario aísla en el visor)
+        if ((window as any).__noraIsolatedVisibleIds instanceof Set) {
             const visSet: Set<number> = (window as any).__noraIsolatedVisibleIds;
             filtered = filtered.filter(e => visSet.has(Number(e.expressID !== undefined ? e.expressID : e.id)));
         } else {
@@ -13086,7 +13095,6 @@ function initStatusPanel() {
                     updateSelectedRowsInUI();
                     updateBulkActionBar();
                     highlightSelectionInViewer(all);
-                    renderTableData(all);
                 });
             });
 

@@ -142,8 +142,6 @@ function isPlayableDirectly(url?: string): boolean {
   if (!url) return false;
   if (url.startsWith('data:audio/') || url.startsWith('data:video/')) return true;
   if (url.startsWith('blob:')) return true;
-  if (url.includes('drive.google.com')) return false;
-  if (/\.(mp3|wav|webm|m4a|ogg|mp4|mov|mkv)(\?|$)/i.test(url)) return true;
   return false;
 }
 
@@ -168,7 +166,9 @@ function openVideoLightboxModal(videoSrc: string, videoTitle: string, fileId?: s
   let modal = document.getElementById('nora-video-lightbox-modal');
   if (modal) modal.remove();
 
-  const isDirect = isPlayableDirectly(videoSrc);
+  const isLocalBlob = videoSrc.startsWith('blob:') || videoSrc.startsWith('data:video/');
+  const driveEmbedUrl = fileId ? `https://drive.google.com/file/d/${fileId}/preview` : '';
+  const finalIframeSrc = driveEmbedUrl || videoSrc;
   const driveUrl = fileId ? `https://drive.google.com/file/d/${fileId}/view` : '';
 
   modal = document.createElement('div');
@@ -194,10 +194,10 @@ function openVideoLightboxModal(videoSrc: string, videoTitle: string, fileId?: s
           </div>
         </div>
         <div class="nora-video-lightbox-body">
-          ${isDirect ? `
+          ${isLocalBlob ? `
             <video controls autoplay playsinline class="nora-video-lightbox-player" src="${escapeHtml(videoSrc)}"></video>
           ` : `
-            <iframe src="${escapeHtml(videoSrc)}" class="nora-video-lightbox-iframe" allow="autoplay; fullscreen" loading="eager"></iframe>
+            <iframe src="${escapeHtml(finalIframeSrc)}" class="nora-video-lightbox-iframe" allow="autoplay; fullscreen" loading="eager"></iframe>
           `}
         </div>
       </div>
@@ -613,7 +613,7 @@ export class IncidenciasPanel {
     }
   }
 
-  public openCreateIssueModal() {
+  public openCreateIssueModal = () => {
     this.isCreatingIssue = true;
     this.selectedIssue = null;
     if (this.customWidth < 720) {
@@ -630,7 +630,7 @@ export class IncidenciasPanel {
     }
     this.initIframeMessageListener();
     this.render();
-  }
+  };
 
   private initIframeMessageListener() {
     if (this.iframeMessageBound) return;

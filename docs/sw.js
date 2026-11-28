@@ -21,17 +21,13 @@ const urlsToCache = [
   'assets/icons/favicon-192.png',
   'assets/icons/icon-512.png',
   'assets/icons/apple-touch-icon.png',
-  'https://i.postimg.cc/W3trgjZX/FAVICON-NORA-NEGRO.png',
   'assets/icons/portal-bim-192.png',
   'assets/icons/portal-bim-512.png',
   'assets/icons/portal-bim-maskable-512.png',
   'assets/icons/portal-bim-apple-touch.png',
   'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap',
   'https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@900&display=swap',
-  'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200',
-  'https://i.postimg.cc/wMDNvJB5/Portal-BIM-Amarillo-7-1.png',
-  'https://i.postimg.cc/mgpPTVwf/Portal-BIM-Amarillo-7-2.png',
-  'https://i.postimg.cc/3RNgrPXN/1752525357-ciien-00000-mejora-de-color.png'
+  'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200'
 ];
 
 // Evento de instalación: se abre el caché y se guardan los archivos.
