@@ -584,6 +584,7 @@ export class IncidenciasPanel {
     }
     this.resolveUrlContext();
     this.initBroadcastSync();
+    this.loadProjectConfig().catch(() => {});
     this.loadFromLocalStorage();
     this.render();
   }
@@ -629,6 +630,18 @@ export class IncidenciasPanel {
       if (event.data.type === 'NORA_CLOSE_CREATE_ISSUE') {
         this.isCreatingIssue = false;
         this.render();
+      } else if (event.data.type === 'NORA_REQUEST_PROJECT_CONFIG') {
+        const iframe = document.getElementById('nora-create-issue-iframe') as HTMLIFrameElement;
+        if (iframe && iframe.contentWindow) {
+          this.loadProjectConfig().then(cfg => {
+            if (cfg && iframe.contentWindow) {
+              iframe.contentWindow.postMessage({
+                type: 'NORA_RECEIVE_PROJECT_CONFIG',
+                config: cfg
+              }, '*');
+            }
+          });
+        }
       } else if (event.data.type === 'NORA_REQUEST_BIM_VIEW') {
         const iframe = document.getElementById('nora-create-issue-iframe') as HTMLIFrameElement;
         if (iframe && iframe.contentWindow) {
@@ -727,6 +740,39 @@ export class IncidenciasPanel {
       if (refreshed) this.selectedIssue = refreshed;
     }
     this.render();
+  }
+
+  private projectConfig: any = null;
+
+  public async loadProjectConfig() {
+    if (this.projectConfig) return this.projectConfig;
+    const cacheKey = `cached_project_config_${this.companyId}_${this.projectId}`;
+    try {
+      const raw = localStorage.getItem(cacheKey) || localStorage.getItem(`cached_project_config_${this.projectId}`);
+      if (raw) {
+        this.projectConfig = JSON.parse(raw);
+        return this.projectConfig;
+      }
+    } catch (_) {}
+
+    try {
+      const res = await fetch(`${DRIVE_GATEWAY_URL}?action=text&id=1NiQ-B8YAIHWeaDNK7wTbWLjOloTSlTML`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.text) {
+          this.projectConfig = JSON.parse(data.text);
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(this.projectConfig));
+            localStorage.setItem(`cached_project_config_${this.projectId}`, JSON.stringify(this.projectConfig));
+            localStorage.setItem('cached_project_config', JSON.stringify(this.projectConfig));
+          } catch (_) {}
+          return this.projectConfig;
+        }
+      }
+    } catch (e) {
+      console.warn('Could not load project config in incidencias-panel:', e);
+    }
+    return null;
   }
 
   private initBroadcastSync() {

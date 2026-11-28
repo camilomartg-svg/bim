@@ -27,6 +27,7 @@ export const INCIDENTS_DRIVE_FOLDER_ID = '1-9SumRefiih81mc_eASsswy_W_U0-qe5';
 const KNOWN_COMPANIES_MAP: Record<string, string> = {
   'empresa-1786128422720': 'Mesh Estudio SAS',
   'empresa-1786449580850': 'HIDROSANITARIO SAS',
+  'empresa-1706449580850': 'HIDROSANITARIO SAS',
   'empresa-1786449656145': 'ELECTRICOS SAS',
   'empresa-1793619605466': 'GLITCH',
   'EMPRESA_PRUEBA': 'Nueva Empresa'
@@ -48,7 +49,7 @@ export function getHumanCompanyAndProject(companyId: string, projectId: string):
   let projectName = projectId || 'Proyecto';
 
   // Specific hardcoded mappings for standard empresas & test projects
-  if (companyId === 'empresa-1786449580850' || companyId?.includes('1786449580850')) {
+  if (companyId === 'empresa-1786449580850' || companyId === 'empresa-1706449580850' || companyId?.includes('1786449580850') || companyId?.includes('1706449580850')) {
     companyName = 'HIDROSANITARIO SAS';
   } else if (companyId === 'empresa-1786128422720') {
     companyName = 'Mesh Estudio SAS';

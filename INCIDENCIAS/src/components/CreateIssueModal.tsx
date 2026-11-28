@@ -216,9 +216,16 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
         } else {
           alert('No se detectó ninguna vista 3D activa o guardada en el visor.');
         }
+      } else if (event.data && event.data.type === 'NORA_RECEIVE_PROJECT_CONFIG') {
+        if (event.data.config) {
+          updateAllSettings(customTeam, event.data.config);
+        }
       }
     };
     window.addEventListener('message', handleMessage);
+    if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'NORA_REQUEST_PROJECT_CONFIG' }, '*');
+    }
     return () => window.removeEventListener('message', handleMessage);
   }, []);
 

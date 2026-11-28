@@ -403,13 +403,18 @@ export interface Notification {
 }
 
 export const ISSUE_TYPES = [
-  "Informe Ambiental",
-  "Actividad no ejecutada",
-  "Calidad del equipo o herramienta",
-  "Calidad mano de obra",
-  "Calidad o defecto de material",
-  "No cumple especificación de diseño",
-  "No cumple Norma"
+  "ACTIVIDAD NO EJECUTADA",
+  "CALIDAD DEL EQUIPO O HERRAMIENTA",
+  "CALIDAD MANO DE OBRA",
+  "HALLAZGO AMBIENTAL",
+  "HALLAZGO CALIDAD",
+  "INCIDENCIA ESTANDAR",
+  "NUEVO TIPO ENTREGA I",
+  "NUEVO TIPO ENTREGA ii",
+  "NUEVO TIPO GLOBAL i",
+  "NUEVO TIPO GLOBAL ii",
+  "NUEVO TIPO RECEPTOR i",
+  "NUEVO TIPO RECEPTOR ii"
 ];
 
 export const IMPACT_OPTIONS = [

@@ -790,11 +790,40 @@ function updateCachedUnits(units: StructuralUnit[], companyId: string, projectId
 // Config
 const inFlightConfigPromises = new Map<string, Promise<any>>();
 
-export const getProjectConfig = async () => {
+export const getProjectConfig = async (forceRemote = false) => {
   const { projectId, companyId } = getProjectAndCompany();
   const configDocId = `${companyId}_${projectId}`;
   const cachedInMemory = projectConfigCache.get(configDocId);
-  if (cachedInMemory) return cachedInMemory;
+  if (cachedInMemory && !forceRemote) return cachedInMemory;
+
+  // Check localStorage immediately (0ms)
+  let localCached: any = null;
+  try {
+    const raw = localStorage.getItem(`cached_project_config_${configDocId}`) || 
+                localStorage.getItem(`cached_project_config_${projectId}`) ||
+                localStorage.getItem('cached_project_config');
+    if (raw) {
+      localCached = JSON.parse(raw);
+      if (localCached && Array.isArray(localCached.issueTypes) && localCached.issueTypes.length > 0) {
+        projectConfigCache.set(configDocId, localCached);
+      }
+    }
+  } catch (_) {}
+
+  // If cached locally, return it right away and refresh in background
+  if (localCached && !forceRemote) {
+    (async () => {
+      try {
+        const driveConfig = await loadIncidentsConfigFromSheet(companyId, projectId);
+        if (driveConfig && typeof driveConfig === 'object') {
+          projectConfigCache.set(configDocId, driveConfig);
+          localStorage.setItem(`cached_project_config_${configDocId}`, JSON.stringify(driveConfig));
+          window.dispatchEvent(new CustomEvent('storage_settings_updated'));
+        }
+      } catch (_) {}
+    })();
+    return localCached;
+  }
 
   const existingPromise = inFlightConfigPromises.get(configDocId);
   if (existingPromise) return existingPromise;
