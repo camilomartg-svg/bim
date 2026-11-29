@@ -8703,6 +8703,9 @@ function initQuantitiesPanel() {
                 if (sIcon) sIcon.textContent = 'fullscreen';
                 if (sToggle) sToggle.classList.remove('active');
             }
+            if (typeof (window as any).closeStatusCharts === 'function') {
+                (window as any).closeStatusCharts();
+            }
 
             qPanel.classList.remove('closed');
             toggleBtn.classList.add('active');
@@ -12086,7 +12089,6 @@ function initStatusPanel() {
         const modelKey = normalizeRemoteModelKey(firstModelName);
         const at = new Date().toISOString();
         let updatedCount = 0;
-        let cleanedCount = 0;
 
         for (const el of elements) {
             const isEj = checkElementIsEjecutado(el);
@@ -12111,39 +12113,22 @@ function initStatusPanel() {
                     }
                     updatedCount++;
                 }
-            } else {
-                // Si el elemento NO tiene el parámetro EJECUTADO (o es false), poner explícitamente en NINGUNO
-                let curSt: ConstructionStatus = 'NINGUNO';
-                for (const k of candidateKeys) {
-                    if (elementStatuses[k]) {
-                        curSt = elementStatuses[k];
-                        break;
-                    }
-                }
-                if (curSt !== 'NINGUNO') {
-                    for (const k of candidateKeys) {
-                        elementStatuses[k] = 'NINGUNO';
-                        delete elementHistory[k];
-                        remoteQueue = remoteQueue.filter((q) => q.id !== k);
-                        remoteQueue.push({ id: k, status: 'NINGUNO', modelKey, at });
-                    }
-                    cleanedCount++;
-                }
             }
         }
 
-        if (updatedCount > 0 || cleanedCount > 0) {
+        if (updatedCount > 0) {
             writeStorageJson(elementStatusesLsKey, elementStatuses);
             writeStorageJson(elementHistoryLsKey, elementHistory);
             writeStorageJson(remoteQueueLsKey, remoteQueue);
             syncWithRemote().catch(console.error);
             if (notify) {
-                alert(`Actualización completada: ${updatedCount} elementos aprobados, ${cleanedCount} corregidos a NINGUNO.`);
+                alert(`Actualización completada: ${updatedCount} elemento(s) aprobados por parámetro EJECUTADO.`);
             }
         } else if (notify) {
-            alert('Los estados están perfectamente sincronizados con el parámetro EJECUTADO.');
+            alert('No se encontraron nuevos elementos con parámetro EJECUTADO pendiente por aprobar.');
         }
-        return updatedCount + cleanedCount;
+
+        return updatedCount;
     }
 
     function getElementStatusAtDate(idOrEl: any, dateStr: string | null): ConstructionStatus {
@@ -12501,7 +12486,6 @@ function initStatusPanel() {
         writeStorageJson(elementHistoryLsKey, elementHistory);
         writeStorageJson(remoteQueueLsKey, remoteQueue);
 
-        selectedElementIds = [];
         syncWithRemote().catch(console.error);
 
         renderStatusContent();
@@ -12607,21 +12591,28 @@ function initStatusPanel() {
         const ids: number[] = [];
         for (const set of Object.values(modelIdMap)) {
             if (set instanceof Set) {
-                set.forEach((id) => ids.push(id));
+                set.forEach((id) => ids.push(Number(id)));
             } else if (Array.isArray(set)) {
                 (set as any[]).forEach((id) => ids.push(Number(id)));
             }
         }
         selectedElementIds = ids;
+        (window as any).__noraCurrentSelectedIds = new Set(ids);
+        const all = extractAllElements();
+        (window as any).__noraCurrentSelectedElements = all.filter(e => ids.includes(Number(e.expressID || e.id)));
         updateSelectedRowsInUI();
         updateBulkActionBar();
+        renderTableData(all);
     };
 
     const onClearCallback = () => {
         if (!isPanelOpen) return;
         selectedElementIds = [];
+        (window as any).__noraCurrentSelectedIds = new Set();
+        (window as any).__noraCurrentSelectedElements = [];
         updateSelectedRowsInUI();
         updateBulkActionBar();
+        renderTableData(extractAllElements());
     };
 
     const highlighter = components.get(OBF.Highlighter);
@@ -12737,6 +12728,7 @@ function initStatusPanel() {
 
             sPanel.classList.remove('closed');
             toggleBtn.classList.add('active');
+            statusColorsEnabled = true;
             renderStatusContent();
             if (typeof (window as any).openStatusCharts === 'function') {
                 (window as any).openStatusCharts(extractAllElements());
@@ -12758,10 +12750,8 @@ function initStatusPanel() {
             selectedTimelineDate = null;
             timelineIndex = null;
             // Clear status highlighting when closed
-            const currentColorsEnabled = statusColorsEnabled;
             statusColorsEnabled = false;
             applyStatusColorizationToViewer(extractAllElements());
-            statusColorsEnabled = currentColorsEnabled;
         }
     });
 
@@ -12780,10 +12770,8 @@ function initStatusPanel() {
             selectedTimelineDate = null;
             timelineIndex = null;
             // Clear status highlighting when closed
-            const currentColorsEnabled = statusColorsEnabled;
             statusColorsEnabled = false;
             applyStatusColorizationToViewer(extractAllElements());
-            statusColorsEnabled = currentColorsEnabled;
         });
     }
 
@@ -12842,7 +12830,6 @@ function initStatusPanel() {
         if (!contentArea) return;
         const elements = extractAllElements();
         bridgeStatusesToTags(elements);
-        applyEjecutadoStatus(elements);
 
         if (elements.length === 0) {
             contentArea.innerHTML = '<div class="q-empty-msg">No hay datos de avance. Asegúrate de cargar un modelo IFC con propiedades.</div>';
@@ -12969,8 +12956,12 @@ function initStatusPanel() {
 
         let filtered = elements;
 
-        // Filtrado por aislamiento activo en 3D (cuando el usuario aísla en el visor)
-        if ((window as any).__noraIsolatedVisibleIds instanceof Set) {
+        // 1. Filtrado prioritario por selección activa en 3D
+        if (selectedElementIds.length > 0) {
+            const selSet = new Set(selectedElementIds.map(Number));
+            filtered = filtered.filter(e => selSet.has(Number(e.expressID !== undefined ? e.expressID : e.id)));
+        } else if ((window as any).__noraIsolatedVisibleIds instanceof Set) {
+            // 2. Filtrado por aislamiento activo en 3D (cuando el usuario aísla en el visor)
             const visSet: Set<number> = (window as any).__noraIsolatedVisibleIds;
             filtered = filtered.filter(e => visSet.has(Number(e.expressID !== undefined ? e.expressID : e.id)));
         } else {

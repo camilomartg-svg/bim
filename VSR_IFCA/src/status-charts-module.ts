@@ -125,6 +125,10 @@ function getItemStatus(item: any, dateFilter: string | null = null): string {
 }
 
 export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volume' | 'length' = currentChartMetric) {
+  if (!isAvanceActive()) {
+    closeStatusCharts();
+    return;
+  }
   currentChartMetric = metric;
   const container = document.getElementById('status-charts-container');
   if (!container) return;
@@ -456,7 +460,17 @@ function initSplitDividerEvents() {
   });
 }
 
+export function isAvanceActive(): boolean {
+  const sPanel = document.getElementById('status-panel');
+  const sToggle = document.getElementById('status-toggle');
+  return Boolean(sPanel && !sPanel.classList.contains('closed')) || Boolean(sToggle && sToggle.classList.contains('active'));
+}
+
 export function openStatusCharts(st?: any[]) {
+  if (!isAvanceActive()) {
+    closeStatusCharts();
+    return;
+  }
   const gTab = document.getElementById('right-tab-graficos');
   const sTab = document.getElementById('right-tab-split-ia');
   const gCont = document.getElementById('status-charts-container');
@@ -546,6 +560,10 @@ function setupSplitTabListeners() {
   if (tabSplit) {
     tabSplit.addEventListener('click', (e) => {
       e.preventDefault();
+      if (!isAvanceActive()) {
+        closeStatusCharts();
+        return;
+      }
       if ((window as any).activateSplitAIWithCharts) {
         (window as any).activateSplitAIWithCharts();
       }
@@ -595,6 +613,10 @@ function setupSplitTabListeners() {
   if (tabGraf) {
     tabGraf.addEventListener('click', (e) => {
       e.preventDefault();
+      if (!isAvanceActive()) {
+        closeStatusCharts();
+        return;
+      }
       openStatusCharts(getAllElements());
     });
   }
@@ -603,14 +625,21 @@ function setupSplitTabListeners() {
 setTimeout(() => {
   initSplitDividerEvents();
   setupSplitTabListeners();
+  if (!isAvanceActive()) {
+    closeStatusCharts();
+  }
 }, 200);
 
 (window as any).openStatusCharts = openStatusCharts;
 (window as any).closeStatusCharts = closeStatusCharts;
 (window as any).renderStatusCharts = renderStatusCharts;
-(window as any).refreshStatusCharts = () => renderStatusCharts(getAllElements());
+(window as any).refreshStatusCharts = () => {
+  if (isAvanceActive()) renderStatusCharts(getAllElements());
+  else closeStatusCharts();
+};
 
 window.addEventListener('classificationFilterChanged', () => {
+  if (!isAvanceActive()) return;
   const gCont = document.getElementById('status-charts-container');
   if (gCont && (gCont.style.display === 'flex' || gCont.style.display === 'block' || gCont.offsetHeight > 0)) {
     renderStatusCharts(getAllElements());
