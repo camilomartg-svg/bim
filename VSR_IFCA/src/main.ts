@@ -3230,6 +3230,12 @@ const selectedPilotes = new Set<string>();
 const selectedNombresIntegrados = new Set<string>();
 let selectedDiameter = 'Todos';
 
+// Expose filter sets globally for status-charts-module
+(window as any).__noraSelectedClassifications = selectedClassifications;
+(window as any).__noraSelectedCategories = selectedCategories;
+(window as any).__noraSelectedLevels = selectedLevels;
+(window as any).__noraSelectedMaterials = selectedMaterials;
+
 let activeModelFilter = 'ALL';
 let isolateActiveModel = true;
 
@@ -4009,6 +4015,8 @@ function extractAllElementsGlobal(filterModelId: string = 'ALL') {
         el.modelUUID === filterModelId || el.modelName === filterModelId
     );
 }
+
+(window as any).__noraExtractAllElements = () => extractAllElementsGlobal('ALL');
 
 function isSanitaryModelGlobal(): boolean {
     const allElements = extractAllElementsGlobal(activeModelFilter);
@@ -5920,6 +5928,14 @@ async function updateClassificationUI() {
         container.appendChild(list);
     }
 }
+
+(window as any).__noraResetClassificationFilters = async () => {
+    selectedClassifications.clear();
+    selectedCategories.clear();
+    await updateClassificationUI();
+    await applyFiltersToViewerGlobal();
+    window.dispatchEvent(new CustomEvent('classificationFilterChanged'));
+};
 
 function initNavigationControls() {
     const backBtn = document.getElementById('back-btn');
@@ -12814,6 +12830,11 @@ function initStatusPanel() {
                 renderStatusContent();
             });
         }
+        if (typeof (window as any).refreshStatusCharts === 'function') {
+            (window as any).refreshStatusCharts();
+        } else if (typeof (window as any).renderStatusCharts === 'function') {
+            (window as any).renderStatusCharts((window as any).__noraExtractAllElements ? (window as any).__noraExtractAllElements() : []);
+        }
     });
 
     // Render logic
@@ -12902,6 +12923,11 @@ function initStatusPanel() {
         toolbar.querySelector('#s-filter-class')?.addEventListener('change', (e) => {
             filterClassification = (e.target as HTMLSelectElement).value;
             renderTableData(elements);
+            if (typeof (window as any).refreshStatusCharts === 'function') {
+                (window as any).refreshStatusCharts();
+            } else if (typeof (window as any).renderStatusCharts === 'function') {
+                (window as any).renderStatusCharts(elements);
+            }
         });
 
         toolbar.querySelector('#s-filter-level')?.addEventListener('change', (e) => {

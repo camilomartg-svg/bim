@@ -84,8 +84,16 @@ function annularSector(cx: number, cy: number, r1: number, r2: number, a1: numbe
 
 function getIsolatedCategoryName(): string | null {
   const sel = document.getElementById('s-filter-class') as HTMLSelectElement | null;
-  if (sel && sel.value && sel.value !== 'Todos') {
+  if (sel && sel.value && sel.value !== 'Todos' && sel.value.trim() !== '') {
     return sel.value.trim();
+  }
+  const selClasses = (window as any).__noraSelectedClassifications;
+  if (selClasses instanceof Set && selClasses.size === 1) {
+    return Array.from(selClasses)[0] as string;
+  }
+  const selCats = (window as any).__noraSelectedCategories;
+  if (selCats instanceof Set && selCats.size === 1) {
+    return Array.from(selCats)[0] as string;
   }
   return null;
 }
@@ -147,8 +155,34 @@ export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volum
   };
 
   let itemsToChart = elements;
-  if (isSingleCategoryIsolated) {
-    itemsToChart = elements.filter((item: any) => (item.classification || '').trim() === isolatedCat);
+  if (isSingleCategoryIsolated && isolatedCat) {
+    const target = isolatedCat.toLowerCase().trim();
+    itemsToChart = elements.filter((item: any) => {
+      const cls = (item.classification || '').toLowerCase().trim();
+      const cat = (item.category || '').toLowerCase().trim();
+      return cls === target || cat === target || (cls !== '' && target.includes(cls)) || (cat !== '' && target.includes(cat));
+    });
+    if (itemsToChart.length === 0) {
+      itemsToChart = elements.filter((item: any) => {
+        const nm = (item.name || '').toLowerCase().trim();
+        return nm.includes(target);
+      });
+    }
+  } else {
+    const selClasses = (window as any).__noraSelectedClassifications;
+    const selCats = (window as any).__noraSelectedCategories;
+    if (selClasses instanceof Set && selClasses.size > 0) {
+      itemsToChart = elements.filter((item: any) => {
+        const cls = (item.classification || '').trim();
+        return selClasses.has(cls);
+      });
+    } else if (selCats instanceof Set && selCats.size > 0) {
+      itemsToChart = elements.filter((item: any) => {
+        const cat = (item.category || '').trim();
+        const nm = (item.name || '').trim();
+        return selCats.has(cat) || selCats.has(nm);
+      });
+    }
   }
 
   const groups: Record<string, any> = {};
@@ -331,9 +365,18 @@ export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volum
   // Reset isolation button
   container.querySelector('#chart-btn-reset-isolation')?.addEventListener('click', () => {
     const sel = document.getElementById('s-filter-class') as HTMLSelectElement | null;
-    if (sel) {
+    if (sel && sel.value !== 'Todos') {
       sel.value = 'Todos';
       sel.dispatchEvent(new Event('change'));
+    }
+    if (typeof (window as any).__noraResetClassificationFilters === 'function') {
+      (window as any).__noraResetClassificationFilters();
+    } else {
+      const selClasses = (window as any).__noraSelectedClassifications;
+      if (selClasses instanceof Set) selClasses.clear();
+      const selCats = (window as any).__noraSelectedCategories;
+      if (selCats instanceof Set) selCats.clear();
+      window.dispatchEvent(new CustomEvent('classificationFilterChanged'));
     }
     renderStatusCharts(elements);
     if (typeof (window as any).refreshStatusUI === 'function') (window as any).refreshStatusUI();
@@ -566,3 +609,10 @@ setTimeout(() => {
 (window as any).closeStatusCharts = closeStatusCharts;
 (window as any).renderStatusCharts = renderStatusCharts;
 (window as any).refreshStatusCharts = () => renderStatusCharts(getAllElements());
+
+window.addEventListener('classificationFilterChanged', () => {
+  const gCont = document.getElementById('status-charts-container');
+  if (gCont && (gCont.style.display === 'flex' || gCont.style.display === 'block' || gCont.offsetHeight > 0)) {
+    renderStatusCharts(getAllElements());
+  }
+});
