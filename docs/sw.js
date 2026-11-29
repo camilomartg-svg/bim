@@ -1,4 +1,4 @@
-const CACHE_NAME = 'portal-bim-nora-v135';
+const CACHE_NAME = 'portal-bim-nora-v136';
 // Lista de archivos que queremos guardar en caché para que la app funcione offline.
 const urlsToCache = [
   'home.html', // Ruta relativa a la ubicación del Service Worker
@@ -43,6 +43,16 @@ self.addEventListener('install', event => {
   );
 });
 
+// Mensajes desde clientes para forzar activación inmediata y limpieza
+self.addEventListener('message', event => {
+  if (event.data && (event.data.type === 'SKIP_WAITING' || event.data === 'skipWaiting')) {
+    self.skipWaiting();
+  }
+  if (event.data && event.data.type === 'CLEAR_ALL_CACHES') {
+    caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k))));
+  }
+});
+
 // Evento de activación: limpia cachés antiguos.
 self.addEventListener('activate', event => {
   const cacheWhitelist = [CACHE_NAME];
@@ -65,11 +75,13 @@ self.addEventListener('fetch', event => {
   if (!event.request.url.startsWith('http')) return;
   if (event.request.method !== 'GET') return;
 
-  // Nunca interceptar llamadas dinámicas a Google Apps Script / Google Drive
+  // Nunca interceptar llamadas dinámicas a Google Apps Script / Google Drive / version.json / sw.js
   if (
     event.request.url.includes('script.google.com') ||
     event.request.url.includes('googleusercontent.com') ||
-    event.request.url.includes('googleapis.com')
+    event.request.url.includes('googleapis.com') ||
+    event.request.url.includes('version.json') ||
+    event.request.url.includes('sw.js')
   ) {
     return;
   }
