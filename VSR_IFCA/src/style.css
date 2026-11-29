@@ -5198,6 +5198,17 @@ body.dark-mode .nora-inc-create-iframe-container {
         }
 
         /* 3D Annotations UI Styles */
+        .annotation-group button.active {
+            background: #0ea5e9 !important;
+            color: #ffffff !important;
+            border-radius: 4px;
+            box-shadow: 0 0 0 1px #0284c7;
+        }
+
+        .annotation-group button.active span {
+            color: #ffffff !important;
+        }
+
         .ann-color-btn:hover {
             transform: scale(1.15);
             transition: transform 0.15s ease;

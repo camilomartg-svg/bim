@@ -364,6 +364,7 @@ let updateSnappingModes = () => {};
 
 // --- Measurement State (Hoisted to top for 0ms snap bypass when not measuring) ---
 let measurementMode: 'length' | 'point' | 'area' | 'angle' | 'slope' | 'volume' | null = null;
+let annotationManager: AnnotationManager | null = null;
 
 const applyGlobalSnap = (intersects: THREE.Intersection[], mousePixelPos?: { x: number; y: number }) => {
     // HIGH-PERFORMANCE: If no measurement tool is active, return immediately
@@ -7854,6 +7855,7 @@ try { enforceAuthenticatedAccess(); } catch (e) { console.warn('enforceAuthentic
 try { initPropertiesPanel(); } catch (e) { console.warn('initPropertiesPanel error:', e); }
 try { initQuantitiesPanel(); } catch (e) { console.warn('initQuantitiesPanel error:', e); }
 try { initStatusPanel(); } catch (e) { console.warn('initStatusPanel error:', e); }
+try { setupAnnotationTools(); } catch (e) { console.warn('setupAnnotationTools error:', e); }
 
 // Auto-cargar modelo si fileId está presente en URL (Modo Power BI directo)
 try {
@@ -16780,18 +16782,11 @@ async function onMeasureClick(event: MouseEvent) {
 
 
 // --- 3D Annotations Setup ---
-let annotationManager: AnnotationManager | null = null;
-
 function setupAnnotationTools() {
     console.log('[DEBUG] Setting up 3D Annotation tools...');
     const container = document.getElementById('viewer-container');
-    if (!container || !world) return;
-
-    try {
-        annotationManager = new AnnotationManager(world, components, container);
-        (window as any).annotationManager = annotationManager;
-    } catch (e) {
-        console.error('[Annotations] Failed to initialize AnnotationManager:', e);
+    if (!container) {
+        console.warn('[Annotations] Container #viewer-container not found');
         return;
     }
 
@@ -16825,8 +16820,29 @@ function setupAnnotationTools() {
         });
     };
 
+    const initManager = () => {
+        if (!annotationManager && world && components) {
+            try {
+                annotationManager = new AnnotationManager(world, components, container);
+                (window as any).annotationManager = annotationManager;
+                annotationManager.onToolChange((tool) => updateAnnotationUI(tool));
+                console.log('[Annotations] AnnotationManager successfully created');
+            } catch (e) {
+                console.error('[Annotations] Failed to initialize AnnotationManager:', e);
+            }
+        }
+        return annotationManager;
+    };
+
+    // Attempt early instantiation if world is ready
+    initManager();
+
     const toggleTool = (tool: AnnotationType) => {
-        if (!annotationManager) return;
+        const mgr = initManager();
+        if (!mgr) {
+            console.error('[Annotations] AnnotationManager not available');
+            return;
+        }
 
         // Deactivate measurements when starting annotation
         if (measurementMode) {
@@ -16839,48 +16855,49 @@ function setupAnnotationTools() {
             if (controls) controls.style.display = 'none';
         }
 
-        annotationManager.setTool(tool);
-        updateAnnotationUI(annotationManager.activeTool);
+        mgr.setTool(tool);
+        updateAnnotationUI(mgr.activeTool);
 
         const titles: Record<string, string> = {
-            cloud: 'Nube de revisión: haz clic y arrastra en una cara 3D',
-            rect: 'Rectángulo: haz clic y arrastra en una cara 3D',
-            circle: 'Círculo: haz clic y arrastra en una cara 3D',
-            line: 'Línea: haz clic y arrastra en una cara 3D',
-            freehand: 'Dibujo libre: traza manteniendo presionado en una cara 3D',
+            cloud: 'Nube de revisión activa: haz clic o arrastra en una cara 3D',
+            rect: 'Rectángulo activo: haz clic o arrastra en una cara 3D',
+            circle: 'Círculo activo: haz clic o arrastra en una cara 3D',
+            line: 'Línea activa: haz clic o arrastra en una cara 3D',
+            freehand: 'Dibujo libre activo: traza manteniendo presionado en una cara 3D',
             none: 'Herramienta de anotación desactivada'
         };
         if (typeof logToScreen === 'function') {
-            logToScreen(titles[annotationManager.activeTool] || '');
+            logToScreen(titles[mgr.activeTool] || '');
         }
     };
 
-    if (btnCloud) btnCloud.addEventListener('click', () => toggleTool('cloud'));
-    if (btnRect) btnRect.addEventListener('click', () => toggleTool('rect'));
-    if (btnCircle) btnCircle.addEventListener('click', () => toggleTool('circle'));
-    if (btnLine) btnLine.addEventListener('click', () => toggleTool('line'));
-    if (btnFreehand) btnFreehand.addEventListener('click', () => toggleTool('freehand'));
+    if (btnCloud) btnCloud.onclick = () => toggleTool('cloud');
+    if (btnRect) btnRect.onclick = () => toggleTool('rect');
+    if (btnCircle) btnCircle.onclick = () => toggleTool('circle');
+    if (btnLine) btnLine.onclick = () => toggleTool('line');
+    if (btnFreehand) btnFreehand.onclick = () => toggleTool('freehand');
 
     if (btnDelete) {
-        btnDelete.addEventListener('click', () => {
-            if (annotationManager) {
-                annotationManager.clear();
+        btnDelete.onclick = () => {
+            const mgr = initManager();
+            if (mgr) {
+                mgr.clear();
                 if (typeof logToScreen === 'function') {
                     logToScreen('Anotaciones borradas');
                 }
             }
-        });
+        };
     }
 
     // Color picker
     if (btnColor && colorPanel) {
-        btnColor.addEventListener('click', (e) => {
+        btnColor.onclick = (e) => {
             e.stopPropagation();
             const rect = btnColor.getBoundingClientRect();
             colorPanel.style.top = `${rect.bottom + 6}px`;
             colorPanel.style.left = `${Math.max(10, Math.min(rect.left - 40, window.innerWidth - 200))}px`;
             colorPanel.classList.toggle('show');
-        });
+        };
 
         document.addEventListener('click', (e) => {
             if (!colorPanel.contains(e.target as Node) && e.target !== btnColor && !btnColor.contains(e.target as Node)) {
@@ -16890,20 +16907,17 @@ function setupAnnotationTools() {
 
         const colorBtns = colorPanel.querySelectorAll('.ann-color-btn');
         colorBtns.forEach(btn => {
-            btn.addEventListener('click', () => {
+            (btn as HTMLElement).onclick = () => {
                 const c = (btn as HTMLElement).dataset.color || '#e53e3e';
-                if (annotationManager) annotationManager.setColor(c);
+                const mgr = initManager();
+                if (mgr) mgr.setColor(c);
                 if (colorIcon) colorIcon.style.color = c;
                 colorBtns.forEach(b => b.classList.remove('selected'));
                 btn.classList.add('selected');
                 colorPanel.classList.remove('show');
-            });
+            };
         });
     }
-
-    annotationManager.onToolChange((tool) => {
-        updateAnnotationUI(tool);
-    });
 }
 
 // --- Viewpoint Management ---

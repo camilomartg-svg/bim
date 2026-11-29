@@ -28,6 +28,7 @@ interface ActiveDrawingState {
     currentPoint3D: THREE.Vector3;
     stroke2DPoints: THREE.Vector2[];
     previewObject: THREE.Object3D | null;
+    startPointerPos: { x: number; y: number };
 }
 
 interface AnnotationRecord {
@@ -65,7 +66,9 @@ export class AnnotationManager {
 
         this.annotationGroup = new THREE.Group();
         this.annotationGroup.name = 'Nora_3D_Annotations';
-        this.world.scene.three.add(this.annotationGroup);
+        if (this.world && this.world.scene && this.world.scene.three) {
+            this.world.scene.three.add(this.annotationGroup);
+        }
 
         this.onCameraUpdateBound = this.updateLabels.bind(this);
         this.pointerDownBound = this.onPointerDown.bind(this);
@@ -80,6 +83,7 @@ export class AnnotationManager {
     }
 
     public setTool(tool: AnnotationType) {
+        console.log(`[Annotations] Setting tool from ${this.activeTool} to ${tool}`);
         if (this.activeTool === tool) {
             this.activeTool = 'none';
         } else {
@@ -111,11 +115,31 @@ export class AnnotationManager {
         window.addEventListener('pointermove', this.pointerMoveBound);
         window.addEventListener('pointerup', this.pointerUpBound);
 
+        // Canvas direct listener
+        const canvas = this.container.querySelector('canvas');
+        if (canvas) {
+            canvas.addEventListener('pointerdown', this.pointerDownBound);
+        }
+
         if (this.world.camera && this.world.camera.controls) {
             this.world.camera.controls.addEventListener('update', this.onCameraUpdateBound);
         }
 
         window.addEventListener('resize', this.onCameraUpdateBound);
+
+        // Cancel on Escape or right-click
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && this.isDrawing) {
+                this.cancelDrawing();
+            }
+        });
+
+        this.container.addEventListener('contextmenu', (e) => {
+            if (this.isDrawing) {
+                e.preventDefault();
+                this.cancelDrawing();
+            }
+        });
     }
 
     public destroy() {
@@ -129,69 +153,97 @@ export class AnnotationManager {
         window.removeEventListener('resize', this.onCameraUpdateBound);
 
         this.clear();
-        this.world.scene.three.remove(this.annotationGroup);
+        if (this.world?.scene?.three) {
+            this.world.scene.three.remove(this.annotationGroup);
+        }
     }
 
     // --- Raycasting & Face Detection ---
-    private raycastSurface(event: PointerEvent): { point: THREE.Vector3; normal: THREE.Vector3 } | null {
+    private async raycastSurface(event: { clientX: number; clientY: number }): Promise<{ point: THREE.Vector3; normal: THREE.Vector3 } | null> {
         if (!this.world || !this.world.camera || !this.world.camera.three) return null;
 
-        const camera = this.world.camera.three as THREE.Camera;
-        const rect = this.container.getBoundingClientRect();
-        const mouseX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-        const mouseY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-        const raycaster = new THREE.Raycaster();
-        raycaster.setFromCamera(new THREE.Vector2(mouseX, mouseY), camera);
-
-        // Collect candidate meshes
-        const meshes: THREE.Mesh[] = [];
-        if (this.world.meshes && this.world.meshes instanceof Set) {
-            meshes.push(...Array.from(this.world.meshes as Set<THREE.Mesh>));
-        } else if (this.components.meshes && Array.isArray(this.components.meshes)) {
-            meshes.push(...this.components.meshes);
-        }
-
-        if (meshes.length === 0) {
-            // Traverse scene meshes as fallback
-            this.world.scene.three.traverse((child: any) => {
-                if (child.isMesh && child.visible && child !== this.annotationGroup && !this.annotationGroup.children.includes(child)) {
-                    meshes.push(child);
+        // 1. Try SimpleRaycaster from ThatOpen (handles Fragments and instanced geometries)
+        try {
+            const raycasters = this.components.get(OBC.Raycasters);
+            const simpleRaycaster = raycasters.get(this.world);
+            if (simpleRaycaster) {
+                const res = await simpleRaycaster.castRay();
+                if (res && res.point) {
+                    let normal = new THREE.Vector3(0, 1, 0);
+                    if (res.face && res.face.normal) {
+                        normal.copy(res.face.normal);
+                        if (res.object) {
+                            if ((res.object as any).isInstancedMesh && typeof res.instanceId === 'number') {
+                                const instMesh = res.object as THREE.InstancedMesh;
+                                const instMatrix = new THREE.Matrix4();
+                                instMesh.getMatrixAt(res.instanceId, instMatrix);
+                                const worldMatrix = new THREE.Matrix4().multiplyMatrices(instMesh.matrixWorld, instMatrix);
+                                const normalMatrix = new THREE.Matrix3().getNormalMatrix(worldMatrix);
+                                normal.applyMatrix3(normalMatrix).normalize();
+                            } else {
+                                const normalMatrix = new THREE.Matrix3().getNormalMatrix(res.object.matrixWorld);
+                                normal.applyMatrix3(normalMatrix).normalize();
+                            }
+                        }
+                    } else if (res.normal) {
+                        normal.copy(res.normal);
+                    }
+                    const toCam = (this.world.camera.three as THREE.Camera).position.clone().sub(res.point).normalize();
+                    if (normal.dot(toCam) < 0) {
+                        normal.negate();
+                    }
+                    return { point: res.point.clone(), normal };
                 }
-            });
+            }
+        } catch (e) {
+            console.warn('[Annotations] Error in SimpleRaycaster:', e);
         }
 
-        const intersects = raycaster.intersectObjects(meshes, true);
-        if (intersects.length === 0) return null;
+        // 2. Direct Three.js Raycaster fallback
+        try {
+            const camera = this.world.camera.three as THREE.Camera;
+            const rect = this.container.getBoundingClientRect();
+            const mouseX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            const mouseY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
-        const hit = intersects[0];
-        if (!hit.point) return null;
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera(new THREE.Vector2(mouseX, mouseY), camera);
 
-        let normal = new THREE.Vector3(0, 1, 0);
-        if (hit.face && hit.face.normal) {
-            normal.copy(hit.face.normal);
-            if (hit.object) {
-                if ((hit.object as THREE.InstancedMesh).isInstancedMesh && typeof hit.instanceId === 'number') {
-                    const instMesh = hit.object as THREE.InstancedMesh;
-                    const instMatrix = new THREE.Matrix4();
-                    instMesh.getMatrixAt(hit.instanceId, instMatrix);
-                    const worldMatrix = new THREE.Matrix4().multiplyMatrices(instMesh.matrixWorld, instMatrix);
-                    const normalMatrix = new THREE.Matrix3().getNormalMatrix(worldMatrix);
-                    normal.applyMatrix3(normalMatrix).normalize();
-                } else {
+            const meshes: THREE.Mesh[] = [];
+            if (this.world.meshes && this.world.meshes instanceof Set) {
+                meshes.push(...Array.from(this.world.meshes as Set<THREE.Mesh>));
+            } else if (this.components.meshes && Array.isArray(this.components.meshes)) {
+                meshes.push(...this.components.meshes);
+            }
+
+            if (meshes.length === 0) {
+                this.world.scene.three.traverse((child: any) => {
+                    if (child.isMesh && child.visible && child !== this.annotationGroup && !child.userData?.isHelper) {
+                        meshes.push(child);
+                    }
+                });
+            }
+
+            const intersects = raycaster.intersectObjects(meshes, true);
+            if (intersects.length > 0 && intersects[0].point) {
+                const hit = intersects[0];
+                let normal = new THREE.Vector3(0, 1, 0);
+                if (hit.face && hit.face.normal) {
+                    normal.copy(hit.face.normal);
                     const normalMatrix = new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld);
                     normal.applyMatrix3(normalMatrix).normalize();
                 }
+                const toCam = camera.position.clone().sub(hit.point).normalize();
+                if (normal.dot(toCam) < 0) {
+                    normal.negate();
+                }
+                return { point: hit.point.clone(), normal };
             }
+        } catch (e) {
+            console.warn('[Annotations] Error in Fallback Raycaster:', e);
         }
 
-        // Ensure normal faces the camera
-        const toCam = camera.position.clone().sub(hit.point).normalize();
-        if (normal.dot(toCam) < 0) {
-            normal.negate();
-        }
-
-        return { point: hit.point, normal };
+        return null;
     }
 
     // --- Orthonormal Basis on Plane ---
@@ -205,7 +257,7 @@ export class AnnotationManager {
         }
         const v = new THREE.Vector3().crossVectors(n, u).normalize();
 
-        // Offset origin slightly along normal to prevent z-fighting (6mm)
+        // Offset origin slightly along normal to prevent z-fighting (8mm)
         const offsetOrigin = origin.clone().addScaledVector(n, 0.008);
 
         return { origin: offsetOrigin, normal: n, u, v };
@@ -223,20 +275,29 @@ export class AnnotationManager {
     }
 
     // --- Pointer Events ---
-    private onPointerDown(event: PointerEvent) {
-        if (this.activeTool === 'none' || event.button !== 0) return;
+    private async onPointerDown(event: PointerEvent) {
+        if (this.activeTool === 'none') return;
+        if (event.button !== 0 && event.button !== undefined) return;
 
-        // Skip if clicking UI
+        // Skip if clicking UI elements
         const target = event.target as HTMLElement;
-        if (target.closest('button') || target.closest('.top-bar') || target.closest('.sidebar') || target.closest('.annotation-dialog') || target.closest('.annotation-cloud-badge')) {
+        if (target.closest('button') || target.closest('.top-bar') || target.closest('.sidebar') || target.closest('.nora-annotation-dialog') || target.closest('.annotation-cloud-badge')) {
             return;
         }
 
-        const hit = this.raycastSurface(event);
-        if (!hit) return;
+        // If already drawing (in click-to-start, click-to-finish mode)
+        if (this.isDrawing && this.drawingState) {
+            this.finishDrawing();
+            return;
+        }
 
-        event.preventDefault();
-        event.stopPropagation();
+        const hit = await this.raycastSurface(event);
+        if (!hit) {
+            console.log('[Annotations] Pointer down: No 3D surface hit');
+            return;
+        }
+
+        console.log('[Annotations] Surface detected at:', hit.point, 'Normal:', hit.normal);
 
         const plane = this.createPlaneBasis(hit.point, hit.normal);
         this.tempPlane.setFromNormalAndCoplanarPoint(plane.normal, plane.origin);
@@ -248,11 +309,12 @@ export class AnnotationManager {
             startPoint3D: plane.origin.clone(),
             currentPoint3D: plane.origin.clone(),
             stroke2DPoints: [new THREE.Vector2(0, 0)],
-            previewObject: null
+            previewObject: null,
+            startPointerPos: { x: event.clientX, y: event.clientY }
         };
 
         // Disable camera controls during draw
-        if (this.world.camera && this.world.camera.controls) {
+        if (this.world?.camera?.controls) {
             this.world.camera.controls.enabled = false;
         }
     }
@@ -289,8 +351,22 @@ export class AnnotationManager {
     private onPointerUp(event: PointerEvent) {
         if (!this.isDrawing || !this.drawingState) return;
 
+        const distMoved = Math.hypot(
+            event.clientX - this.drawingState.startPointerPos.x,
+            event.clientY - this.drawingState.startPointerPos.y
+        );
+
+        // If user dragged (> 10px), finish on mouseup. If small click and not freehand, allow 2nd click to finish.
+        if (distMoved > 10 || this.drawingState.type === 'freehand') {
+            this.finishDrawing();
+        }
+    }
+
+    private finishDrawing() {
+        if (!this.isDrawing || !this.drawingState) return;
+
         // Restore camera controls
-        if (this.world.camera && this.world.camera.controls) {
+        if (this.world?.camera?.controls) {
             this.world.camera.controls.enabled = true;
         }
 
@@ -342,7 +418,7 @@ export class AnnotationManager {
         }
         this.isDrawing = false;
         this.drawingState = null;
-        if (this.world.camera && this.world.camera.controls) {
+        if (this.world?.camera?.controls) {
             this.world.camera.controls.enabled = true;
         }
     }
@@ -389,7 +465,6 @@ export class AnnotationManager {
         }
     }
 
-    // Generates scalloped convex arcs along a rectangular box bounding region
     private generateCloudPoints2D(p1: THREE.Vector2, p2: THREE.Vector2): THREE.Vector2[] {
         const minX = Math.min(p1.x, p2.x);
         const maxX = Math.max(p1.x, p2.x);
@@ -400,12 +475,11 @@ export class AnnotationManager {
         const height = maxY - minY;
         if (width < 0.08 || height < 0.08) return [];
 
-        // Corners counter-clockwise
         const corners = [
-            new THREE.Vector2(minX, minY), // Bottom-left
-            new THREE.Vector2(maxX, minY), // Bottom-right
-            new THREE.Vector2(maxX, maxY), // Top-right
-            new THREE.Vector2(minX, maxY)  // Top-left
+            new THREE.Vector2(minX, minY),
+            new THREE.Vector2(maxX, minY),
+            new THREE.Vector2(maxX, maxY),
+            new THREE.Vector2(minX, maxY)
         ];
 
         const fullCloudPoints: THREE.Vector2[] = [];
@@ -420,19 +494,14 @@ export class AnnotationManager {
             const numArcs = Math.max(2, Math.round(edgeLen / approxArcLength));
             const stepLen = edgeLen / numArcs;
             const edgeDir = edgeVec.clone().normalize();
-            
-            // Outward normal in 2D (counter-clockwise -> outward is (dir.y, -dir.x))
             const outNormal = new THREE.Vector2(edgeDir.y, -edgeDir.x);
 
             for (let i = 0; i < numArcs; i++) {
                 const a = start.clone().addScaledVector(edgeDir, i * stepLen);
                 const b = start.clone().addScaledVector(edgeDir, (i + 1) * stepLen);
-                
-                // Bulge control point
                 const bulgeDist = stepLen * 0.4;
                 const mid = a.clone().add(b).multiplyScalar(0.5).addScaledVector(outNormal, bulgeDist);
 
-                // Quadratic Bezier arc interpolation (6 steps)
                 const arcSteps = 6;
                 const startIndex = i === 0 && side === 0 ? 0 : 1;
                 for (let s = startIndex; s <= arcSteps; s++) {
@@ -447,7 +516,6 @@ export class AnnotationManager {
             }
         }
 
-        // Close loop
         if (fullCloudPoints.length > 0) {
             fullCloudPoints.push(fullCloudPoints[0].clone());
         }
@@ -505,10 +573,8 @@ export class AnnotationManager {
         line.renderOrder = 2500;
         group.add(line);
 
-        // Add subtle transparent face fill for closed regions (cloud, rect, circle)
         if (data.type === 'cloud' || data.type === 'rect' || data.type === 'circle') {
             try {
-                // Project points to local 2D shape for triangulation
                 const plane = this.createPlaneBasis(points3D[0], normal);
                 const shape = new THREE.Shape();
                 const p0 = this.projectPointToPlane2D(points3D[0], plane);
@@ -529,7 +595,6 @@ export class AnnotationManager {
                 });
 
                 const fillMesh = new THREE.Mesh(shapeGeom, fillMat);
-                // Align fillMesh to plane
                 const m = new THREE.Matrix4().makeBasis(plane.u, plane.v, plane.normal);
                 m.setPosition(plane.origin);
                 fillMesh.applyMatrix4(m);
@@ -602,7 +667,6 @@ export class AnnotationManager {
             </div>
         `;
 
-        // Handle click to edit comment
         const inner = badge.querySelector('.annotation-badge-inner') as HTMLElement;
         if (inner) {
             inner.addEventListener('click', (e) => {
@@ -612,7 +676,6 @@ export class AnnotationManager {
             });
         }
 
-        // Handle delete
         const delBtn = badge.querySelector('.annotation-badge-delete') as HTMLElement;
         if (delBtn) {
             delBtn.addEventListener('click', (e) => {
@@ -626,7 +689,7 @@ export class AnnotationManager {
     }
 
     public updateLabels() {
-        if (!this.world || !this.world.camera || !this.world.camera.three) return;
+        if (!this.world?.camera?.three) return;
         const camera = this.world.camera.three as THREE.Camera;
         const rect = this.container.getBoundingClientRect();
 
@@ -637,7 +700,6 @@ export class AnnotationManager {
             const centerVec = new THREE.Vector3(c.x, c.y, c.z);
             const proj = centerVec.clone().project(camera);
 
-            // If behind camera
             if (proj.z > 1 || proj.z < -1) {
                 rec.labelElement.style.display = 'none';
                 return;
@@ -657,7 +719,6 @@ export class AnnotationManager {
         const record = this.annotations.get(annotationId);
         if (!record) return;
 
-        // Remove any existing dialog
         const existing = document.getElementById('nora-annotation-comment-dialog');
         if (existing) existing.remove();
 
@@ -739,7 +800,6 @@ export class AnnotationManager {
             const comment = textarea.value.trim();
             record.data.comment = comment;
 
-            // Update badge or create if not yet existing
             if (!record.labelElement) {
                 record.labelElement = this.createLabelElement(record.data);
             } else {
@@ -800,7 +860,6 @@ export class AnnotationManager {
                 object3D
             };
 
-            // If comment exists or cloud, create label badge
             if (data.comment || data.type === 'cloud') {
                 record.labelElement = this.createLabelElement(data);
             }
