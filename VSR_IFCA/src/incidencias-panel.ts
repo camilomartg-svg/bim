@@ -1920,6 +1920,7 @@ export class IncidenciasPanel {
       const newWidth = Math.max(420, Math.min(window.innerWidth - 10, startWidth + dx));
       this.customWidth = newWidth;
       rightPanel.style.width = `${newWidth}px`;
+      document.documentElement.style.setProperty('--properties-width', `${newWidth}px`);
     };
 
     const onMouseUp = () => {

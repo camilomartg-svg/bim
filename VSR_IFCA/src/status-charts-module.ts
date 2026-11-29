@@ -467,7 +467,11 @@ export function closeStatusCharts() {
   const nCont = document.getElementById('nora-ai-container');
   const divider = document.getElementById('panel-split-divider');
 
-  if (pPan) pPan.classList.remove('split-mode');
+  if (pPan) {
+    pPan.classList.remove('split-mode');
+    pPan.style.width = '340px';
+    document.documentElement.style.setProperty('--properties-width', '340px');
+  }
   if (gCont) gCont.style.display = 'none';
   if (divider) divider.style.display = 'none';
   if (gTab) {
