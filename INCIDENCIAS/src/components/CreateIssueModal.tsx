@@ -253,7 +253,7 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
       isLocalPending: false
     };
 
-    setAttachments(prev => [...prev, newAtt]);
+    setAttachments(prev => [...prev.filter(a => a.category !== 'bim_view' && !(a as any).viewpointData), newAtt]);
   };
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittingStatus, setSubmittingStatus] = useState<string>('');
@@ -1740,6 +1740,122 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
           </section>
         )}
 
+          {/* Section 4.5: Vista 3D del Modelo BIM */}
+          {isFieldVisible('viewpoint') && (
+            <section className="space-y-4 sm:space-y-6">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-1">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 bg-amber-500/10 text-amber-500 rounded-lg flex items-center justify-center border border-amber-500/20">
+                    <Box className="w-4 h-4 text-amber-500" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-900 dark:text-white leading-none">
+                      Vista 3D del Modelo
+                    </label>
+                    <p className="text-[8px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">
+                      Punto de Vista y Estado de Cámara BIM
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleRequestBimView}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[8.5px] font-black uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
+                  title="Capturar o vincular vista 3D"
+                >
+                  <Box className="w-3.5 h-3.5 text-white" />
+                  <span>
+                    {attachments.some(a => a.category === 'bim_view' || (a as any).viewpointData)
+                      ? 'Cambiar / Vincular Vista 3D'
+                      : 'Vincular Vista 3D'}
+                  </span>
+                </button>
+              </div>
+
+              {/* Attached BIM Views display */}
+              {attachments.filter(a => a.category === 'bim_view' || (a as any).viewpointData).length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {attachments.map((att, idx) => {
+                    if (att.category !== 'bim_view' && !(att as any).viewpointData) return null;
+                    return (
+                      <div
+                        key={att.id || idx}
+                        className="p-3 bg-white dark:bg-slate-900/90 border-2 border-amber-500/40 rounded-xl shadow-sm flex items-center gap-3"
+                      >
+                        <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0 overflow-hidden relative">
+                          {att.url ? (
+                            <img src={att.url} alt={att.name || 'Vista 3D'} className="w-full h-full object-cover" />
+                          ) : (
+                            <Box className="w-7 h-7 text-amber-500" />
+                          )}
+                          <span className="absolute bottom-1 right-1 bg-amber-500 text-slate-950 text-[7px] font-black px-1 rounded shadow-sm">
+                            3D
+                          </span>
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <span className="px-1.5 py-0.5 bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 rounded text-[7.5px] font-black uppercase tracking-wider">
+                              Vista 3D Anclada
+                            </span>
+                          </div>
+                          <p className="text-xs font-black text-slate-800 dark:text-slate-100 truncate">
+                            {att.name || 'Vista 3D del Modelo'}
+                          </p>
+                          <p className="text-[9px] text-slate-400 truncate">
+                            Cámara y estado de elementos vinculados
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={handleRequestBimView}
+                            className="p-1.5 text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/30 rounded-lg transition-all"
+                            title="Cambiar vista 3D"
+                          >
+                            <Box className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAttachments(prev => prev.filter((_, i) => i !== idx))}
+                            className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-all"
+                            title="Desvincular vista 3D"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  onClick={handleRequestBimView}
+                  className="p-5 border-2 border-dashed border-amber-500/30 hover:border-amber-500/60 bg-amber-500/[0.03] hover:bg-amber-500/[0.08] rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4 cursor-pointer transition-all group"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
+                      <Box className="w-5 h-5 text-amber-500" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 group-hover:text-amber-500 transition-colors">
+                        Vincular Perspectiva o Vista 3D
+                      </h4>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Captura la vista actual del visor o elige entre las vistas guardadas del proyecto
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1.5 bg-amber-500/10 text-amber-500 group-hover:bg-amber-500 group-hover:text-white rounded-lg text-[9px] font-black uppercase tracking-wider transition-all shrink-0 border border-amber-500/30">
+                    + Vincular Vista 3D
+                  </span>
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Section 5: Annexes */}
           {isFieldVisible('attachments') && (
             <section className="space-y-4 sm:space-y-6">
@@ -1799,6 +1915,7 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
                       onChange={(e) => handleMediaCapture(e, 'image')}
                      />
                    </label>
+                    {isFieldVisible('viewpoint') && (
                     <button
                       type="button"
                       onClick={handleRequestBimView}
@@ -1808,11 +1925,14 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
                       <Box className="w-3.5 h-3.5 text-amber-500" />
                       <span>Vista 3D</span>
                     </button>
+                  )}
                  </div>
               </div>
               
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {attachments.map((att, index) => (
+                {attachments
+                .filter(att => !isFieldVisible('viewpoint') || (att.category !== 'bim_view' && !(att as any).viewpointData))
+                .map((att, index) => (
                   <motion.div 
                     key={index} 
                     initial={{ opacity: 0, scale: 0.9 }} 

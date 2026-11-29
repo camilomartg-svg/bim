@@ -36,7 +36,8 @@ import {
   Info,
   Globe,
   Layers,
-  HardHat
+  HardHat,
+  Box
 } from 'lucide-react';
 import { motion, AnimatePresence, Reorder } from 'motion/react';
 import { cn } from '../lib/utils';
@@ -68,6 +69,7 @@ const DEFAULT_CONFIG: FieldConfig[] = [
   { id: 'reviewers', label: 'Revisores Adicionales', icon: User, visible: true },
   { id: 'dueDate', label: 'Fecha de Vencimiento', icon: Calendar, visible: true },
   { id: 'location', label: 'Ubicación del Hallazgo', icon: MapPin, visible: true },
+  { id: 'viewpoint', label: 'Vista 3D del Modelo', icon: Box, visible: true },
   { id: 'description', label: 'Descripción del Hallazgo', icon: FileText, visible: true },
   { id: 'attachments', label: 'Documentación y Evidencia', icon: Paperclip, visible: true },
   { id: 'month', label: 'Mes', icon: Calendar, visible: true },
