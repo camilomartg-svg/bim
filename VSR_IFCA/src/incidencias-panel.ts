@@ -665,6 +665,12 @@ export class IncidenciasPanel {
             savedViews
           }, '*');
         }
+      } else if (event.data.type === 'NORA_APPLY_VIEWPOINT') {
+        const vp = event.data.viewpoint || event.data.viewpointData;
+        if (vp && this.options.onRestoreViewpoint) {
+          this.options.onRestoreViewpoint(vp);
+          this.showToast('🎯 Vista 3D restaurada');
+        }
       } else if (event.data.type === 'NORA_ISSUE_CREATED') {
         this.isCreatingIssue = false;
         const newIssue = event.data.issue;

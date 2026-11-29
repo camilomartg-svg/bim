@@ -54,6 +54,21 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
   const [isReviewersModalOpen, setIsReviewersModalOpen] = useState(false);
   const [typeScopes, setTypeScopes] = useState<Record<string, IssueTypeScope>>({});
   const { user, googleAccessToken } = useAuth();
+  const [previewBimView, setPreviewBimView] = useState<Attachment | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ url: string; name: string } | null>(null);
+
+  const handleOpenBimView = (att: Attachment) => {
+    const vpData = (att as any).viewpointData;
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({
+        type: 'NORA_APPLY_VIEWPOINT',
+        viewpoint: vpData || att,
+        viewpointData: vpData || att,
+        viewpointId: (att as any).viewpointId || att.id
+      }, '*');
+    }
+    setPreviewBimView(att);
+  };
 
   const persistIssueUpdate = async (
     updateData: Partial<Issue>,
@@ -2117,14 +2132,53 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
                 </div>
                 
                   {/* Image Previews Section */}
-                  {issue.attachments?.filter(a => a.type?.startsWith('image/')).length > 0 && (
+                  {/* BIM 3D Views Section */}
+                  {issue.attachments?.filter(a => a.category === 'bim_view' || !!(a as any).viewpointData).length > 0 && (
+                    <div className="col-span-full space-y-4 mb-6">
+                      <div className="flex items-center gap-3">
+                        <Box className="w-4 h-4 text-amber-500" />
+                        <span className="text-[9px] font-black text-amber-500 uppercase tracking-widest">Vistas 3D del Modelo BIM</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {issue.attachments.filter(a => a.category === 'bim_view' || !!(a as any).viewpointData).map(att => (
+                          <div
+                            key={att.id}
+                            onClick={() => handleOpenBimView(att)}
+                            className="group relative cursor-pointer overflow-hidden rounded-[1.5rem] border border-amber-500/30 bg-slate-900/60 p-3 hover:border-amber-400 transition-all shadow-md hover:shadow-xl text-left"
+                          >
+                            <div className="aspect-video w-full rounded-xl overflow-hidden bg-slate-950 relative flex items-center justify-center">
+                              {att.url ? (
+                                <img src={att.url} alt={att.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                              ) : (
+                                <Box className="w-10 h-10 text-amber-500/60" />
+                              )}
+                              <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 flex items-center justify-center transition-colors">
+                                <span className="px-3 py-1.5 rounded-full bg-amber-500/90 text-white font-black text-[10px] tracking-wider uppercase flex items-center gap-1.5 shadow-lg group-hover:scale-105 transition-transform">
+                                  <Box className="w-3.5 h-3.5" />
+                                  Ver Vista 3D
+                                </span>
+                              </div>
+                            </div>
+                            <div className="mt-2.5 px-1 flex items-center justify-between">
+                              <span className="text-[12px] font-black text-slate-800 dark:text-white truncate block uppercase tracking-tight">
+                                {att.name}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Regular Photographic Evidence */}
+                  {issue.attachments?.filter(a => a.type?.startsWith('image/') && a.category !== 'bim_view' && !(a as any).viewpointData).length > 0 && (
                     <div className="col-span-full space-y-4 mb-6">
                       <div className="flex items-center gap-3">
                         <ImageIcon className="w-4 h-4 text-slate-500" />
                         <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Evidencia Fotográfica</span>
                       </div>
                       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                        {issue.attachments.filter(a => a.type?.startsWith('image/')).map(att => {
+                        {issue.attachments.filter(a => a.type?.startsWith('image/') && a.category !== 'bim_view' && !(a as any).viewpointData).map(att => {
                           const isBlob = att.url?.startsWith('blob:');
                           const isPending = isBlob || !att.url || att.isLocalPending;
                           if (isPending) {
@@ -2136,13 +2190,18 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
                               </div>
                             );
                           }
+                          const imgUrl = att.webViewLink || (att.driveFileId ? `https://drive.google.com/file/d/${att.driveFileId}/view` : getAuthenticatedDriveUrl(att.url, googleAccessToken));
                           return (
-                            <a key={att.id} href={att.webViewLink || (att.driveFileId ? `https://drive.google.com/file/d/${att.driveFileId}/view` : getAuthenticatedDriveUrl(att.url, googleAccessToken))} target="_blank" rel="noreferrer" className="aspect-video bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-[1.5rem] overflow-hidden hover:border-indigo-500 group/img transition-all relative shadow-2xl">
+                            <div 
+                              key={att.id} 
+                              onClick={() => setPreviewImage({ url: imgUrl, name: att.name })}
+                              className="aspect-video cursor-pointer bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-[1.5rem] overflow-hidden hover:border-indigo-500 group/img transition-all relative shadow-2xl"
+                            >
                                <img src={getAuthenticatedDriveUrl(att.url, googleAccessToken)} alt={att.name} referrerPolicy="no-referrer" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" />
                                <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover/img:opacity-100 transition-opacity">
                                  <Eye className="w-6 h-6 text-white" />
-                               </div>
-                            </a>
+                                </div>
+                            </div>
                           );
                         })}
                       </div>
@@ -2150,7 +2209,7 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
                   )}
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    {issue.attachments?.map((att) => {
+                    {issue.attachments?.filter(a => !a.type?.startsWith('image/') && a.category !== 'bim_view' && !(a as any).viewpointData).map((att) => {
                       const lowerName = (att.name || '').toLowerCase();
                       const isAud = att.category === 'audio' || att.type?.includes('audio') || lowerName.endsWith('.m4a') || lowerName.endsWith('.mp3') || lowerName.endsWith('.wav') || (lowerName.endsWith('.webm') && att.category !== 'video');
                       const isVid = !isAud && (att.category === 'video' || att.type?.includes('video') || lowerName.endsWith('.mp4') || lowerName.endsWith('.webm') || lowerName.endsWith('.mov'));
@@ -2497,6 +2556,101 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
           }
         }}
       />
+
+      {/* Modal Vista 3D BIM */}
+      {previewBimView && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[2rem] w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between p-5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center font-black">
+                  <Box className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight">{previewBimView.name}</h3>
+                  <span className="text-[10px] text-amber-500 font-bold uppercase tracking-wider">VISTA 3D DEL MODELO BIM</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewBimView(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto flex-1 flex flex-col items-center justify-center bg-slate-950/40">
+              {previewBimView.url ? (
+                <img src={previewBimView.url} alt={previewBimView.name} className="max-h-[50vh] w-auto object-contain rounded-xl shadow-lg border border-slate-800" />
+              ) : (
+                <div className="py-12 flex flex-col items-center text-slate-500">
+                  <Box className="w-16 h-16 text-amber-500/50 mb-3" />
+                  <span className="text-xs font-bold uppercase">Sin captura previa disponible</span>
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setPreviewBimView(null)}
+                className="px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-black uppercase text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800"
+              >
+                Cerrar
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const vpData = (previewBimView as any).viewpointData;
+                  if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({
+                      type: 'NORA_APPLY_VIEWPOINT',
+                      viewpoint: vpData || previewBimView,
+                      viewpointData: vpData || previewBimView,
+                      viewpointId: (previewBimView as any).viewpointId || previewBimView.id
+                    }, '*');
+                    setPreviewBimView(null);
+                  } else {
+                    const { companyId, projectId } = getProjectAndCompany();
+                    const cId = issue.companyId || companyId || '';
+                    const pId = issue.projectId || projectId || '';
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const driveFolder = urlParams.get('driveFolderName') || '';
+                    window.location.href = `../VSR_IFCA/?empresa=${encodeURIComponent(cId)}&project=${encodeURIComponent(pId)}&driveFolderName=${encodeURIComponent(driveFolder)}`;
+                  }
+                }}
+                className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all"
+              >
+                <Box className="w-4 h-4" />
+                Aplicar en Visor 3D
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Preview Imagen Regular */}
+      {previewImage && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setPreviewImage(null)}>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[2rem] w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-4 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="text-xs font-black text-slate-800 dark:text-white uppercase truncate">{previewImage.name}</h3>
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 flex items-center justify-center bg-black/60 overflow-hidden">
+              <img src={previewImage.url} alt={previewImage.name} className="max-h-[70vh] w-auto object-contain rounded-lg shadow-xl" />
+            </div>
+          </div>
+        </div>
+      )}
     </motion.div>
   );
 }

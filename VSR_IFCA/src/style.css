@@ -641,7 +641,22 @@ body.dark-mode .viewer-project-badge .material-symbols-outlined,
     .top-bar {
         height: 56px;
         padding: 0 10px;
-        gap: 10px;
+        gap: 12px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-x;
+        scrollbar-width: none;
+        justify-content: flex-start;
+        align-items: center;
+    }
+
+    .top-bar::-webkit-scrollbar {
+        display: none;
+    }
+
+    .logo-container {
+        flex-shrink: 0;
     }
 
     .sidebar {
@@ -659,21 +674,32 @@ body.dark-mode .viewer-project-badge .material-symbols-outlined,
     }
 
     .top-controls {
-        overflow-x: auto;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        overflow-x: visible;
         overflow-y: hidden;
-        -webkit-overflow-scrolling: touch;
         gap: 10px !important;
-        max-width: 100%;
+        max-width: none;
     }
 
     .top-controls::-webkit-scrollbar {
         display: none;
     }
 
+    .toolbar-group {
+        flex-shrink: 0;
+    }
+
     .toolbar-group.visibility-group,
-    .toolbar-group.measure-group,
+    .toolbar-group.measure-group {
+        display: flex !important;
+        flex-shrink: 0;
+    }
+
     #user-profile-container {
-        display: none !important;
+        flex-shrink: 0;
+        display: flex !important;
     }
 
     .projection-toggle-btn span:not(.material-symbols-outlined) {
