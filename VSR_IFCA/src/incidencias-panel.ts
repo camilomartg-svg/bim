@@ -682,6 +682,45 @@ export class IncidenciasPanel {
     });
   }
 
+  private showToast(message: string, duration: number = 3200): void {
+    const existing = document.getElementById('nora-incidencias-toast');
+    if (existing) {
+      existing.remove();
+    }
+    const toast = document.createElement('div');
+    toast.id = 'nora-incidencias-toast';
+    toast.textContent = message;
+    toast.style.position = 'fixed';
+    toast.style.bottom = '24px';
+    toast.style.left = '50%';
+    toast.style.transform = 'translateX(-50%) translateY(20px)';
+    toast.style.backgroundColor = 'rgba(15, 23, 42, 0.92)';
+    toast.style.color = '#ffffff';
+    toast.style.padding = '10px 20px';
+    toast.style.borderRadius = '12px';
+    toast.style.fontSize = '12px';
+    toast.style.fontWeight = '700';
+    toast.style.letterSpacing = '0.02em';
+    toast.style.boxShadow = '0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.1)';
+    toast.style.zIndex = '999999';
+    toast.style.pointerEvents = 'none';
+    toast.style.backdropFilter = 'blur(8px)';
+    toast.style.transition = 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)';
+    toast.style.opacity = '0';
+    document.body.appendChild(toast);
+
+    requestAnimationFrame(() => {
+      toast.style.opacity = '1';
+      toast.style.transform = 'translateX(-50%) translateY(0)';
+    });
+
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(-50%) translateY(10px)';
+      setTimeout(() => toast.remove(), 300);
+    }, duration);
+  }
+
   private bindCreateIssueEvents() {
     this.bindResizeHandle();
 
