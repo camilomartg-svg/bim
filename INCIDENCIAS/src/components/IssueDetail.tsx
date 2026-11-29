@@ -2604,13 +2604,25 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
                 type="button"
                 onClick={() => {
                   const vpData = (previewBimView as any).viewpointData;
+                  const viewpointPayload = vpData || previewBimView;
+
+                  try {
+                    localStorage.setItem('nora_pending_viewpoint', JSON.stringify(viewpointPayload));
+                  } catch (e) {
+                    console.warn('Could not store pending viewpoint:', e);
+                  }
+
                   if (window.parent && window.parent !== window) {
-                    window.parent.postMessage({
-                      type: 'NORA_APPLY_VIEWPOINT',
-                      viewpoint: vpData || previewBimView,
-                      viewpointData: vpData || previewBimView,
-                      viewpointId: (previewBimView as any).viewpointId || previewBimView.id
-                    }, '*');
+                    try {
+                      window.parent.postMessage({
+                        type: 'NORA_APPLY_VIEWPOINT',
+                        viewpoint: viewpointPayload,
+                        viewpointData: viewpointPayload,
+                        viewpointId: (previewBimView as any).viewpointId || previewBimView.id
+                      }, '*');
+                    } catch (e) {
+                      console.warn('postMessage error:', e);
+                    }
                     setPreviewBimView(null);
                   } else {
                     const { companyId, projectId } = getProjectAndCompany();

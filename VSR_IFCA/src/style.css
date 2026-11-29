@@ -3322,10 +3322,19 @@ body.dark-mode .nora-inc-list-pane {
   #properties-panel.incidencias-expanded {
     width: 100vw !important;
   }
+  .nora-inc-split-container:not(.has-drawer) .nora-inc-list-pane {
+    display: flex !important;
+    width: 100% !important;
+    flex: 1 1 100% !important;
+  }
+  .nora-inc-split-container:not(.has-drawer) .nora-inc-detail-drawer {
+    display: none !important;
+  }
   .nora-inc-split-container.has-drawer .nora-inc-list-pane {
-    display: none;
+    display: none !important;
   }
   .nora-inc-split-container.has-drawer .nora-inc-detail-drawer {
+    display: flex !important;
     width: 100% !important;
     flex: 1 1 100% !important;
   }

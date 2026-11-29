@@ -1835,12 +1835,20 @@ ${textTrimmed ? `\n• **Sustento / Observaciones**: ${textTrimmed}` : ''}`;
                                     type="button"
                                     onClick={() => {
                                       const vpData = (att as any).viewpointData;
+                                      const viewpointPayload = vpData || att;
+
+                                      try {
+                                        localStorage.setItem('nora_pending_viewpoint', JSON.stringify(viewpointPayload));
+                                      } catch (e) {
+                                        console.warn('Could not store pending viewpoint:', e);
+                                      }
+
                                       if (window.parent && window.parent !== window) {
                                         try {
                                           window.parent.postMessage({
                                             type: 'NORA_APPLY_VIEWPOINT',
-                                            viewpoint: vpData || att,
-                                            viewpointData: vpData || att,
+                                            viewpoint: viewpointPayload,
+                                            viewpointData: viewpointPayload,
                                             viewpointId: (att as any).viewpointId || att.id
                                           }, '*');
                                         } catch (e) {

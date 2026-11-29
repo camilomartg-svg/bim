@@ -1273,7 +1273,7 @@ export class IncidenciasPanel {
 
     this.container.innerHTML = `
       <div id="incidencias-resize-handle" class="incidencias-resize-handle" title="Arrastra a la izquierda o derecha para redimensionar el panel"></div>
-      <div class="nora-inc-split-container has-drawer">
+      <div class="nora-inc-split-container ${hasSelection ? 'has-drawer' : ''}">
         <!-- Left Pane: Cards List -->
         <div class="nora-inc-list-pane">
           <div class="nora-inc-header">

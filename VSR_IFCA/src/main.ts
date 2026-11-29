@@ -15070,9 +15070,13 @@ function setupIncidenciasPanel() {
                     viewpointData: v
                 }));
             },
-                        onRestoreViewpoint: (viewpointData: any) => {
+                        onRestoreViewpoint: async (viewpointData: any) => {
                 if (!viewpointsManager || !viewpointData) return;
-                viewpointsManager.applyViewpoint(viewpointData);
+                await viewpointsManager.applyViewpoint(viewpointData);
+                if (window.innerWidth <= 768) {
+                    const rightPanel = document.getElementById('properties-panel');
+                    if (rightPanel) rightPanel.classList.add('closed');
+                }
             },
             onShareViewpoint: async (viewpointData: any, memberEmails: string[]) => {
                 if (!viewpointsManager || !viewpointData) return;
@@ -17348,6 +17352,65 @@ function setupViewpoints() {
 
 // Initialize Viewpoints
 setupViewpoints();
+
+// Check and apply pending viewpoint (e.g. redirected from INCIDENCIAS)
+function checkAndApplyPendingViewpoint() {
+    const raw = localStorage.getItem('nora_pending_viewpoint') || sessionStorage.getItem('nora_pending_viewpoint');
+    if (!raw) return;
+    try {
+        localStorage.removeItem('nora_pending_viewpoint');
+        sessionStorage.removeItem('nora_pending_viewpoint');
+        const vp = JSON.parse(raw);
+        if (!vp) return;
+        console.log('[Viewpoints] Found pending viewpoint to restore on startup:', vp);
+        
+        let attempts = 0;
+        const interval = setInterval(async () => {
+            attempts++;
+            if (viewpointsManager) {
+                clearInterval(interval);
+                try {
+                    console.log('[Viewpoints] Applying pending viewpoint now...');
+                    await viewpointsManager.applyViewpoint(vp);
+                    if (window.innerWidth <= 768) {
+                        const rightPanel = document.getElementById('properties-panel');
+                        if (rightPanel) rightPanel.classList.add('closed');
+                    }
+                    logToScreen('🎯 Vista 3D aplicada automáticamente');
+                } catch (err) {
+                    console.error('[Viewpoints] Error applying pending viewpoint:', err);
+                }
+            } else if (attempts > 40) {
+                clearInterval(interval);
+                console.warn('[Viewpoints] Timed out waiting for viewpointsManager');
+            }
+        }, 250);
+    } catch (e) {
+        console.warn('[Viewpoints] Error parsing pending viewpoint:', e);
+    }
+}
+
+// Global listener for NORA_APPLY_VIEWPOINT messages from iframes or parent
+window.addEventListener('message', async (event: MessageEvent) => {
+    if (event.data?.type === 'NORA_APPLY_VIEWPOINT') {
+        const vp = event.data.viewpoint || event.data.viewpointData;
+        if (vp && viewpointsManager) {
+            console.log('[VSR_IFCA] Received NORA_APPLY_VIEWPOINT message:', vp);
+            try {
+                await viewpointsManager.applyViewpoint(vp);
+                if (window.innerWidth <= 768) {
+                    const rightPanel = document.getElementById('properties-panel');
+                    if (rightPanel) rightPanel.classList.add('closed');
+                }
+                logToScreen('🎯 Vista 3D restaurada');
+            } catch (err) {
+                console.error('[VSR_IFCA] Error restoring viewpoint from message:', err);
+            }
+        }
+    }
+});
+
+checkAndApplyPendingViewpoint();
 
 function setupPowerBIIntegration() {
     let isEmbed = false;

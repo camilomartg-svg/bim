@@ -1,4 +1,4 @@
-const CACHE_NAME = 'portal-bim-nora-v138';
+const CACHE_NAME = 'portal-bim-nora-v140';
 
 const urlsToCache = [
   'home.html',
