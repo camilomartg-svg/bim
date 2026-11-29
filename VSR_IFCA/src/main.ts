@@ -6286,14 +6286,17 @@ function initProjectionToggle() {
     const btn = document.getElementById('projection-toggle');
     if (!btn) return;
 
-    const labelSpan = btn.querySelector('span');
+    const iconSpan = btn.querySelector('.material-symbols-outlined') || btn.querySelector('span');
 
     const updateUI = () => {
         const current = (world.camera as any).projection?.current as string | undefined;
         const isOrtho = current === 'Orthographic';
         btn.classList.toggle('active', isOrtho);
-        if (labelSpan) {
-            labelSpan.textContent = isOrtho ? 'Orto' : 'Persp';
+        btn.title = isOrtho
+            ? 'Proyección Ortogonal (clic para Perspectiva)'
+            : 'Proyección Perspectiva (clic para Ortogonal)';
+        if (iconSpan) {
+            iconSpan.textContent = isOrtho ? 'grid_view' : 'deployed_code';
         }
     };
 
@@ -7989,13 +7992,10 @@ viewButtons.forEach(btn => {
                 }
             }
             const iconSpan = viewDropdownBtn.querySelector('span.material-symbols-outlined');
-            const textSpan = viewDropdownBtn.querySelector('.dropdown-text');
             if (iconSpan && icon) {
                 iconSpan.replaceWith(icon);
             }
-            if (textSpan && text) {
-                textSpan.textContent = text;
-            }
+            viewDropdownBtn.title = text ? `Vista: ${text}` : 'Vistas predefinidas';
         }
 
         const center = getModelCenter();
