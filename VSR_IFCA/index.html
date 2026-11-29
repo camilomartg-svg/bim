@@ -412,6 +412,50 @@
                     </div>
                 </div>
 
+                <div class="toolbar-group annotation-group"
+                    style="display: flex; gap: 2px; margin: 0 4px; border-left: 1px solid #ccc; border-right: 1px solid #ccc; padding: 0 4px; position: relative;">
+                    <button id="btn-annotation-cloud" class="projection-toggle-btn" title="Nube de Revisión con Comentario">
+                        <span class="material-symbols-outlined">filter_drama</span>
+                    </button>
+                    <button id="btn-annotation-rect" class="projection-toggle-btn" title="Rectángulo en Cara 3D">
+                        <span class="material-symbols-outlined">crop_square</span>
+                    </button>
+                    <button id="btn-annotation-circle" class="projection-toggle-btn" title="Círculo en Cara 3D">
+                        <span class="material-symbols-outlined">radio_button_unchecked</span>
+                    </button>
+                    <button id="btn-annotation-line" class="projection-toggle-btn" title="Línea en Cara 3D">
+                        <span class="material-symbols-outlined">horizontal_rule</span>
+                    </button>
+                    <button id="btn-annotation-freehand" class="projection-toggle-btn" title="Dibujo Libre en Cara 3D">
+                        <span class="material-symbols-outlined">draw</span>
+                    </button>
+                    <button id="btn-annotation-color" class="projection-toggle-btn" title="Color de Anotación">
+                        <span class="material-symbols-outlined" id="annotation-color-icon" style="color: #e53e3e;">palette</span>
+                    </button>
+                    <button id="btn-annotation-delete" class="projection-toggle-btn" title="Borrar Anotaciones"
+                        style="color: #ff0000;">
+                        <span class="material-symbols-outlined">delete_sweep</span>
+                    </button>
+
+                    <!-- Color Picker Palette Dropdown -->
+                    <div id="annotation-color-panel" class="snap-config-panel" style="width: 170px; padding: 10px;">
+                        <div class="snap-config-header" style="margin-bottom: 8px;">
+                            <span>Color</span>
+                            <span class="material-symbols-outlined" style="font-size: 16px;">palette</span>
+                        </div>
+                        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;" id="annotation-color-grid">
+                            <button type="button" class="ann-color-btn" data-color="#e53e3e" style="width: 28px; height: 28px; border-radius: 50%; background: #e53e3e; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); cursor: pointer;" title="Rojo"></button>
+                            <button type="button" class="ann-color-btn" data-color="#2563eb" style="width: 28px; height: 28px; border-radius: 50%; background: #2563eb; border: 2px solid transparent; cursor: pointer;" title="Azul"></button>
+                            <button type="button" class="ann-color-btn" data-color="#16a34a" style="width: 28px; height: 28px; border-radius: 50%; background: #16a34a; border: 2px solid transparent; cursor: pointer;" title="Verde"></button>
+                            <button type="button" class="ann-color-btn" data-color="#ea580c" style="width: 28px; height: 28px; border-radius: 50%; background: #ea580c; border: 2px solid transparent; cursor: pointer;" title="Naranja"></button>
+                            <button type="button" class="ann-color-btn" data-color="#ca8a04" style="width: 28px; height: 28px; border-radius: 50%; background: #ca8a04; border: 2px solid transparent; cursor: pointer;" title="Amarillo"></button>
+                            <button type="button" class="ann-color-btn" data-color="#9333ea" style="width: 28px; height: 28px; border-radius: 50%; background: #9333ea; border: 2px solid transparent; cursor: pointer;" title="Morado"></button>
+                            <button type="button" class="ann-color-btn" data-color="#0f172a" style="width: 28px; height: 28px; border-radius: 50%; background: #0f172a; border: 2px solid transparent; cursor: pointer;" title="Negro"></button>
+                            <button type="button" class="ann-color-btn" data-color="#ffffff" style="width: 28px; height: 28px; border-radius: 50%; background: #ffffff; border: 1px solid #cbd5e1; cursor: pointer;" title="Blanco"></button>
+                        </div>
+                    </div>
+                </div>
+
                 <button id="grid-toggle" class="projection-toggle-btn active" title="Mostrar/Ocultar Rejilla">
                     <span class="material-symbols-outlined">grid_on</span>
                     <span>Rejilla</span>

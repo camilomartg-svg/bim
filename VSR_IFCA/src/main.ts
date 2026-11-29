@@ -16,6 +16,7 @@ import { loadSecurityContext, isUserAuthorizedForFile, getUserEffectivePermissio
 import { NoraAIWidget, NoraAIAction } from './nora-ai-widget';
 import { IncidenciasPanel } from './incidencias-panel';
 import './status-charts-module';
+import { AnnotationManager, AnnotationType, AnnotationData } from './annotations/annotation-manager';
 import {
     COMMERCIAL_SHEET_PRESETS,
     extractModularWallPieces,
@@ -1418,6 +1419,12 @@ try {
     console.error("Error setting up measurement tools:", e);
     // Alert user non-intrusively
     console.warn("Measurement tools failed to initialize");
+}
+
+try {
+    setupAnnotationTools();
+} catch (e) {
+    console.error("Error setting up annotation tools:", e);
 }
 
 // Add 3D Click Event for Selection
@@ -16272,6 +16279,14 @@ function setupMeasurementTools() {
                     anyAction = true;
                 }
 
+                if (annotationManager && annotationManager.activeTool !== 'none') {
+                    annotationManager.setTool('none');
+                    ['btn-annotation-cloud', 'btn-annotation-rect', 'btn-annotation-circle', 'btn-annotation-line', 'btn-annotation-freehand'].forEach(id => {
+                        document.getElementById(id)?.classList.remove('active');
+                    });
+                    anyAction = true;
+                }
+
                 if (measurer && measurer.enabled) {
                     measurer.enabled = false;
                     anyAction = true;
@@ -16459,6 +16474,12 @@ function toggleMeasurementMode(mode: 'length' | 'point' | 'area' | 'angle' | 'sl
         setActiveButton(null);
         if (snappingCursor) snappingCursor.visible = false;
     } else {
+        if (annotationManager && annotationManager.activeTool !== 'none') {
+            annotationManager.setTool('none');
+            ['btn-annotation-cloud', 'btn-annotation-rect', 'btn-annotation-circle', 'btn-annotation-line', 'btn-annotation-freehand'].forEach(id => {
+                document.getElementById(id)?.classList.remove('active');
+            });
+        }
         measurementMode = mode;
         // Enable snapping engine for all measurement modes (Length, Area, Angle, Slope, Point)
         if (measurer) measurer.enabled = true;
@@ -16758,6 +16779,133 @@ async function onMeasureClick(event: MouseEvent) {
 // ... (The contextmenu handler is already defined in setupMeasurementTools, let's update it separately)
 
 
+// --- 3D Annotations Setup ---
+let annotationManager: AnnotationManager | null = null;
+
+function setupAnnotationTools() {
+    console.log('[DEBUG] Setting up 3D Annotation tools...');
+    const container = document.getElementById('viewer-container');
+    if (!container || !world) return;
+
+    try {
+        annotationManager = new AnnotationManager(world, components, container);
+        (window as any).annotationManager = annotationManager;
+    } catch (e) {
+        console.error('[Annotations] Failed to initialize AnnotationManager:', e);
+        return;
+    }
+
+    const btnCloud = document.getElementById('btn-annotation-cloud');
+    const btnRect = document.getElementById('btn-annotation-rect');
+    const btnCircle = document.getElementById('btn-annotation-circle');
+    const btnLine = document.getElementById('btn-annotation-line');
+    const btnFreehand = document.getElementById('btn-annotation-freehand');
+    const btnColor = document.getElementById('btn-annotation-color');
+    const btnDelete = document.getElementById('btn-annotation-delete');
+    const colorPanel = document.getElementById('annotation-color-panel');
+    const colorIcon = document.getElementById('annotation-color-icon');
+
+    const annotationButtons: Record<string, HTMLElement | null> = {
+        cloud: btnCloud,
+        rect: btnRect,
+        circle: btnCircle,
+        line: btnLine,
+        freehand: btnFreehand
+    };
+
+    const updateAnnotationUI = (activeTool: AnnotationType) => {
+        Object.keys(annotationButtons).forEach(key => {
+            const btn = annotationButtons[key];
+            if (!btn) return;
+            if (key === activeTool) {
+                btn.classList.add('active');
+            } else {
+                btn.classList.remove('active');
+            }
+        });
+    };
+
+    const toggleTool = (tool: AnnotationType) => {
+        if (!annotationManager) return;
+
+        // Deactivate measurements when starting annotation
+        if (measurementMode) {
+            toggleMeasurementMode(measurementMode);
+        }
+        if (clipper && clipper.enabled) {
+            clipper.enabled = false;
+            document.getElementById('clipper-toggle')?.classList.remove('active');
+            const controls = document.getElementById('clipper-controls');
+            if (controls) controls.style.display = 'none';
+        }
+
+        annotationManager.setTool(tool);
+        updateAnnotationUI(annotationManager.activeTool);
+
+        const titles: Record<string, string> = {
+            cloud: 'Nube de revisión: haz clic y arrastra en una cara 3D',
+            rect: 'Rectángulo: haz clic y arrastra en una cara 3D',
+            circle: 'Círculo: haz clic y arrastra en una cara 3D',
+            line: 'Línea: haz clic y arrastra en una cara 3D',
+            freehand: 'Dibujo libre: traza manteniendo presionado en una cara 3D',
+            none: 'Herramienta de anotación desactivada'
+        };
+        if (typeof logToScreen === 'function') {
+            logToScreen(titles[annotationManager.activeTool] || '');
+        }
+    };
+
+    if (btnCloud) btnCloud.addEventListener('click', () => toggleTool('cloud'));
+    if (btnRect) btnRect.addEventListener('click', () => toggleTool('rect'));
+    if (btnCircle) btnCircle.addEventListener('click', () => toggleTool('circle'));
+    if (btnLine) btnLine.addEventListener('click', () => toggleTool('line'));
+    if (btnFreehand) btnFreehand.addEventListener('click', () => toggleTool('freehand'));
+
+    if (btnDelete) {
+        btnDelete.addEventListener('click', () => {
+            if (annotationManager) {
+                annotationManager.clear();
+                if (typeof logToScreen === 'function') {
+                    logToScreen('Anotaciones borradas');
+                }
+            }
+        });
+    }
+
+    // Color picker
+    if (btnColor && colorPanel) {
+        btnColor.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const rect = btnColor.getBoundingClientRect();
+            colorPanel.style.top = `${rect.bottom + 6}px`;
+            colorPanel.style.left = `${Math.max(10, Math.min(rect.left - 40, window.innerWidth - 200))}px`;
+            colorPanel.classList.toggle('show');
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!colorPanel.contains(e.target as Node) && e.target !== btnColor && !btnColor.contains(e.target as Node)) {
+                colorPanel.classList.remove('show');
+            }
+        });
+
+        const colorBtns = colorPanel.querySelectorAll('.ann-color-btn');
+        colorBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const c = (btn as HTMLElement).dataset.color || '#e53e3e';
+                if (annotationManager) annotationManager.setColor(c);
+                if (colorIcon) colorIcon.style.color = c;
+                colorBtns.forEach(b => b.classList.remove('selected'));
+                btn.classList.add('selected');
+                colorPanel.classList.remove('show');
+            });
+        });
+    }
+
+    annotationManager.onToolChange((tool) => {
+        updateAnnotationUI(tool);
+    });
+}
+
 // --- Viewpoint Management ---
 function setupViewpoints() {
     console.log('[DEBUG] Setting up Viewpoints Manager...');
@@ -16782,10 +16930,31 @@ function setupViewpoints() {
                     console.warn('[Viewpoints] Error serializando cotas de measurer:', e);
                 }
             }
+            if (annotationManager) {
+                try {
+                    const anns = annotationManager.serialize();
+                    anns.forEach(a => {
+                        list.push({
+                            type: '3d_annotation',
+                            annotation: a
+                        });
+                    });
+                } catch (e) {
+                    console.warn('[Viewpoints] Error serializando 3d_annotation:', e);
+                }
+            }
             return list;
         },
         restoreMeasurements: (data: any[]) => {
             clearMeasurements();
+            if (annotationManager) {
+                try {
+                    const annList = (data || []).filter((d: any) => d && d.type === '3d_annotation').map((d: any) => d.annotation);
+                    annotationManager.deserialize(annList);
+                } catch (e) {
+                    console.warn('[Viewpoints] Error restaurando 3d_annotation:', e);
+                }
+            }
             if (measurer && measurer.list) {
                 try {
                     measurer.list.clear();
