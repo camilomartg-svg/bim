@@ -657,6 +657,22 @@ body.dark-mode .viewer-project-badge .material-symbols-outlined,
 
     .logo-container {
         flex-shrink: 0;
+        max-width: 62vw;
+    }
+
+    #viewer-project-badge {
+        max-width: 120px !important;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    #viewer-project-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 90px;
+        display: inline-block;
     }
 
     .sidebar {

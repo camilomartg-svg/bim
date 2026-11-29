@@ -1,57 +1,39 @@
-// pwa-helper.js - Centralized PWA registration, continuous update checker, and installation prompt helper
+// pwa-helper.js - Centralized PWA registration, version checker, and installation prompt helper
 
 (function() {
     let swRegistration = null;
     let latestRemoteBuild = 0;
     let updateBannerElement = null;
     let isUpdateBannerVisible = false;
+    let userInitiatedUpdate = false;
 
-    // --- 1. Service Worker Registration & Continuous Update Check ---
+    // --- 1. Service Worker Registration & Controlled Update Check ---
     if ('serviceWorker' in navigator) {
         const initServiceWorker = async () => {
             try {
-                // Register with updateViaCache: 'none' so the browser always verifies sw.js against network
+                // Register with updateViaCache: 'none' to always check sw.js from network
                 const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
                 swRegistration = reg;
                 console.log('[PWA] ServiceWorker registrado con éxito:', reg.scope);
 
-                // 1. If an update is ALREADY waiting in background, notify user immediately
-                if (reg.waiting) {
-                    console.log('[PWA] ServiceWorker en estado WAITING detectado al iniciar.');
-                    showUpdateBanner('Nueva versión lista para instalar.');
-                }
+                // Check version on the server after 4 seconds
+                setTimeout(() => checkServerVersion(false), 4000);
 
-                // 2. If a worker is currently installing, track when it becomes installed
-                if (reg.installing) {
-                    trackInstallingWorker(reg.installing);
-                }
-
-                // 3. Listen for future updates found
-                reg.addEventListener('updatefound', () => {
-                    console.log('[PWA] Evento updatefound recibido.');
-                    if (reg.installing) {
-                        trackInstallingWorker(reg.installing);
-                    }
-                });
-
-                // 4. Trigger initial update check
-                setTimeout(() => checkForUpdates(), 2500);
-
-                // 5. Continuous polling: every 30 seconds check for updates on the internet
+                // Periodic check every 60 seconds while app is active
                 setInterval(() => {
-                    checkForUpdates();
-                }, 30000);
+                    checkServerVersion(false);
+                }, 60000);
 
-                // 6. Check whenever the user switches back to the application
+                // Check when user returns to the app
                 document.addEventListener('visibilitychange', () => {
                     if (document.visibilityState === 'visible') {
-                        checkForUpdates();
+                        checkServerVersion(false);
                     }
                 });
 
-                // 7. Check when regaining internet connectivity
+                // Check when regaining connectivity
                 window.addEventListener('online', () => {
-                    checkForUpdates();
+                    checkServerVersion(false);
                 });
 
             } catch (error) {
@@ -65,49 +47,28 @@
             window.addEventListener('load', initServiceWorker);
         }
 
-        // Clean reload when the new controller takes over
-        let isRefreshing = false;
+        // Only reload if the USER explicitly requested the update
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (isRefreshing) return;
-            isRefreshing = true;
-            console.log('[PWA] Controllerchange detectado. Recargando con nueva versión...');
-            window.location.reload();
-        });
-    }
-
-    function trackInstallingWorker(worker) {
-        worker.addEventListener('statechange', () => {
-            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-                console.log('[PWA] Nuevo Service Worker instalado y listo.');
-                showUpdateBanner('Nueva versión descargada en segundo plano.');
+            if (userInitiatedUpdate) {
+                console.log('[PWA] Controllerchange tras acción del usuario -> recargando página...');
+                window.location.reload();
+            } else {
+                console.log('[PWA] Controllerchange en segundo plano (sin recarga forzada).');
             }
         });
     }
 
-    // Direct network check against version.json + sw.update()
-    async function checkForUpdates() {
+    // Direct network check against version.json
+    async function checkServerVersion(isManual = false) {
         if (!navigator.onLine) return;
 
-        // Trigger Service Worker update check
-        if (swRegistration) {
-            try {
-                await swRegistration.update();
-            } catch (e) {
-                // Silent catch for network hiccups
-            }
-            if (swRegistration.waiting) {
-                showUpdateBanner('Nueva versión lista para instalar.');
-                return;
-            }
-        }
-
-        // Direct fetch to version.json bypassing all caches
         try {
-            const versionUrl = 'version.json?_t=' + Date.now();
+            const versionUrl = 'version.json?_nocache=' + Date.now();
             const res = await fetch(versionUrl, {
                 cache: 'no-store',
                 headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
             });
+
             if (res.ok) {
                 const data = await res.json();
                 const remoteBuild = Number(data.build) || 0;
@@ -116,23 +77,27 @@
                 if (remoteBuild > 0) {
                     latestRemoteBuild = remoteBuild;
                     if (localBuild === 0) {
-                        // First run, record current build
+                        // First run on this device: register current build without prompting
                         localStorage.setItem('nora_pwa_build', String(remoteBuild));
                     } else if (remoteBuild > localBuild) {
-                        console.log(`[PWA] Nueva versión detectada en la nube: build ${remoteBuild} > local ${localBuild}`);
-                        showUpdateBanner(data.message || 'Se han publicado mejoras recientes.');
+                        console.log(`[PWA] Nueva versión disponible en internet: build ${remoteBuild} > local ${localBuild}`);
+                        // Notify ServiceWorker to fetch updates
+                        if (swRegistration) {
+                            swRegistration.update().catch(() => {});
+                        }
+                        showUpdateBanner(data.message || 'Se han publicado mejoras en el sistema.');
                     }
                 }
             }
         } catch (err) {
-            // Offline or network error
+            // Silently catch offline or network errors
         }
     }
 
-    // --- 2. In-App Floating Update Banner ---
+    // --- 2. In-App Floating Update Banner (Sin cohete, sobrio y elegante) ---
     function showUpdateBanner(customMsg) {
         if (isUpdateBannerVisible) return;
-        if (sessionStorage.getItem('nora_update_dismissed') === 'true') return;
+        if (sessionStorage.getItem('nora_update_dismissed') === String(latestRemoteBuild)) return;
 
         createUpdateBannerUI();
         if (!updateBannerElement) return;
@@ -170,31 +135,31 @@
             left: 50%;
             transform: translate(-50%, -150%);
             z-index: 999999;
-            width: min(94vw, 460px);
-            transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease;
+            width: min(94vw, 440px);
+            transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease;
             opacity: 0;
             pointer-events: none;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         `;
 
         banner.innerHTML = `
-            <div style="background: rgba(15, 23, 42, 0.96); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 20px; padding: 14px 16px; box-shadow: 0 20px 45px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.06); display: flex; align-items: center; gap: 12px; color: #ffffff;">
-                <div style="width: 44px; height: 44px; border-radius: 14px; background: linear-gradient(135deg, #2563eb, #4f46e5); display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.45); border: 1px solid rgba(255,255,255,0.2);">
-                    <span style="font-size: 22px;">🚀</span>
+            <div style="background: rgba(15, 23, 42, 0.96); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 20px; padding: 12px 16px; box-shadow: 0 16px 40px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.05); display: flex; align-items: center; gap: 12px; color: #ffffff;">
+                <div style="width: 38px; height: 38px; border-radius: 12px; background: #000000; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.15);">
+                    <img src="https://i.postimg.cc/SQ6JTZqj/LOGO-NORA-BLANCO.png" alt="nora" style="width: 22px; height: auto;">
                 </div>
                 <div style="flex: 1; min-width: 0; text-align: left;">
-                    <div style="font-weight: 800; font-size: 13px; letter-spacing: -0.01em; color: #ffffff; text-transform: uppercase;">
+                    <div style="font-weight: 800; font-size: 12px; letter-spacing: -0.01em; color: #ffffff; text-transform: uppercase;">
                         Nueva versión disponible
                     </div>
-                    <div id="pwa-update-msg" style="font-size: 11px; color: #cbd5e1; margin-top: 2px; line-height: 1.35; white-space: normal;">
-                        Actualización con mejoras en visor móvil y logo Nora lista.
+                    <div id="pwa-update-msg" style="font-size: 11px; color: #94a3b8; margin-top: 1px; line-height: 1.3; white-space: normal;">
+                        Actualización con mejoras y correcciones lista.
                     </div>
                 </div>
-                <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-                    <button id="pwa-update-now-btn" type="button" style="background: #ffffff; color: #0f172a; border: none; border-radius: 12px; padding: 9px 14px; font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 10px rgba(0,0,0,0.25);">
+                <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                    <button id="pwa-update-now-btn" type="button" style="background: #ffffff; color: #0f172a; border: none; border-radius: 10px; padding: 7px 13px; font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 6px rgba(0,0,0,0.2);">
                         Actualizar
                     </button>
-                    <button id="pwa-update-close-btn" type="button" style="background: transparent; border: none; color: #94a3b8; padding: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 15px; border-radius: 8px;" title="Cerrar">
+                    <button id="pwa-update-close-btn" type="button" style="background: transparent; border: none; color: #64748b; padding: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; border-radius: 6px;" title="Cerrar">
                         ✕
                     </button>
                 </div>
@@ -208,12 +173,13 @@
         const closeBtn = banner.querySelector('#pwa-update-close-btn');
 
         updateBtn?.addEventListener('click', async () => {
+            userInitiatedUpdate = true;
             updateBtn.textContent = 'Actualizando...';
-            updateBtn.style.opacity = '0.7';
+            updateBtn.style.opacity = '0.6';
             updateBtn.disabled = true;
 
             try {
-                // 1. Tell waiting service worker to skipWaiting
+                // 1. Tell service worker to activate new version
                 if (swRegistration && swRegistration.waiting) {
                     swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
                 }
@@ -228,33 +194,35 @@
                     await Promise.all(keys.map(k => caches.delete(k)));
                 }
 
-                // 3. Update recorded build
+                // 3. Save new build number
                 if (latestRemoteBuild > 0) {
                     localStorage.setItem('nora_pwa_build', String(latestRemoteBuild));
                 }
 
-                // 4. Force reload with cache-buster timestamp
+                // 4. Reload page after brief delay with cache buster
                 setTimeout(() => {
                     const u = new URL(window.location.href);
                     u.searchParams.set('_v', Date.now().toString());
                     window.location.replace(u.toString());
-                }, 300);
+                }, 350);
 
             } catch (err) {
-                console.error('[PWA] Error durante actualización forzada:', err);
+                console.error('[PWA] Error durante actualización:', err);
                 window.location.reload();
             }
         });
 
         closeBtn?.addEventListener('click', () => {
-            sessionStorage.setItem('nora_update_dismissed', 'true');
+            if (latestRemoteBuild > 0) {
+                sessionStorage.setItem('nora_update_dismissed', String(latestRemoteBuild));
+            }
             hideUpdateBanner();
         });
     }
 
     // Global helper method to manually trigger check
     window.NoraPWA = {
-        checkForUpdates,
+        checkForUpdates: () => checkServerVersion(true),
         applyUpdate: () => {
             const btn = document.getElementById('pwa-update-now-btn');
             if (btn) btn.click();
@@ -263,7 +231,6 @@
 
     // --- 3. PWA Installation Prompt Banner ---
     document.addEventListener('DOMContentLoaded', () => {
-        // Create the install banner container
         const banner = document.createElement('div');
         banner.id = 'pwa-install-banner';
         banner.className = 'fixed bottom-6 left-4 right-4 md:left-auto md:right-6 md:w-96 z-50 transform translate-y-20 opacity-0 pointer-events-none transition-all duration-500 ease-out';
