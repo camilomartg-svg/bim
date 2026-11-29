@@ -8,7 +8,7 @@ import {
   Send, Paperclip, Image as ImageIcon, Video, Mic, 
   FilePlus, MessageSquare, User, MoreVertical, X, 
   CheckCircle2, Clock, ThumbsUp, ThumbsDown, AlertCircle, AlertTriangle,
-  ChevronDown, ChevronUp, Maximize2, Layers, Camera, RefreshCw, Lock
+  ChevronDown, ChevronUp, Maximize2, Layers, Camera, RefreshCw, Lock, Box
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
@@ -1827,7 +1827,73 @@ ${textTrimmed ? `\n• **Sustento / Observaciones**: ${textTrimmed}` : ''}`;
                                 return <DriveVideoPlayer key={att.id} attachment={att} isMe={isMe} />;
                               }
 
-                              const openUrl = att.webViewLink || (att.driveFileId ? `https://drive.google.com/file/d/${att.driveFileId}/view` : att.url);
+                              const isBimView = att.category === 'bim_view' || !!(att as any).viewpointData;
+                              if (isBimView) {
+                                return (
+                                  <button
+                                    key={att.id || att.name}
+                                    type="button"
+                                    onClick={() => {
+                                      const vpData = (att as any).viewpointData;
+                                      if (window.parent && window.parent !== window) {
+                                        try {
+                                          window.parent.postMessage({
+                                            type: 'NORA_APPLY_VIEWPOINT',
+                                            viewpoint: vpData || att,
+                                            viewpointData: vpData || att,
+                                            viewpointId: (att as any).viewpointId || att.id
+                                          }, '*');
+                                        } catch (e) {
+                                          console.warn(e);
+                                        }
+                                      } else {
+                                        const urlParams = new URLSearchParams(window.location.search);
+                                        const cId = urlParams.get('empresa') || '';
+                                        const pId = urlParams.get('project') || '';
+                                        const driveFolder = urlParams.get('driveFolderName') || '';
+                                        window.location.href = `../VSR_IFCA/?empresa=${encodeURIComponent(cId)}&project=${encodeURIComponent(pId)}&driveFolderName=${encodeURIComponent(driveFolder)}`;
+                                      }
+                                    }}
+                                    className={cn(
+                                      "flex items-center gap-3 p-3.5 rounded-2xl border transition-all duration-300 group/att text-left cursor-pointer",
+                                      isMe ? "bg-amber-500/15 border-amber-500/30 hover:bg-amber-500/25 text-white" : "bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/15 text-slate-100"
+                                    )}
+                                  >
+                                    <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-amber-500/20 text-amber-400 shrink-0 shadow-md group-hover/att:scale-105 transition-transform">
+                                      <Box className="w-4 h-4" />
+                                    </div>
+                                    <div className="flex flex-col overflow-hidden text-left flex-1">
+                                      <span className={cn("text-[11px] font-black truncate tracking-tight", isMe ? "text-white" : "text-slate-100")}>{att.name}</span>
+                                      <span className="text-[8px] font-bold uppercase tracking-widest mt-0.5 text-amber-500 flex items-center gap-1">
+                                        <span>🎯 Vista 3D BIM • Clic para aplicar</span>
+                                      </span>
+                                    </div>
+                                  </button>
+                                );
+                              }
+
+                              const isDataUri = att.url?.startsWith('data:');
+                              const openUrl = att.webViewLink || (att.driveFileId ? `https://drive.google.com/file/d/${att.driveFileId}/view` : (isDataUri ? '' : att.url));
+                              if (!openUrl) {
+                                return (
+                                  <div 
+                                    key={att.id || att.name} 
+                                    className={cn(
+                                      "flex items-center gap-3 p-3.5 rounded-2xl border opacity-75",
+                                      isMe ? "bg-white/5 border-white/10 text-white" : "bg-[#020617]/50 border-slate-800"
+                                    )}
+                                  >
+                                    <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center shadow-lg", isMe ? "bg-white/10 text-white" : "bg-slate-900 text-slate-400")}>
+                                      <Paperclip className="w-4 h-4" />
+                                    </div>
+                                    <div className="flex flex-col overflow-hidden text-left flex-1">
+                                      <span className={cn("text-[11px] font-black truncate tracking-tight", isMe ? "text-white" : "text-slate-100")}>{att.name}</span>
+                                      <span className="text-[8px] font-bold uppercase tracking-widest mt-0.5 text-amber-500">⏳ Procesando archivo...</span>
+                                    </div>
+                                  </div>
+                                );
+                              }
+
                               return (
                                 <a 
                                   key={att.id} 

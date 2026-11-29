@@ -639,40 +639,49 @@ body.dark-mode .viewer-project-badge .material-symbols-outlined,
 
 @media (max-width: 768px) {
     .top-bar {
-        height: 56px;
-        padding: 0 10px;
-        gap: 12px;
-        overflow-x: auto;
-        overflow-y: hidden;
-        -webkit-overflow-scrolling: touch;
-        touch-action: pan-x;
-        scrollbar-width: none;
-        justify-content: flex-start;
-        align-items: center;
+        height: 56px !important;
+        padding: 0 10px !important;
+        gap: 10px !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+        touch-action: pan-x !important;
+        scrollbar-width: none !important;
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        justify-content: flex-start !important;
+        align-items: center !important;
+        width: 100% !important;
+        max-width: 100vw !important;
+        box-sizing: border-box !important;
     }
 
     .top-bar::-webkit-scrollbar {
-        display: none;
+        display: none !important;
     }
 
     .logo-container {
-        flex-shrink: 0;
-        max-width: 62vw;
+        flex-shrink: 0 !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+        max-width: none !important;
     }
 
     #viewer-project-badge {
         max-width: 120px !important;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
     }
 
     #viewer-project-name {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        max-width: 90px;
-        display: inline-block;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+        max-width: 90px !important;
+        display: inline-block !important;
     }
 
     .sidebar {
@@ -690,32 +699,42 @@ body.dark-mode .viewer-project-badge .material-symbols-outlined,
     }
 
     .top-controls {
-        flex-shrink: 0;
-        display: flex;
-        align-items: center;
-        overflow-x: visible;
-        overflow-y: hidden;
-        gap: 10px !important;
-        max-width: none;
+        flex: 0 0 auto !important;
+        flex-shrink: 0 !important;
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        overflow: visible !important;
+        gap: 8px !important;
+        max-width: none !important;
+        padding-right: 24px !important;
     }
 
     .top-controls::-webkit-scrollbar {
-        display: none;
+        display: none !important;
+    }
+
+    .top-controls > * {
+        flex-shrink: 0 !important;
     }
 
     .toolbar-group {
-        flex-shrink: 0;
+        flex-shrink: 0 !important;
+        display: flex !important;
     }
 
     .toolbar-group.visibility-group,
     .toolbar-group.measure-group {
         display: flex !important;
-        flex-shrink: 0;
+        flex-shrink: 0 !important;
     }
 
     #user-profile-container {
-        flex-shrink: 0;
+        flex-shrink: 0 !important;
         display: flex !important;
+        margin-left: 6px !important;
     }
 
     .projection-toggle-btn span:not(.material-symbols-outlined) {
@@ -814,17 +833,19 @@ body.dark-mode .viewer-project-badge .material-symbols-outlined,
 }
 
 /* Top Controls Container (Auto-scroll & Fit) */
-.top-controls {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1;
-    justify-content: flex-end;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: thin;
-    padding-right: 5px;
-    -webkit-overflow-scrolling: touch;
+@media (min-width: 769px) {
+    .top-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: 1;
+        justify-content: flex-end;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: thin;
+        padding-right: 5px;
+        -webkit-overflow-scrolling: touch;
+    }
 }
 
 .top-controls::-webkit-scrollbar {
