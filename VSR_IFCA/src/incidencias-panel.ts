@@ -95,6 +95,7 @@ export interface IncidenciasPanelOptions {
   onRestoreViewpoint?: (viewpointData: any) => void;
   captureCurrentView?: () => { name: string; thumbnail: string; viewpointData: any } | null;
   getSavedViews?: () => Array<{ id: string; title: string; previewImage?: string; viewpointData: any }>;
+  onShareViewpoint?: (viewpointData: any, memberEmails: string[]) => Promise<void | boolean> | void | boolean;
 }
 
 const DRIVE_GATEWAY_URL = 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
@@ -666,6 +667,17 @@ export class IncidenciasPanel {
         }
       } else if (event.data.type === 'NORA_ISSUE_CREATED') {
         this.isCreatingIssue = false;
+        const newIssue = event.data.issue;
+        if (newIssue) {
+          const memberEmails = this.getIssueMemberEmails(newIssue);
+          const bimAtts = (newIssue.attachments || []).filter((a: any) => a.category === 'bim_view' || (a as any).viewpointData);
+          for (const att of bimAtts) {
+            const vp = att.viewpointData || att;
+            if (vp) {
+              this.options.onShareViewpoint?.(vp, memberEmails);
+            }
+          }
+        }
         this.syncWithDrive();
         this.showToast('✅ Hallazgo emitido y registrado exitosamente');
         if (event.data.issue?.id) {
@@ -1639,11 +1651,17 @@ export class IncidenciasPanel {
               <span class="material-symbols-outlined" style="font-size: 15px; color: #059669;">attachment</span>
               <span>DOCUMENTACIÓN Y EVIDENCIA (${attachments.length})</span>
             </div>
-            <label class="nora-inc-upload-btn" title="Cargar foto, video o documento local">
-              <span class="material-symbols-outlined" style="font-size: 14px;">upload_file</span>
-              <span>+ Cargar Local</span>
-              <input type="file" id="nora-doc-file-input" style="display: none;" multiple accept="image/*,video/*,audio/*,application/pdf" />
-            </label>
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <button type="button" class="nora-inc-upload-btn" id="btn-doc-add-view" title="Vincular o capturar vista 3D del modelo" style="background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.35); color: #d97706; cursor: pointer;">
+                <span class="material-symbols-outlined" style="font-size: 14px; color: #d97706;">view_in_ar</span>
+                <span>+ Vista 3D</span>
+              </button>
+              <label class="nora-inc-upload-btn" title="Cargar foto, video o documento local">
+                <span class="material-symbols-outlined" style="font-size: 14px;">upload_file</span>
+                <span>+ Cargar Local</span>
+                <input type="file" id="nora-doc-file-input" style="display: none;" multiple accept="image/*,video/*,audio/*,application/pdf" />
+              </label>
+            </div>
           </div>
 
           <div class="nora-inc-docs-grid">
@@ -1786,6 +1804,10 @@ export class IncidenciasPanel {
 
           <button type="button" class="nora-chat-btn-icon" id="btn-chat-attach" title="Adjuntar archivo o imagen">
             <span class="material-symbols-outlined" style="font-size: 18px;">attach_file</span>
+          </button>
+
+          <button type="button" class="nora-chat-btn-icon" id="btn-chat-add-view" title="Vincular vista 3D en el chat" style="color: #f59e0b;">
+            <span class="material-symbols-outlined" style="font-size: 18px; color: #f59e0b;">view_in_ar</span>
           </button>
 
           <button type="button" class="nora-chat-btn-icon ${this.isRecording ? 'recording' : ''}" id="btn-chat-mic" title="${this.isRecording ? 'Detener y enviar audio' : 'Grabar nota de voz con micrófono'}">
@@ -2239,8 +2261,26 @@ export class IncidenciasPanel {
       });
     }
 
+    // Doc + Vista 3D button
+    const docAddViewBtn = this.container.querySelector<HTMLButtonElement>('#btn-doc-add-view');
+    if (docAddViewBtn) {
+      docAddViewBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.openBimViewPickerModal('docs');
+      });
+    }
+
+    // Chat + Vista 3D button
+    const chatAddViewBtn = this.container.querySelector<HTMLButtonElement>('#btn-chat-add-view');
+    if (chatAddViewBtn) {
+      chatAddViewBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.openBimViewPickerModal('chat');
+      });
+    }
+
     // 3D View restore buttons in drawer and chat
-    const view3dBtns = this.container.querySelectorAll<HTMLElement>('.nora-att-view-3d-btn, .nora-att-bim-thumb');
+    const view3dBtns = this.container.querySelectorAll<HTMLElement>('.nora-att-view-3d-btn, .nora-att-bim-thumb, .nora-bim-view-card');
     view3dBtns.forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -2366,6 +2406,243 @@ export class IncidenciasPanel {
         }
       });
     });
+  }
+
+  private getIssueMemberEmails(issue: Issue): string[] {
+    const emails = new Set<string>();
+    const addIfEmail = (val?: string) => {
+      if (val && typeof val === 'string' && val.includes('@')) {
+        emails.add(val.trim().toLowerCase());
+      }
+    };
+
+    addIfEmail(issue.authorEmail);
+    addIfEmail(issue.creatorId);
+    addIfEmail(issue.assignedEmail);
+    if (Array.isArray(issue.reviewerEmails)) {
+      issue.reviewerEmails.forEach(e => addIfEmail(e));
+    }
+    if (Array.isArray(issue.reviewers)) {
+      issue.reviewers.forEach(e => addIfEmail(e));
+    }
+    if (Array.isArray(issue.collaborators)) {
+      issue.collaborators.forEach(c => addIfEmail(c?.email));
+    }
+    if (issue.executor?.email) {
+      addIfEmail(issue.executor.email);
+    }
+    return Array.from(emails);
+  }
+
+  private openBimViewPickerModal(target: 'docs' | 'chat') {
+    if (!this.selectedIssue) {
+      this.showToast('Selecciona una incidencia primero');
+      return;
+    }
+
+    const currentView = this.options.captureCurrentView ? this.options.captureCurrentView() : null;
+    const savedViews = this.options.getSavedViews ? this.options.getSavedViews() : [];
+
+    if (!currentView && savedViews.length === 0) {
+      alert('No se detectó el estado 3D del visor ni vistas guardadas en el proyecto.');
+      return;
+    }
+
+    const existing = document.getElementById('nora-panel-bim-picker-modal');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'nora-panel-bim-picker-modal';
+    overlay.style.position = 'fixed';
+    overlay.style.inset = '0';
+    overlay.style.zIndex = '999999';
+    overlay.style.display = 'flex';
+    overlay.style.alignItems = 'center';
+    overlay.style.justifyContent = 'center';
+    overlay.style.padding = '16px';
+    overlay.style.background = 'rgba(0, 0, 0, 0.7)';
+    overlay.style.backdropFilter = 'blur(6px)';
+
+    const card = document.createElement('div');
+    card.style.background = '#ffffff';
+    card.style.borderRadius = '16px';
+    card.style.maxWidth = '480px';
+    card.style.width = '100%';
+    card.style.boxShadow = '0 25px 50px -12px rgba(0, 0, 0, 0.4)';
+    card.style.border = '1px solid #e2e8f0';
+    card.style.display = 'flex';
+    card.style.flexDirection = 'column';
+    card.style.overflow = 'hidden';
+
+    const header = document.createElement('div');
+    header.style.padding = '16px 20px';
+    header.style.borderBottom = '1px solid #f1f5f9';
+    header.style.display = 'flex';
+    header.style.justifyContent = 'space-between';
+    header.style.alignItems = 'center';
+
+    header.innerHTML = `
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <div style="width: 36px; height: 36px; border-radius: 10px; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.25); display: flex; align-items: center; justify-content: center;">
+          <span class="material-symbols-outlined" style="font-size: 20px; color: #d97706;">view_in_ar</span>
+        </div>
+        <div>
+          <h3 style="margin: 0; font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em; color: #0f172a;">Vincular Vista 3D</h3>
+          <p style="margin: 2px 0 0 0; font-size: 11px; color: #64748b;">${target === 'chat' ? 'Adjuntar punto de vista al chat' : 'Agregar vista 3D a documentación'}</p>
+        </div>
+      </div>
+      <button type="button" id="nora-picker-close-btn" style="background: transparent; border: none; cursor: pointer; padding: 4px; border-radius: 8px; color: #94a3b8; display: flex; align-items: center; justify-content: center;">
+        <span class="material-symbols-outlined" style="font-size: 20px;">close</span>
+      </button>
+    `;
+
+    const body = document.createElement('div');
+    body.style.padding = '16px 20px';
+    body.style.display = 'flex';
+    body.style.flexDirection = 'column';
+    body.style.gap = '10px';
+    body.style.maxHeight = '360px';
+    body.style.overflowY = 'auto';
+
+    const onSelectView = (viewObj: any, defaultTitle: string) => {
+      overlay.remove();
+      this.attachBimViewToIssue(viewObj, defaultTitle, target);
+    };
+
+    if (currentView) {
+      const currentBtn = document.createElement('div');
+      currentBtn.style.padding = '12px 14px';
+      currentBtn.style.borderRadius = '12px';
+      currentBtn.style.border = '1px solid rgba(245, 158, 11, 0.35)';
+      currentBtn.style.background = 'rgba(245, 158, 11, 0.06)';
+      currentBtn.style.cursor = 'pointer';
+      currentBtn.style.display = 'flex';
+      currentBtn.style.alignItems = 'center';
+      currentBtn.style.gap = '12px';
+      currentBtn.style.transition = 'all 0.15s ease';
+
+      currentBtn.onmouseenter = () => { currentBtn.style.background = 'rgba(245, 158, 11, 0.12)'; currentBtn.style.borderColor = 'rgba(245, 158, 11, 0.5)'; };
+      currentBtn.onmouseleave = () => { currentBtn.style.background = 'rgba(245, 158, 11, 0.06)'; currentBtn.style.borderColor = 'rgba(245, 158, 11, 0.35)'; };
+
+      currentBtn.innerHTML = `
+        <div style="width: 52px; height: 52px; border-radius: 8px; overflow: hidden; background: rgba(245, 158, 11, 0.15); display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid rgba(245, 158, 11, 0.3);">
+          ${currentView.thumbnail ? `<img src="${escapeHtml(currentView.thumbnail)}" style="width: 100%; height: 100%; object-fit: cover;" alt="Preview" />` : `<span class="material-symbols-outlined" style="font-size: 24px; color: #d97706;">photo_camera</span>`}
+        </div>
+        <div style="flex: 1; min-width: 0;">
+          <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; color: #b45309; letter-spacing: 0.02em;">📸 Vista 3D Actual en Pantalla</div>
+          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Captura la perspectiva y elementos visibles actuales del modelo</div>
+        </div>
+      `;
+      currentBtn.onclick = () => onSelectView(currentView, 'Vista 3D Actual');
+      body.appendChild(currentBtn);
+    }
+
+    if (savedViews.length > 0) {
+      const savedTitle = document.createElement('div');
+      savedTitle.style.fontSize = '10px';
+      savedTitle.style.fontWeight = '900';
+      savedTitle.style.textTransform = 'uppercase';
+      savedTitle.style.letterSpacing = '0.08em';
+      savedTitle.style.color = '#94a3b8';
+      savedTitle.style.marginTop = '6px';
+      savedTitle.textContent = 'Vistas Guardadas en el Proyecto';
+      body.appendChild(savedTitle);
+
+      savedViews.forEach(sv => {
+        const item = document.createElement('div');
+        item.style.padding = '10px 12px';
+        item.style.borderRadius = '12px';
+        item.style.border = '1px solid #e2e8f0';
+        item.style.background = '#f8fafc';
+        item.style.cursor = 'pointer';
+        item.style.display = 'flex';
+        item.style.alignItems = 'center';
+        item.style.gap = '12px';
+        item.style.transition = 'all 0.15s ease';
+
+        item.onmouseenter = () => { item.style.background = '#f1f5f9'; item.style.borderColor = '#cbd5e1'; };
+        item.onmouseleave = () => { item.style.background = '#f8fafc'; item.style.borderColor = '#e2e8f0'; };
+
+        item.innerHTML = `
+          <div style="width: 44px; height: 44px; border-radius: 8px; overflow: hidden; background: #e2e8f0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid #cbd5e1;">
+            ${sv.previewImage ? `<img src="${escapeHtml(sv.previewImage)}" style="width: 100%; height: 100%; object-fit: cover;" alt="Preview" />` : `<span class="material-symbols-outlined" style="font-size: 22px; color: #3b82f6;">view_in_ar</span>`}
+          </div>
+          <div style="flex: 1; min-width: 0;">
+            <div style="font-size: 12px; font-weight: 700; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(sv.title)}</div>
+            <div style="font-size: 10px; color: #94a3b8;">Vista guardada del proyecto</div>
+          </div>
+        `;
+        item.onclick = () => onSelectView(sv, sv.title);
+        body.appendChild(item);
+      });
+    }
+
+    card.appendChild(header);
+    card.appendChild(body);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+
+    card.querySelector('#nora-picker-close-btn')?.addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) overlay.remove();
+    });
+  }
+
+  private async attachBimViewToIssue(viewObj: any, defaultTitle: string, target: 'docs' | 'chat') {
+    if (!this.selectedIssue) return;
+    const issue = this.selectedIssue;
+
+    const attId = 'att_bim_' + Date.now();
+    const name = viewObj.title || viewObj.name || defaultTitle;
+    const thumb = viewObj.previewImage || viewObj.thumbnail || '';
+    const vpData = viewObj.viewpointData || viewObj;
+
+    const newAtt: Attachment = {
+      id: attId,
+      name: name.startsWith('Vista 3D') ? name : `Vista 3D: ${name}`,
+      url: thumb,
+      type: 'application/json',
+      category: 'bim_view',
+      viewpointData: vpData
+    };
+
+    // Auto-share with all members of the hallazgo: autor, responsable, revisores
+    const memberEmails = this.getIssueMemberEmails(issue);
+    if (vpData) {
+      vpData.sharedWith = Array.from(new Set([...(vpData.sharedWith || []), ...memberEmails]));
+      vpData.sharedAccess = memberEmails.map(email => ({ userId: email, permission: 'view' }));
+      vpData.status = 'COMPARTIDO';
+    }
+    this.options.onShareViewpoint?.(vpData, memberEmails);
+
+    let updatedIssue: Issue;
+    if (target === 'chat') {
+      const newComment: Comment = {
+        id: 'cmt_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+        userId: this.currentUser?.email || 'user',
+        userName: this.currentUser?.name || this.currentUser?.email || 'Usuario',
+        text: `👁️ Vista 3D vinculada: ${newAtt.name}`,
+        createdAt: new Date().toISOString(),
+        attachments: [newAtt]
+      };
+      updatedIssue = {
+        ...issue,
+        attachments: [...(issue.attachments || []), newAtt],
+        comments: [...(issue.comments || []), newComment],
+        updatedAt: new Date().toISOString()
+      };
+    } else {
+      updatedIssue = {
+        ...issue,
+        attachments: [...(issue.attachments || []), newAtt],
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    const updatedIssues = this.issues.map(i => i.id === updatedIssue.id ? updatedIssue : i);
+    this.persistAndBroadcast(updatedIssues, updatedIssue);
+    this.showToast(target === 'chat' ? '👁️ Vista 3D enviada en el chat' : '👁️ Vista 3D vinculada a documentación');
+    this.render();
   }
 
   // --- Voice Recording Logic ---

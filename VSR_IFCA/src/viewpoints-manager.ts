@@ -626,9 +626,68 @@ export class ViewpointsManager extends OBC.Component implements OBC.Disposable {
             alert('Error al guardar en almacenamiento local (ver consola).');
         }
         
-        this.renderList();
+                this.renderList();
         
         return viewpointData;
+    }
+
+    public async registerAndShareViewpoint(
+        viewpointData: any, 
+        memberEmails: string[] = []
+    ): Promise<boolean> {
+        if (!viewpointData) return false;
+
+        const rawVp = viewpointData.viewpointData || viewpointData;
+        const vp: ViewpointData = { ...rawVp };
+        if (!vp.id) {
+            vp.id = 'vp_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+        }
+        if (!vp.userId && this._currentUserId) {
+            vp.userId = this._currentUserId;
+        }
+
+        const normalizedEmails = Array.from(new Set(
+            memberEmails
+                .map(e => String(e || '').trim().toLowerCase())
+                .filter(e => e.includes('@'))
+        ));
+
+        const existingShared = Array.isArray(vp.sharedWith) ? vp.sharedWith : [];
+        vp.sharedWith = Array.from(new Set([...existingShared, ...normalizedEmails]));
+        vp.sharedAccess = vp.sharedWith.map(email => ({
+            userId: email,
+            permission: 'view'
+        }));
+        vp.status = 'COMPARTIDO';
+
+        if (viewpointData.viewpointData && typeof viewpointData.viewpointData === 'object') {
+            viewpointData.viewpointData.sharedWith = vp.sharedWith;
+            viewpointData.viewpointData.sharedAccess = vp.sharedAccess;
+            viewpointData.viewpointData.status = vp.status;
+        }
+
+        const idx = this._savedViewpoints.findIndex(v => v.id === vp.id);
+        if (idx >= 0) {
+            this._savedViewpoints[idx] = vp;
+        } else {
+            this._savedViewpoints.push(vp);
+        }
+
+        this.clearDeletedMark(vp.id);
+        this.saveToStorage();
+        this.renderList();
+
+        try {
+            const success = await this._repository.saveViewpointToCloud(vp, this._currentUserId || undefined);
+            if (success) {
+                this._lastSyncAt = 0;
+                this.triggerSmartSync('post-share-hallazgo');
+            }
+            return success;
+        } catch (e) {
+            console.error('[Viewpoints] Error sharing viewpoint with hallazgo members:', e);
+            return false;
+        }
     }
 
     public async updateViewpoint(id: string) {

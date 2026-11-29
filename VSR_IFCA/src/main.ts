@@ -15070,9 +15070,13 @@ function setupIncidenciasPanel() {
                     viewpointData: v
                 }));
             },
-            onRestoreViewpoint: (viewpointData: any) => {
+                        onRestoreViewpoint: (viewpointData: any) => {
                 if (!viewpointsManager || !viewpointData) return;
                 viewpointsManager.applyViewpoint(viewpointData);
+            },
+            onShareViewpoint: async (viewpointData: any, memberEmails: string[]) => {
+                if (!viewpointsManager || !viewpointData) return;
+                await viewpointsManager.registerAndShareViewpoint(viewpointData, memberEmails);
             }
         });
 
