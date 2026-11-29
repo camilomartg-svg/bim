@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as OBC from '@thatopen/components';
+import * as OBF from '@thatopen/components-front';
 
 export type AnnotationType = 'cloud' | 'rect' | 'circle' | 'line' | 'freehand' | 'none';
 
@@ -58,6 +59,9 @@ export class AnnotationManager {
     private pointerUpBound: (e: PointerEvent) => void;
 
     private onToolChangeCallback?: (tool: AnnotationType) => void;
+    private lastFinishedTime: number = 0;
+
+    private clickCaptureBound: (e: MouseEvent) => void;
 
     constructor(world: any, components: any, container: HTMLElement) {
         this.world = world;
@@ -74,6 +78,18 @@ export class AnnotationManager {
         this.pointerDownBound = this.onPointerDown.bind(this);
         this.pointerMoveBound = this.onPointerMove.bind(this);
         this.pointerUpBound = this.onPointerUp.bind(this);
+        this.clickCaptureBound = (e: MouseEvent) => {
+            if (this.activeTool !== 'none') {
+                const target = e.target as HTMLElement;
+                if (!target.closest('.annotation-cloud-badge') &&
+                    !target.closest('.nora-annotation-dialog') &&
+                    !target.closest('.top-controls') &&
+                    !target.closest('button')) {
+                    e.stopPropagation();
+                    e.preventDefault();
+                }
+            }
+        };
 
         this.setupEventListeners();
     }
@@ -92,6 +108,22 @@ export class AnnotationManager {
 
         if (this.isDrawing) {
             this.cancelDrawing();
+        }
+
+        // Toggle ThatOpen Highlighter so elements aren't selected while annotations are active
+        try {
+            const highlighter = this.components.get(OBF.Highlighter);
+            if (highlighter) {
+                if (this.activeTool !== 'none') {
+                    highlighter.enabled = false;
+                    highlighter.clear('select');
+                    highlighter.clear('hover');
+                } else {
+                    highlighter.enabled = true;
+                }
+            }
+        } catch (e) {
+            console.warn('[Annotations] Error toggling highlighter:', e);
         }
 
         if (this.onToolChangeCallback) {
@@ -114,12 +146,7 @@ export class AnnotationManager {
         this.container.addEventListener('pointerdown', this.pointerDownBound);
         window.addEventListener('pointermove', this.pointerMoveBound);
         window.addEventListener('pointerup', this.pointerUpBound);
-
-        // Canvas direct listener
-        const canvas = this.container.querySelector('canvas');
-        if (canvas) {
-            canvas.addEventListener('pointerdown', this.pointerDownBound);
-        }
+        this.container.addEventListener('click', this.clickCaptureBound, true);
 
         if (this.world.camera && this.world.camera.controls) {
             this.world.camera.controls.addEventListener('update', this.onCameraUpdateBound);
@@ -146,6 +173,7 @@ export class AnnotationManager {
         this.container.removeEventListener('pointerdown', this.pointerDownBound);
         window.removeEventListener('pointermove', this.pointerMoveBound);
         window.removeEventListener('pointerup', this.pointerUpBound);
+        this.container.removeEventListener('click', this.clickCaptureBound, true);
 
         if (this.world.camera && this.world.camera.controls) {
             this.world.camera.controls.removeEventListener('update', this.onCameraUpdateBound);
@@ -285,7 +313,15 @@ export class AnnotationManager {
             return;
         }
 
-        // If already drawing (in click-to-start, click-to-finish mode)
+        // Always prevent selection and propagation while tool is active
+        event.stopPropagation();
+
+        // Prevent accidental re-trigger immediately after finishing previous drawing (release cleanly)
+        if (Date.now() - this.lastFinishedTime < 350) {
+            return;
+        }
+
+        // If already drawing (in click-to-start, click-to-finish mode): second click FINISHES and releases
         if (this.isDrawing && this.drawingState) {
             this.finishDrawing();
             return;
@@ -321,6 +357,7 @@ export class AnnotationManager {
 
     private onPointerMove(event: PointerEvent) {
         if (!this.isDrawing || !this.drawingState) return;
+        event.stopPropagation();
 
         const camera = this.world.camera.three as THREE.Camera;
         const rect = this.container.getBoundingClientRect();
@@ -350,6 +387,7 @@ export class AnnotationManager {
 
     private onPointerUp(event: PointerEvent) {
         if (!this.isDrawing || !this.drawingState) return;
+        event.stopPropagation();
 
         const distMoved = Math.hypot(
             event.clientX - this.drawingState.startPointerPos.x,
@@ -364,6 +402,8 @@ export class AnnotationManager {
 
     private finishDrawing() {
         if (!this.isDrawing || !this.drawingState) return;
+
+        this.lastFinishedTime = Date.now();
 
         // Restore camera controls
         if (this.world?.camera?.controls) {
@@ -413,6 +453,7 @@ export class AnnotationManager {
     }
 
     private cancelDrawing() {
+        this.lastFinishedTime = Date.now();
         if (this.drawingState && this.drawingState.previewObject) {
             this.annotationGroup.remove(this.drawingState.previewObject);
         }

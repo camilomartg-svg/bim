@@ -16818,6 +16818,22 @@ function setupAnnotationTools() {
                 btn.classList.remove('active');
             }
         });
+
+        // Toggle Highlighter: when annotation tools are active, do not select elements on click!
+        try {
+            const highlighter = components.get(OBF.Highlighter);
+            if (highlighter) {
+                if (activeTool !== 'none') {
+                    highlighter.enabled = false;
+                    highlighter.clear('select');
+                    highlighter.clear('hover');
+                } else if (!measurementMode) {
+                    highlighter.enabled = true;
+                }
+            }
+        } catch (e) {
+            console.warn('[Annotations] Error toggling highlighter:', e);
+        }
     };
 
     const initManager = () => {
