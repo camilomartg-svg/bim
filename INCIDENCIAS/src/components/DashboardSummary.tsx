@@ -1427,6 +1427,80 @@ export default function DashboardSummary({ onSelectIssue, onOpenReport, selected
           })
         )}
       </div>
+
+      {/* Modal Vista 3D BIM */}
+      {previewBimView && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[2rem] w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between p-5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center font-black">
+                  <Box className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight">{previewBimView.att.name}</h3>
+                  <span className="text-[10px] text-amber-500 font-bold uppercase tracking-wider">VISTA 3D DEL MODELO BIM</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewBimView(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto flex-1 flex flex-col items-center justify-center bg-slate-950/40">
+              {previewBimView.att.url ? (
+                <img src={previewBimView.att.url} alt={previewBimView.att.name} className="max-h-[50vh] w-auto object-contain rounded-xl shadow-lg border border-slate-800" />
+              ) : (
+                <div className="py-12 flex flex-col items-center text-slate-500">
+                  <Box className="w-16 h-16 text-amber-500/50 mb-3" />
+                  <span className="text-xs font-bold uppercase">Sin captura previa disponible</span>
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setPreviewBimView(null)}
+                className="px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-black uppercase text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cerrar
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const vpData = (previewBimView.att as any).viewpointData;
+                  if (window.parent && window.parent !== window) {
+                    window.parent.postMessage({
+                      type: 'NORA_APPLY_VIEWPOINT',
+                      viewpoint: vpData || previewBimView.att,
+                      viewpointData: vpData || previewBimView.att,
+                      viewpointId: (previewBimView.att as any).viewpointId || previewBimView.att.id
+                    }, '*');
+                    setPreviewBimView(null);
+                  } else {
+                    const { companyId, projectId } = getProjectAndCompany();
+                    const cId = previewBimView.issue.companyId || companyId || '';
+                    const pId = previewBimView.issue.projectId || projectId || '';
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const driveFolder = urlParams.get('driveFolderName') || '';
+                    window.location.href = `../VSR_IFCA/?empresa=${encodeURIComponent(cId)}&project=${encodeURIComponent(pId)}&driveFolderName=${encodeURIComponent(driveFolder)}`;
+                  }
+                }}
+                className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all cursor-pointer"
+              >
+                <Box className="w-4 h-4" />
+                Aplicar en Visor 3D
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2479,80 +2553,6 @@ function StatusManager({ issue, isBimPanel, isSuspended, isPaymentAdmin }: { iss
         members={teamMembers}
         onSelect={(member) => handleRedirection(member)}
       />
-
-      {/* Modal Vista 3D BIM */}
-      {previewBimView && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[2rem] w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
-            <div className="flex items-center justify-between p-5 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center font-black">
-                  <Box className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight">{previewBimView.att.name}</h3>
-                  <span className="text-[10px] text-amber-500 font-bold uppercase tracking-wider">VISTA 3D DEL MODELO BIM</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewBimView(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 overflow-y-auto flex-1 flex flex-col items-center justify-center bg-slate-950/40">
-              {previewBimView.att.url ? (
-                <img src={previewBimView.att.url} alt={previewBimView.att.name} className="max-h-[50vh] w-auto object-contain rounded-xl shadow-lg border border-slate-800" />
-              ) : (
-                <div className="py-12 flex flex-col items-center text-slate-500">
-                  <Box className="w-16 h-16 text-amber-500/50 mb-3" />
-                  <span className="text-xs font-bold uppercase">Sin captura previa disponible</span>
-                </div>
-              )}
-            </div>
-
-            <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setPreviewBimView(null)}
-                className="px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-black uppercase text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                Cerrar
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const vpData = (previewBimView.att as any).viewpointData;
-                  if (window.parent && window.parent !== window) {
-                    window.parent.postMessage({
-                      type: 'NORA_APPLY_VIEWPOINT',
-                      viewpoint: vpData || previewBimView.att,
-                      viewpointData: vpData || previewBimView.att,
-                      viewpointId: (previewBimView.att as any).viewpointId || previewBimView.att.id
-                    }, '*');
-                    setPreviewBimView(null);
-                  } else {
-                    const { companyId, projectId } = getProjectAndCompany();
-                    const cId = previewBimView.issue.companyId || companyId || '';
-                    const pId = previewBimView.issue.projectId || projectId || '';
-                    const urlParams = new URLSearchParams(window.location.search);
-                    const driveFolder = urlParams.get('driveFolderName') || '';
-                    window.location.href = `../VSR_IFCA/?empresa=${encodeURIComponent(cId)}&project=${encodeURIComponent(pId)}&driveFolderName=${encodeURIComponent(driveFolder)}`;
-                  }
-                }}
-                className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all cursor-pointer"
-              >
-                <Box className="w-4 h-4" />
-                Aplicar en Visor 3D
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
