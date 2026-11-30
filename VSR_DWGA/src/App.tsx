@@ -2,6 +2,7 @@ import React, { useState, useCallback, Component, ErrorInfo } from 'react'
 import { Calibration, Tool, SnapSettings } from './types'
 import DwgRenderer from './components/DwgRenderer'
 import { loadSecurityContext, isUserAuthorizedForFile } from './securityUtils'
+import { UserHeader } from './components/UserHeader'
 
 // Error Boundary Component
 class ErrorBoundary extends Component<{ children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
@@ -599,6 +600,10 @@ const App: React.FC = () => {
                 <span className="text-[10px] text-slate-300 w-5 text-center">{snapSettings.thresholdPx}</span>
               </div>
             </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <UserHeader theme={isDarkMode ? 'dark' : 'light'} />
           </div>
         </header>
 

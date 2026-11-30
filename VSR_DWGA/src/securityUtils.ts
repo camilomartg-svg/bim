@@ -59,9 +59,7 @@ export const loadSecurityContext = async (projectSlug: string, companyIdParam: s
     loaded: false
   };
 
-  if (!currentUser) return context;
-
-  const companyId = companyIdParam || currentUser.adminEmpresaId || sessionStorage.getItem('empresa') || '';
+  const companyId = companyIdParam || (currentUser ? currentUser.adminEmpresaId : '') || sessionStorage.getItem('empresa') || '';
   let configUrl = '../portal-config.json';
   if (companyId) {
     try {
@@ -118,7 +116,89 @@ export const loadSecurityContext = async (projectSlug: string, companyIdParam: s
   return context;
 };
 
-export const cleanSpecialty = (folder?: string): string => {
+export const cleanSpecialty = (folder?: string, filename?: string): string => {
+  const nameLower = (filename || '').toLowerCase();
+  
+  // Clean folder prefix to avoid matching "estados" as "est" (Estructural)
+  let folderClean = (folder || '').toLowerCase();
+  folderClean = folderClean
+    .replace(/^\.?estados\/?/i, '')
+    .replace(/^\.?versiones\/?/i, '')
+    .trim();
+  
+  const combined = `${folderClean} | ${nameLower}`;
+
+  // 1. Arquitectura
+  if (
+    combined.includes('arquitectura') ||
+    combined.includes('architecture') ||
+    /(?:^|[^a-z])arq(?:[^a-z]|$)/i.test(combined)
+  ) {
+    return 'Arquitectura';
+  }
+
+  // 2. Estructural
+  if (
+    combined.includes('estructural') ||
+    combined.includes('estructura') ||
+    combined.includes('structural') ||
+    combined.includes('structure') ||
+    /(?:^|[^a-z])est(?:[^a-z]|$)/i.test(combined)
+  ) {
+    return 'Estructural';
+  }
+
+  // 3. Eléctrico
+  if (
+    combined.includes('electrico') ||
+    combined.includes('eléctrico') ||
+    combined.includes('electrical') ||
+    /(?:^|[^a-z])elec(?:[^a-z]|$)/i.test(combined)
+  ) {
+    return 'Eléctrico';
+  }
+
+  // 4. Hidrosanitario
+  if (
+    combined.includes('hidrosanitario') ||
+    combined.includes('hidraulico') ||
+    combined.includes('hidráulico') ||
+    combined.includes('plomeria') ||
+    combined.includes('plomería') ||
+    combined.includes('sanitario') ||
+    combined.includes('desagues') ||
+    combined.includes('desagües') ||
+    combined.includes('plumbing') ||
+    combined.includes('sanitary')
+  ) {
+    return 'Hidrosanitario';
+  }
+
+  // 5. Mecánico
+  if (
+    combined.includes('mecanico') ||
+    combined.includes('mecánico') ||
+    combined.includes('hvac') ||
+    combined.includes('mechanical')
+  ) {
+    return 'Mecánico';
+  }
+
+  // 6. Gas
+  if (/(?:^|[^a-z])gas(?:[^a-z]|$)/i.test(combined)) {
+    return 'Gas';
+  }
+
+  // 7. Red Contra Incendio
+  if (
+    combined.includes('incendio') ||
+    combined.includes('extincion') ||
+    combined.includes('extinción') ||
+    combined.includes('fire')
+  ) {
+    return 'Red Contra Incendio';
+  }
+
   if (!folder) return 'General';
   const str = String(folder).replace(/^\.?estados\/?/i, '').replace(/^\.?versiones\/?/i, '').trim();
   if (!str || str.startsWith('.')) return 'General';
@@ -134,26 +214,91 @@ export const cleanSpecialty = (folder?: string): string => {
 export const getUserDeliveryTeams = (email: string, activeProject: any): string[] => {
   if (!email || !activeProject) return [];
   const cleanEmail = email.toLowerCase().trim();
-  const teams: string[] = [];
+  const teams = new Set<string>();
 
   const deliveryTeams = activeProject.iso19650?.deliveryTeams || [];
   deliveryTeams.forEach((dt: any) => {
     const isMember = Array.isArray(dt.members) && dt.members.map((m: string) => m.toLowerCase().trim()).includes(cleanEmail);
     const isLead = dt.leadEmail && dt.leadEmail.toLowerCase().trim() === cleanEmail;
     if (isMember || isLead) {
-      teams.push(dt.name.toUpperCase().trim());
+      teams.add(dt.name.toUpperCase().trim());
+    }
+    if (Array.isArray(dt.taskTeams)) {
+      dt.taskTeams.forEach((tt: any) => {
+        const isTaskMember = Array.isArray(tt.members) && tt.members.map((m: string) => m.toLowerCase().trim()).includes(cleanEmail);
+        if (isTaskMember) {
+          teams.add(dt.name.toUpperCase().trim());
+          if (tt.name) teams.add(tt.name.toUpperCase().trim());
+        }
+      });
     }
   });
 
   const equipos = activeProject.equiposDeTarea || [];
   equipos.forEach((eq: any) => {
     const isMember = Array.isArray(eq.members) && eq.members.map((m: string) => m.toLowerCase().trim()).includes(cleanEmail);
-    if (isMember && !teams.includes(eq.name.toUpperCase().trim())) {
-      teams.push(eq.name.toUpperCase().trim());
+    if (isMember) {
+      teams.add(eq.name.toUpperCase().trim());
     }
   });
 
-  return teams;
+  // Si el usuario está designado en memberBranches como 'delivery'
+  const branch = activeProject.iso19650?.memberBranches?.[cleanEmail];
+  if (branch === 'delivery') {
+    if (teams.size === 0) {
+      deliveryTeams.forEach((dt: any) => {
+        teams.add(dt.name.toUpperCase().trim());
+      });
+    }
+  }
+
+  // Si el usuario es miembro del proyecto y no tiene equipo específico asignado
+  if (teams.size === 0 && Array.isArray(activeProject.members)) {
+    const isProjectMember = activeProject.members.some((m: any) => {
+      const mEmail = (typeof m === 'string' ? m : m?.email || '').toLowerCase().trim();
+      return mEmail === cleanEmail;
+    });
+    if (isProjectMember) {
+      deliveryTeams.forEach((dt: any) => {
+        teams.add(dt.name.toUpperCase().trim());
+      });
+    }
+  }
+
+  return Array.from(teams);
+};
+
+export const getUserReceiverTeams = (email: string, activeProject: any): string[] => {
+  if (!email || !activeProject) return [];
+  const cleanEmail = email.toLowerCase().trim();
+  const teams = new Set<string>();
+
+  const receiverTeams = activeProject.iso19650?.receiverTeams || [];
+  receiverTeams.forEach((rt: any) => {
+    const isMember = Array.isArray(rt.members) && rt.members.map((m: string) => m.toLowerCase().trim()).includes(cleanEmail);
+    const isLead = rt.leadEmail && rt.leadEmail.toLowerCase().trim() === cleanEmail;
+    if (isMember || isLead) {
+      teams.add(rt.name.toUpperCase().trim());
+    }
+    if (Array.isArray(rt.taskTeams)) {
+      rt.taskTeams.forEach((tt: any) => {
+        const isTaskMember = Array.isArray(tt.members) && tt.members.map((m: string) => m.toLowerCase().trim()).includes(cleanEmail);
+        if (isTaskMember) {
+          teams.add(rt.name.toUpperCase().trim());
+          if (tt.name) teams.add(tt.name.toUpperCase().trim());
+        }
+      });
+    }
+  });
+
+  const branch = activeProject.iso19650?.memberBranches?.[cleanEmail];
+  if (branch === 'receiver' && teams.size === 0) {
+    receiverTeams.forEach((rt: any) => {
+      teams.add(rt.name.toUpperCase().trim());
+    });
+  }
+
+  return Array.from(teams);
 };
 
 export const getFileDeliveryTeams = (file: any, activeProject: any): string[] => {
@@ -186,26 +331,82 @@ export const getFileDeliveryTeams = (file: any, activeProject: any): string[] =>
     return Array.from(teams);
   }
 
-  const specialty = cleanSpecialty(file.folder).toUpperCase().trim();
-  if (specialty && specialty !== 'GENERAL') {
-    const normalizeName = (str: string) => str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
-    const normSpecialty = normalizeName(specialty);
+  // 1. Buscar en nombre del archivo coincidencias con equipos y acrónimos estándar (ARQ, EST, MEP, etc.)
+  const fileNameUpper = String(file.name || file.filename || '').toUpperCase();
+  if (fileNameUpper) {
+    const allDelivery = activeProject.iso19650?.deliveryTeams || [];
+    const allEquipos = activeProject.equiposDeTarea || [];
+    const allCandidateTeams: string[] = [];
 
-    const deliveryTeams = activeProject.iso19650?.deliveryTeams || [];
-    deliveryTeams.forEach((dt: any) => {
-      if (normalizeName(dt.name) === normSpecialty) {
-        teams.add(dt.name.toUpperCase().trim());
+    allDelivery.forEach((dt: any) => {
+      if (dt.name) allCandidateTeams.push(dt.name.toUpperCase().trim());
+      if (Array.isArray(dt.taskTeams)) {
+        dt.taskTeams.forEach((tt: any) => {
+          if (tt.name) allCandidateTeams.push(tt.name.toUpperCase().trim());
+        });
       }
     });
+    allEquipos.forEach((eq: any) => {
+      if (eq.name) allCandidateTeams.push(eq.name.toUpperCase().trim());
+    });
 
-    const equipos = activeProject.equiposDeTarea || [];
-    equipos.forEach((eq: any) => {
-      if (normalizeName(eq.name) === normSpecialty) {
-        teams.add(eq.name.toUpperCase().trim());
+    const acronyms: Record<string, string[]> = {
+      'ARQUITECTURA': ['ARQ', 'ARC', 'A'],
+      'ESTRUCTURAL': ['EST', 'STR', 'ESTRUCTURA', 'S'],
+      'ESTRUCTURA': ['EST', 'STR', 'S'],
+      'INSTALACIONES': ['MEP', 'INST', 'SAN', 'HID', 'ELEC', 'M', 'E', 'P'],
+      'INTERVENTORÍA': ['INT', 'INTERVENTORIA'],
+      'BIM OBRA': ['OBRA']
+    };
+
+    allCandidateTeams.forEach(teamUpper => {
+      if (!teamUpper) return;
+      if (fileNameUpper.includes(teamUpper)) {
+        teams.add(teamUpper);
+        return;
+      }
+      for (const [key, list] of Object.entries(acronyms)) {
+        if (teamUpper.includes(key) || key.includes(teamUpper)) {
+          const matchesAcr = list.some(acr => {
+            return fileNameUpper.startsWith(`${acr}_`) ||
+                   fileNameUpper.startsWith(`${acr}-`) ||
+                   fileNameUpper.includes(`_${acr}_`) ||
+                   fileNameUpper.includes(`-${acr}-`) ||
+                   fileNameUpper.includes(`_${acr}.`) ||
+                   fileNameUpper.includes(`-${acr}.`);
+          });
+          if (matchesAcr) {
+            teams.add(teamUpper);
+          }
+        }
       }
     });
   }
 
+  // 2. Specialty fallback
+  if (teams.size === 0) {
+    const specialty = cleanSpecialty(file.folder, file.name || file.filename).toUpperCase().trim();
+    if (specialty && specialty !== 'GENERAL') {
+      const normalizeName = (str: string) => str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+      const normSpecialty = normalizeName(specialty);
+
+      const deliveryTeams = activeProject.iso19650?.deliveryTeams || [];
+      deliveryTeams.forEach((dt: any) => {
+        if (normalizeName(dt.name) === normSpecialty) {
+          teams.add(dt.name.toUpperCase().trim());
+        }
+      });
+
+      const equipos = activeProject.equiposDeTarea || [];
+      equipos.forEach((eq: any) => {
+        if (normalizeName(eq.name) === normSpecialty) {
+          teams.add(eq.name.toUpperCase().trim());
+        }
+      });
+    }
+  }
+
+  // 3. Fallback: check by uploader/changedByEmail
   if (teams.size === 0) {
     const uEmail = (file.changedByEmail || '').toLowerCase().trim();
     if (uEmail && uEmail !== 'unassigned@nora.cde') {
@@ -244,23 +445,14 @@ export const isUserAuthorizedForFile = (
     return true;
   }
   if (!currentUser) {
+    if (action === 'view' && file.status === 'PUBLICADO') {
+      console.log(`[SECURITY] Permitido para invitado: Archivo "${file.name || file.filename}" está PUBLICADO`);
+      return true;
+    }
     console.log('[SECURITY] Denegado: No hay usuario autenticado');
     return false;
   }
   const email = (currentUser.username || currentUser.email || currentUser.userAccount || '').toLowerCase().trim();
-
-  // Rule: If user is in a receiver team, they can ONLY access files with status === 'PUBLICADO'
-  const receiverTeams = activeProject?.iso19650?.receiverTeams || [];
-  const isInReceiverTeam = receiverTeams.some((rt: any) => {
-    const isMember = Array.isArray(rt.members) && rt.members.map((m: string) => m.toLowerCase().trim()).includes(email);
-    const isLead = rt.leadEmail && rt.leadEmail.toLowerCase().trim() === email;
-    return isMember || isLead;
-  });
-
-  if (isInReceiverTeam && file.status !== 'PUBLICADO') {
-    console.log(`[SECURITY] Denegado: Usuario ${email} está en un equipo receptor y el archivo "${file.name || file.filename}" no está PUBLICADO (status: ${file.status})`);
-    return false;
-  }
 
   const superAdmins = ['imagina3ddesign@gmail.com', 'mcmartinezg@unal.edu.co'];
   const isSuperAdmin = superAdmins.includes(email) || currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'SUPER_ADMINISTRADOR';
@@ -288,45 +480,50 @@ export const isUserAuthorizedForFile = (
     return true;
   }
 
-  // Para visualizar archivos COMPARTIDOS o PUBLICADOS (no EN_PROGRESO), cualquier miembro del proyecto puede verlos
-  if (action === 'view' && file.status !== 'EN_PROGRESO') {
-    const isMember = (activeProject?.members || []).map((m: string) => m.toLowerCase().trim()).includes(email);
-    if (isMember) {
-      console.log(`[SECURITY] Permitido: Usuario ${email} es miembro del proyecto para archivo compartido/publicado`);
-      return true;
-    }
-    
-    const userTeams = getUserDeliveryTeams(email, activeProject);
-    if (userTeams.length > 0) {
-      console.log(`[SECURITY] Permitido: Usuario ${email} pertenece a algún equipo del proyecto para archivo compartido/publicado`);
-      return true;
-    }
+  const userDeliveryTeams = getUserDeliveryTeams(email, activeProject);
+  const userReceiverTeams = getUserReceiverTeams(email, activeProject);
+  const isMember = (activeProject?.members || []).map((m: any) => (typeof m === 'string' ? m : m?.email || '').toLowerCase().trim()).includes(email);
 
-    if (isInReceiverTeam) {
-      console.log(`[SECURITY] Permitido: Usuario ${email} pertenece a un equipo receptor para archivo publicado`);
+  // 1. PUBLICADO: visible para todos los miembros del proyecto, equipos de entrega y equipos receptores
+  if (file.status === 'PUBLICADO') {
+    if (isMember || userDeliveryTeams.length > 0 || userReceiverTeams.length > 0) {
       return true;
     }
   }
 
-  // Para archivos EN_PROGRESO (WIP) o para acciones de edición/gestión:
-  // Se requiere que el usuario y el archivo compartan al menos un equipo de entrega (comparación insensible a acentos)
-  const fileTeams = getFileDeliveryTeams(file, activeProject);
-  const userTeams = getUserDeliveryTeams(email, activeProject);
+  // 2. COMPARTIDO: visible para miembros del proyecto, equipos de entrega y equipos receptores (revisión/coordinación ISO 19650)
+  if (file.status === 'COMPARTIDO') {
+    if (isMember || userDeliveryTeams.length > 0 || userReceiverTeams.length > 0) {
+      return true;
+    }
+  }
 
-  const normalizeName = (str: string) => str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
-  const normFileTeams = fileTeams.map(normalizeName);
-  const normUserTeams = userTeams.map(normalizeName);
+  // 3. EN_PROGRESO (WIP): Segregación estricta por equipo de entrega ISO 19650
+  if (file.status === 'EN_PROGRESO') {
+    const fileTeams = getFileDeliveryTeams(file, activeProject);
+    const normalizeName = (str: string) => str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+    const normFileTeams = fileTeams.map(normalizeName);
+    const normUserDelivery = userDeliveryTeams.map(normalizeName);
 
-  console.log(`[SECURITY] Evaluando archivo: "${file.name || file.filename}" (${file.status})`);
-  console.log('[SECURITY] Equipos normalizados del archivo:', normFileTeams);
-  console.log('[SECURITY] Equipos normalizados del usuario:', normUserTeams);
+    console.log(`[SECURITY] Evaluando archivo WIP: "${file.name || file.filename}"`);
+    console.log('[SECURITY] Equipos del archivo:', normFileTeams);
+    console.log('[SECURITY] Equipos de entrega del usuario:', normUserDelivery);
 
-  if (normFileTeams.length === 0) {
-    console.log('[SECURITY] Denegado: Archivo sin equipos asociados y el usuario no es el uploader');
+    // Equipos de entrega: solo pueden ver el En Progreso de su propio equipo
+    if (normUserDelivery.length > 0) {
+      if (normFileTeams.length === 0) return true;
+      const match = normFileTeams.some(team => normUserDelivery.includes(team));
+      if (match) return true;
+    }
+
+    // Equipos receptores: no ven En Progreso a menos que coincida su equipo de tarea
+    if (userReceiverTeams.length > 0) {
+      const normReceiver = userReceiverTeams.map(normalizeName);
+      if (normFileTeams.some(team => normReceiver.includes(team))) return true;
+    }
+
     return false;
   }
 
-  const authorized = normFileTeams.some(team => normUserTeams.includes(team));
-  console.log(`[SECURITY] Resultado de autorización por equipos: ${authorized}`);
-  return authorized;
-}
+  return false;
+};
