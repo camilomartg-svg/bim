@@ -276,13 +276,15 @@ export const App: React.FC = () => {
     loadCloudViewpoints();
   }, [loadCloudViewpoints]);
 
-  const handleFileSelect = (selectedFile: File) => {
+  const handleFileSelect = (selectedFile: File, clearAnnotations = true) => {
     setFile(selectedFile);
     setCurrentPage(1);
     setCalibration(null);
     setDocumentText("");
-    // Keep annotations if they match this drawing, else start clean
-    setActiveViewpointId(null);
+    if (clearAnnotations) {
+      setAnnotations([]);
+      setActiveViewpointId(null);
+    }
   };
 
   const onDocumentLoad = useCallback((pages: number, text: string) => {
@@ -376,15 +378,19 @@ export const App: React.FC = () => {
     loadDrawings();
   }, []);
 
-  const handleSelectDrawing = async (drawing: DrawingItem) => {
+  const handleSelectDrawing = async (drawing: DrawingItem, clearAnnotations = true) => {
     setIsLoadingDrawing(true);
     setCurrentDrawing(drawing);
+    if (clearAnnotations) {
+      setAnnotations([]);
+      setActiveViewpointId(null);
+    }
     try {
       if (drawing.fileId) {
         const bytes = await fetchDriveBytes(drawing.fileId);
         const blob = new Blob([bytes], { type: 'application/pdf' });
         const fileFromDrive = new File([blob], `${drawing.name}.pdf`, { type: 'application/pdf' });
-        handleFileSelect(fileFromDrive);
+        handleFileSelect(fileFromDrive, clearAnnotations);
       } else {
         const relativePath = (drawing.filename && drawing.filename.includes('/'))
           ? drawing.filename
@@ -398,7 +404,7 @@ export const App: React.FC = () => {
         if (!response.ok) return;
         const blob = await response.blob();
         const fileFromServer = new File([blob], `${drawing.name}.pdf`, { type: 'application/pdf' });
-        handleFileSelect(fileFromServer);
+        handleFileSelect(fileFromServer, clearAnnotations);
       }
     } catch (err) {
       console.error('Error cargando plano:', err);
@@ -560,7 +566,7 @@ export const App: React.FC = () => {
       );
 
       if (match) {
-        await handleSelectDrawing(match);
+        await handleSelectDrawing(match, false);
       }
     }
 
@@ -584,7 +590,9 @@ export const App: React.FC = () => {
 
     // 4. Restore annotations
     if (Array.isArray(vp.annotations)) {
-      setAnnotations(vp.annotations);
+      setAnnotations([...vp.annotations]);
+    } else {
+      setAnnotations([]);
     }
   };
 

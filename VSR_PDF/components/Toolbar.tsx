@@ -60,6 +60,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   viewpointsCount = 0
 }) => {
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const [pickerCoords, setPickerCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+
+  const handlePaletteClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setPickerCoords({
+      top: rect.bottom + 6,
+      left: Math.max(10, Math.min(rect.left - 40, window.innerWidth - 220))
+    });
+    setShowColorPicker(prev => !prev);
+  };
 
   return (
     <header 
@@ -176,7 +186,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           {/* Color Picker Dropdown */}
           <div className="relative">
             <button
-              onClick={() => setShowColorPicker(!showColorPicker)}
+              onClick={handlePaletteClick}
               className="toolbar-btn w-9 h-9 shrink-0 flex items-center justify-center relative"
               title="Color de anotación"
             >
@@ -193,7 +203,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   className="fixed inset-0 z-40" 
                   onClick={() => setShowColorPicker(false)} 
                 />
-                <div className="absolute top-full mt-2 left-0 bg-[var(--bg-white)] rounded-xl border border-[var(--border-color)] p-2 shadow-2xl z-50 flex items-center gap-1.5 animate-fadeIn">
+                <div 
+                  className="fixed bg-[var(--bg-white)] rounded-xl border border-[var(--border-color)] p-2 shadow-2xl z-50 flex items-center gap-1.5 animate-fadeIn"
+                  style={{ top: `${pickerCoords.top}px`, left: `${pickerCoords.left}px` }}
+                >
                   {PALETTE_COLORS.map(c => (
                     <button
                       key={c.hex}
