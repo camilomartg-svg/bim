@@ -324,7 +324,7 @@ Error generating stack: `+s.message+`
           ${this.activeDrawerTab==="details"?this.renderDetailsTab(t):this.renderChatTab(t)}
         </div>
       </div>
-    `}renderDetailsTab(t){const n=this.formatDueDate(t.dueDate),r=this.formatDate(t.createdAt),i=t.attachments||[];return`
+    `}renderDetailsTab(t){const n=this.formatDueDate(t.dueDate),r=this.formatDate(t.createdAt),i=t.attachments||[],s=this.is2DViewer();return`
       <div class="nora-inc-tab-content">
         <!-- 1. GESTIÓN DE ACCIONES (Botones idénticos a los de afuera) -->
         <div class="nora-inc-section">
@@ -438,9 +438,9 @@ Error generating stack: `+s.message+`
               <span>DOCUMENTACIÓN Y EVIDENCIA (${i.length})</span>
             </div>
             <div style="display: flex; gap: 6px; align-items: center;">
-              <button type="button" class="nora-inc-upload-btn" id="btn-doc-add-view" title="${is2d?"Vincular o capturar vista 2D del plano":"Vincular o capturar vista 3D del modelo"}" style="background: ${is2d?"rgba(2, 132, 199, 0.1)":"rgba(245, 158, 11, 0.1)"}; border-color: ${is2d?"rgba(2, 132, 199, 0.35)":"rgba(245, 158, 11, 0.35)"}; color: ${is2d?"#0284c7":"#d97706"}; cursor: pointer;">
-                <span class="material-symbols-outlined" style="font-size: 14px; color: ${is2d?"#0284c7":"#d97706"};">${is2d?"picture_as_pdf":"view_in_ar"}</span>
-                <span>${is2d?"+ Vista 2D":"+ Vista 3D"}</span>
+              <button type="button" class="nora-inc-upload-btn" id="btn-doc-add-view" title="${s?"Vincular o capturar vista 2D del plano":"Vincular o capturar vista 3D del modelo"}" style="background: ${s?"rgba(2, 132, 199, 0.1)":"rgba(245, 158, 11, 0.1)"}; border-color: ${s?"rgba(2, 132, 199, 0.35)":"rgba(245, 158, 11, 0.35)"}; color: ${s?"#0284c7":"#d97706"}; cursor: pointer;">
+                <span class="material-symbols-outlined" style="font-size: 14px; color: ${s?"#0284c7":"#d97706"};">${s?"picture_as_pdf":"view_in_ar"}</span>
+                <span>${s?"+ Vista 2D":"+ Vista 3D"}</span>
               </button>
               <label class="nora-inc-upload-btn" title="Cargar foto, video o documento local">
                 <span class="material-symbols-outlined" style="font-size: 14px;">upload_file</span>
@@ -456,7 +456,7 @@ Error generating stack: `+s.message+`
                 <span class="material-symbols-outlined" style="font-size: 26px; color: #cbd5e1;">folder_open</span>
                 <span>Sin documentación vinculada actualmente</span>
               </div>
-            `:i.map(s=>this.renderAttachmentItem(s)).join("")}
+            `:i.map(a=>this.renderAttachmentItem(a)).join("")}
           </div>
         </div>
       </div>

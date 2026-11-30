@@ -1565,6 +1565,7 @@ export class IncidenciasPanel {
     const dueInfo = this.formatDueDate(issue.dueDate);
     const createdStr = this.formatDate(issue.createdAt);
     const attachments = issue.attachments || [];
+    const is2d = this.is2DViewer();
 
     return `
       <div class="nora-inc-tab-content">
