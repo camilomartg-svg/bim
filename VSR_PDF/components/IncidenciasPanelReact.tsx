@@ -56,7 +56,8 @@ export const IncidenciasPanelReact: React.FC<IncidenciasPanelReactProps> = ({
         getSavedViews,
         onRestoreViewpoint,
         onShareViewpoint,
-        onClose
+        onClose,
+        viewerType: '2d_pdf'
       });
     } else {
       instanceRef.current.updateContext(companyId, projectId, driveFolderName, currentUser);

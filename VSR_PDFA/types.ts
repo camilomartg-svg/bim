@@ -25,12 +25,13 @@ export type Tool =
 
 export interface PdfAnnotation {
   id: string;
-  type: 'cloud' | 'rect' | 'circle' | 'line' | 'freehand';
+  type: 'cloud' | 'rect' | 'circle' | 'line' | 'freehand' | 'measure';
   color: string;
   comment?: string;
   page: number;
   // Unscaled points on the PDF page (relative to canvas width/height in unscaled points)
   points: { x: number; y: number }[];
+  measuredDistance?: string;
   createdAt: number;
 }
 

@@ -97,6 +97,7 @@ export interface IncidenciasPanelOptions {
   getSavedViews?: () => Array<{ id: string; title: string; previewImage?: string; viewpointData: any }>;
   onShareViewpoint?: (viewpointData: any, memberEmails: string[]) => Promise<void | boolean> | void | boolean;
   onClose?: () => void;
+  viewerType?: '3d' | '2d_pdf' | 'dwg';
 }
 
 const DRIVE_GATEWAY_URL = 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
@@ -613,6 +614,17 @@ export class IncidenciasPanel {
     if (!this.isCreatingIssue) {
       this.render();
     }
+  }
+
+  public is2DViewer(): boolean {
+    if (this.options.viewerType === '2d_pdf') return true;
+    try {
+      const cur = this.options.captureCurrentView?.();
+      if (cur?.viewpointData?.type === '2d_pdf' || cur?.viewpointData?.pdfState) return true;
+      const saved = this.options.getSavedViews?.() || [];
+      if (saved.some(s => s.viewpointData?.type === '2d_pdf' || s.viewpointData?.pdfState)) return true;
+    } catch (_) {}
+    return false;
   }
 
   public openCreateIssueModal = () => {
@@ -1499,6 +1511,7 @@ export class IncidenciasPanel {
     const degreeB = this.getDegreeBadge(issue.degreeOfAction);
     const openUrl = `../INCIDENCIAS/?empresa=${encodeURIComponent(this.companyId)}&project=${encodeURIComponent(this.projectId)}&driveFolderName=${encodeURIComponent(this.driveFolderName)}&issueId=${encodeURIComponent(issue.id)}`;
     const comments = issue.comments || [];
+    const is2d = this.is2DViewer();
 
     return `
       <div class="nora-inc-drawer-inner">
@@ -1667,9 +1680,9 @@ export class IncidenciasPanel {
               <span>DOCUMENTACIÓN Y EVIDENCIA (${attachments.length})</span>
             </div>
             <div style="display: flex; gap: 6px; align-items: center;">
-              <button type="button" class="nora-inc-upload-btn" id="btn-doc-add-view" title="Vincular o capturar vista 3D del modelo" style="background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.35); color: #d97706; cursor: pointer;">
-                <span class="material-symbols-outlined" style="font-size: 14px; color: #d97706;">view_in_ar</span>
-                <span>+ Vista 3D</span>
+              <button type="button" class="nora-inc-upload-btn" id="btn-doc-add-view" title="${is2d ? 'Vincular o capturar vista 2D del plano' : 'Vincular o capturar vista 3D del modelo'}" style="background: ${is2d ? 'rgba(2, 132, 199, 0.1)' : 'rgba(245, 158, 11, 0.1)'}; border-color: ${is2d ? 'rgba(2, 132, 199, 0.35)' : 'rgba(245, 158, 11, 0.35)'}; color: ${is2d ? '#0284c7' : '#d97706'}; cursor: pointer;">
+                <span class="material-symbols-outlined" style="font-size: 14px; color: ${is2d ? '#0284c7' : '#d97706'};">${is2d ? 'picture_as_pdf' : 'view_in_ar'}</span>
+                <span>${is2d ? '+ Vista 2D' : '+ Vista 3D'}</span>
               </button>
               <label class="nora-inc-upload-btn" title="Cargar foto, video o documento local">
                 <span class="material-symbols-outlined" style="font-size: 14px;">upload_file</span>
@@ -1704,11 +1717,19 @@ export class IncidenciasPanel {
 
     let previewContent = '';
     if (isBimView) {
+      const vp = (att as any).viewpointData;
+      const is2D = vp?.type === '2d_pdf' || !!vp?.pdfState || att.name?.toLowerCase().includes('vista 2d');
+      const badgeText = is2D ? 'VISTA 2D PDF' : 'VISTA 3D BIM';
+      const badgeStyle = is2D ? 'background: #0284c7; color: #ffffff;' : '';
+      const iconName = is2D ? 'picture_as_pdf' : 'view_in_ar';
+      const iconColor = is2D ? '#0284c7' : '#f59e0b';
+      const tooltip = is2D ? 'Clic para restaurar vista en el plano' : 'Clic para restaurar vista en el modelo';
+
       previewContent = `
-        <div class="nora-att-bim-thumb" data-att-id="${escapeHtml(att.id)}" title="Clic para restaurar vista en el modelo">
-          ${att.url ? `<img src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" class="nora-att-img" />` : `<span class="material-symbols-outlined" style="font-size: 32px; color: #f59e0b;">view_in_ar</span>`}
+        <div class="nora-att-bim-thumb" data-att-id="${escapeHtml(att.id)}" title="${tooltip}">
+          ${att.url ? `<img src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" class="nora-att-img" />` : `<span class="material-symbols-outlined" style="font-size: 32px; color: ${iconColor};">${iconName}</span>`}
           <div class="nora-att-bim-overlay">
-            <span class="nora-att-bim-tag">VISTA 3D BIM</span>
+            <span class="nora-att-bim-tag" style="${badgeStyle}">${badgeText}</span>
           </div>
         </div>
       `;
@@ -1791,6 +1812,7 @@ export class IncidenciasPanel {
 
   private renderChatTab(issue: Issue): string {
     const comments = issue.comments || [];
+    const is2d = this.is2DViewer();
 
     return `
       <div class="nora-inc-chat-wrapper">
@@ -1821,8 +1843,8 @@ export class IncidenciasPanel {
             <span class="material-symbols-outlined" style="font-size: 18px;">attach_file</span>
           </button>
 
-          <button type="button" class="nora-chat-btn-icon" id="btn-chat-add-view" title="Vincular vista 3D en el chat" style="color: #f59e0b;">
-            <span class="material-symbols-outlined" style="font-size: 18px; color: #f59e0b;">view_in_ar</span>
+          <button type="button" class="nora-chat-btn-icon" id="btn-chat-add-view" title="${is2d ? 'Vincular vista 2D del plano en el chat' : 'Vincular vista 3D en el chat'}" style="color: ${is2d ? '#0284c7' : '#f59e0b'};">
+            <span class="material-symbols-outlined" style="font-size: 18px; color: ${is2d ? '#0284c7' : '#f59e0b'};">${is2d ? 'picture_as_pdf' : 'view_in_ar'}</span>
           </button>
 
           <button type="button" class="nora-chat-btn-icon ${this.isRecording ? 'recording' : ''}" id="btn-chat-mic" title="${this.isRecording ? 'Detener y enviar audio' : 'Grabar nota de voz con micrófono'}">
@@ -1881,16 +1903,23 @@ export class IncidenciasPanel {
                   `;
                 }
                 if (att.category === 'bim_view' || (att as any).viewpointData) {
+                  const vp = (att as any).viewpointData;
+                  const is2D = vp?.type === '2d_pdf' || !!vp?.pdfState || att.name?.toLowerCase().includes('vista 2d');
+                  const tagText = is2D ? 'VISTA 2D PDF' : 'VISTA 3D BIM';
+                  const btnText = is2D ? 'Ver 2D' : 'Ver 3D';
+                  const iconName = is2D ? 'picture_as_pdf' : 'view_in_ar';
+                  const iconColor = is2D ? '#0284c7' : '#f59e0b';
+                  const tagBg = is2D ? '#0284c7' : '#d97706';
                   return `
                     <div class="nora-bim-view-msg-wrap">
                       <div class="nora-bim-view-card" data-att-id="${escapeHtml(att.id)}">
-                        ${att.url ? `<img src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" class="nora-bim-view-thumb" />` : `<span class="material-symbols-outlined" style="font-size: 28px; color: #f59e0b;">view_in_ar</span>`}
+                        ${att.url ? `<img src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" class="nora-bim-view-thumb" />` : `<span class="material-symbols-outlined" style="font-size: 28px; color: ${iconColor};">${iconName}</span>`}
                         <div class="nora-bim-view-info">
-                          <span class="nora-bim-view-tag">VISTA 3D BIM</span>
+                          <span class="nora-bim-view-tag" style="background: ${tagBg};">${tagText}</span>
                           <span class="nora-bim-view-title">${escapeHtml(att.name)}</span>
-                          <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" title="Ver en 3D">
+                          <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" title="${is2D ? 'Ver en Plano 2D' : 'Ver en 3D'}">
                             <span class="material-symbols-outlined" style="font-size: 13px;">visibility</span>
-                            <span>Ver 3D</span>
+                            <span>${btnText}</span>
                           </button>
                         </div>
                       </div>
@@ -2317,10 +2346,12 @@ export class IncidenciasPanel {
         ];
         const att = allAtts.find(a => a.id === attId);
         if (att && (att as any).viewpointData) {
-          this.options.onRestoreViewpoint?.((att as any).viewpointData);
-          this.showToast('👁️ Vista 3D restaurada en el modelo');
+          const vp = (att as any).viewpointData;
+          const is2D = vp.type === '2d_pdf' || !!vp.pdfState || att.name?.toLowerCase().includes('vista 2d');
+          this.options.onRestoreViewpoint?.(vp);
+          this.showToast(is2D ? '👁️ Vista 2D restaurada en el plano' : '👁️ Vista 3D restaurada en el modelo');
         } else {
-          this.showToast('⚠️ No se encontraron datos de cámara para esta vista');
+          this.showToast('⚠️ No se encontraron datos para restaurar esta vista');
         }
       });
     });
@@ -2498,6 +2529,16 @@ export class IncidenciasPanel {
     card.style.flexDirection = 'column';
     card.style.overflow = 'hidden';
 
+    const is2dViewer = this.is2DViewer();
+    const primaryColor = is2dViewer ? '#0284c7' : '#d97706';
+    const primaryBg = is2dViewer ? 'rgba(2, 132, 199, 0.12)' : 'rgba(245, 158, 11, 0.12)';
+    const primaryBorder = is2dViewer ? 'rgba(2, 132, 199, 0.25)' : 'rgba(245, 158, 11, 0.25)';
+    const primaryIcon = is2dViewer ? 'picture_as_pdf' : 'view_in_ar';
+    const modalTitle = is2dViewer ? 'Vincular Vista 2D' : 'Vincular Vista 3D';
+    const modalSubtitle = target === 'chat'
+      ? (is2dViewer ? 'Adjuntar vista 2D del plano al chat' : 'Adjuntar punto de vista al chat')
+      : (is2dViewer ? 'Agregar vista 2D a documentación' : 'Agregar vista 3D a documentación');
+
     const header = document.createElement('div');
     header.style.padding = '16px 20px';
     header.style.borderBottom = '1px solid #f1f5f9';
@@ -2507,12 +2548,12 @@ export class IncidenciasPanel {
 
     header.innerHTML = `
       <div style="display: flex; align-items: center; gap: 10px;">
-        <div style="width: 36px; height: 36px; border-radius: 10px; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.25); display: flex; align-items: center; justify-content: center;">
-          <span class="material-symbols-outlined" style="font-size: 20px; color: #d97706;">view_in_ar</span>
+        <div style="width: 36px; height: 36px; border-radius: 10px; background: ${primaryBg}; border: 1px solid ${primaryBorder}; display: flex; align-items: center; justify-content: center;">
+          <span class="material-symbols-outlined" style="font-size: 20px; color: ${primaryColor};">${primaryIcon}</span>
         </div>
         <div>
-          <h3 style="margin: 0; font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em; color: #0f172a;">Vincular Vista 3D</h3>
-          <p style="margin: 2px 0 0 0; font-size: 11px; color: #64748b;">${target === 'chat' ? 'Adjuntar punto de vista al chat' : 'Agregar vista 3D a documentación'}</p>
+          <h3 style="margin: 0; font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em; color: #0f172a;">${modalTitle}</h3>
+          <p style="margin: 2px 0 0 0; font-size: 11px; color: #64748b;">${modalSubtitle}</p>
         </div>
       </div>
       <button type="button" id="nora-picker-close-btn" style="background: transparent; border: none; cursor: pointer; padding: 4px; border-radius: 8px; color: #94a3b8; display: flex; align-items: center; justify-content: center;">
@@ -2537,27 +2578,27 @@ export class IncidenciasPanel {
       const currentBtn = document.createElement('div');
       currentBtn.style.padding = '12px 14px';
       currentBtn.style.borderRadius = '12px';
-      currentBtn.style.border = '1px solid rgba(245, 158, 11, 0.35)';
-      currentBtn.style.background = 'rgba(245, 158, 11, 0.06)';
+      currentBtn.style.border = `1px solid ${primaryBorder}`;
+      currentBtn.style.background = is2dViewer ? 'rgba(2, 132, 199, 0.06)' : 'rgba(245, 158, 11, 0.06)';
       currentBtn.style.cursor = 'pointer';
       currentBtn.style.display = 'flex';
       currentBtn.style.alignItems = 'center';
       currentBtn.style.gap = '12px';
       currentBtn.style.transition = 'all 0.15s ease';
 
-      currentBtn.onmouseenter = () => { currentBtn.style.background = 'rgba(245, 158, 11, 0.12)'; currentBtn.style.borderColor = 'rgba(245, 158, 11, 0.5)'; };
-      currentBtn.onmouseleave = () => { currentBtn.style.background = 'rgba(245, 158, 11, 0.06)'; currentBtn.style.borderColor = 'rgba(245, 158, 11, 0.35)'; };
+      currentBtn.onmouseenter = () => { currentBtn.style.background = primaryBg; currentBtn.style.borderColor = primaryColor; };
+      currentBtn.onmouseleave = () => { currentBtn.style.background = is2dViewer ? 'rgba(2, 132, 199, 0.06)' : 'rgba(245, 158, 11, 0.06)'; currentBtn.style.borderColor = primaryBorder; };
 
       currentBtn.innerHTML = `
-        <div style="width: 52px; height: 52px; border-radius: 8px; overflow: hidden; background: rgba(245, 158, 11, 0.15); display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid rgba(245, 158, 11, 0.3);">
-          ${currentView.thumbnail ? `<img src="${escapeHtml(currentView.thumbnail)}" style="width: 100%; height: 100%; object-fit: cover;" alt="Preview" />` : `<span class="material-symbols-outlined" style="font-size: 24px; color: #d97706;">photo_camera</span>`}
+        <div style="width: 52px; height: 52px; border-radius: 8px; overflow: hidden; background: ${primaryBg}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid ${primaryBorder};">
+          ${currentView.thumbnail ? `<img src="${escapeHtml(currentView.thumbnail)}" style="width: 100%; height: 100%; object-fit: cover;" alt="Preview" />` : `<span class="material-symbols-outlined" style="font-size: 24px; color: ${primaryColor};">${is2dViewer ? 'picture_as_pdf' : 'photo_camera'}</span>`}
         </div>
         <div style="flex: 1; min-width: 0;">
-          <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; color: #b45309; letter-spacing: 0.02em;">📸 Vista 3D Actual en Pantalla</div>
-          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Captura la perspectiva y elementos visibles actuales del modelo</div>
+          <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; color: ${is2dViewer ? '#0369a1' : '#b45309'}; letter-spacing: 0.02em;">📸 ${is2dViewer ? 'Vista 2D Actual del Plano' : 'Vista 3D Actual en Pantalla'}</div>
+          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">${is2dViewer ? 'Captura el encuadre, escala y anotaciones actuales del plano' : 'Captura la perspectiva y elementos visibles actuales del modelo'}</div>
         </div>
       `;
-      currentBtn.onclick = () => onSelectView(currentView, 'Vista 3D Actual');
+      currentBtn.onclick = () => onSelectView(currentView, is2dViewer ? 'Vista 2D Actual' : 'Vista 3D Actual');
       body.appendChild(currentBtn);
     }
 
@@ -2569,7 +2610,7 @@ export class IncidenciasPanel {
       savedTitle.style.letterSpacing = '0.08em';
       savedTitle.style.color = '#94a3b8';
       savedTitle.style.marginTop = '6px';
-      savedTitle.textContent = 'Vistas Guardadas en el Proyecto';
+      savedTitle.textContent = is2dViewer ? 'Vistas 2D Guardadas en el Plano' : 'Vistas Guardadas en el Proyecto';
       body.appendChild(savedTitle);
 
       savedViews.forEach(sv => {
@@ -2589,11 +2630,11 @@ export class IncidenciasPanel {
 
         item.innerHTML = `
           <div style="width: 44px; height: 44px; border-radius: 8px; overflow: hidden; background: #e2e8f0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid #cbd5e1;">
-            ${sv.previewImage ? `<img src="${escapeHtml(sv.previewImage)}" style="width: 100%; height: 100%; object-fit: cover;" alt="Preview" />` : `<span class="material-symbols-outlined" style="font-size: 22px; color: #3b82f6;">view_in_ar</span>`}
+            ${sv.previewImage ? `<img src="${escapeHtml(sv.previewImage)}" style="width: 100%; height: 100%; object-fit: cover;" alt="Preview" />` : `<span class="material-symbols-outlined" style="font-size: 22px; color: ${primaryColor};">${primaryIcon}</span>`}
           </div>
           <div style="flex: 1; min-width: 0;">
             <div style="font-size: 12px; font-weight: 700; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(sv.title)}</div>
-            <div style="font-size: 10px; color: #94a3b8;">Vista guardada del proyecto</div>
+            <div style="font-size: 10px; color: #94a3b8;">${is2dViewer ? 'Vista 2D guardada del plano' : 'Vista guardada del proyecto'}</div>
           </div>
         `;
         item.onclick = () => onSelectView(sv, sv.title);
@@ -2620,10 +2661,16 @@ export class IncidenciasPanel {
     const name = viewObj.title || viewObj.name || defaultTitle;
     const thumb = viewObj.previewImage || viewObj.thumbnail || '';
     const vpData = viewObj.viewpointData || viewObj;
+    const is2D = vpData?.type === '2d_pdf' || !!vpData?.pdfState || this.is2DViewer();
+    const prefix = is2D ? 'Vista 2D' : 'Vista 3D';
+    let finalName = name;
+    if (!finalName.startsWith('Vista 2D') && !finalName.startsWith('Vista 3D')) {
+      finalName = `${prefix}: ${finalName}`;
+    }
 
     const newAtt: Attachment = {
       id: attId,
-      name: name.startsWith('Vista 3D') ? name : `Vista 3D: ${name}`,
+      name: finalName,
       url: thumb,
       type: 'application/json',
       category: 'bim_view',
@@ -2645,7 +2692,7 @@ export class IncidenciasPanel {
         id: 'cmt_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
         userId: this.currentUser?.email || 'user',
         userName: this.currentUser?.name || this.currentUser?.email || 'Usuario',
-        text: `👁️ Vista 3D vinculada: ${newAtt.name}`,
+        text: is2D ? `👁️ Vista 2D vinculada: ${newAtt.name}` : `👁️ Vista 3D vinculada: ${newAtt.name}`,
         createdAt: new Date().toISOString(),
         attachments: [newAtt]
       };
@@ -2665,7 +2712,9 @@ export class IncidenciasPanel {
 
     const updatedIssues = this.issues.map(i => i.id === updatedIssue.id ? updatedIssue : i);
     this.persistAndBroadcast(updatedIssues, updatedIssue);
-    this.showToast(target === 'chat' ? '👁️ Vista 3D enviada en el chat' : '👁️ Vista 3D vinculada a documentación');
+    this.showToast(target === 'chat' 
+      ? (is2D ? '👁️ Vista 2D enviada en el chat' : '👁️ Vista 3D enviada en el chat')
+      : (is2D ? '🎯 Vista 2D vinculada a documentación' : '🎯 Vista 3D vinculada a documentación'));
     this.render();
   }
 

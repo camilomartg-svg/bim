@@ -113,6 +113,8 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
 
   // Measure Points
   const [points, setPoints] = useState<{x: number, y: number}[]>([]);
+  const [measureStartPage, setMeasureStartPage] = useState<{ x: number; y: number } | null>(null);
+  const [measureCursor, setMeasureCursor] = useState<{ x: number; y: number } | null>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const panXRef = useRef(0);
   const panYRef = useRef(0);
@@ -517,8 +519,8 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
       return;
     }
 
-    // Measurement & Calibration tools
-    if ((tool === 'measure' || tool === 'calibrate') && canvasRef.current && e.button === 0) {
+    // Calibration tool
+    if (tool === 'calibrate' && canvasRef.current && e.button === 0) {
       const rect = canvasRef.current.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
@@ -529,7 +531,7 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
         const newPoints = [...points, {x, y}];
         setPoints(newPoints);
         
-        if (newPoints.length === 2 && tool === 'calibrate') {
+        if (newPoints.length === 2) {
           const dx = newPoints[1].x - newPoints[0].x;
           const dy = newPoints[1].y - newPoints[0].y;
           const pixelDist = Math.sqrt(dx * dx + dy * dy);
@@ -541,8 +543,52 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
               unit: 'm'
             });
             onToolChange?.('measure');
+            setPoints([]);
           }
         }
+      }
+      return;
+    }
+
+    // Measurement tool (adds persistent measure annotation to annotations and viewpoints!)
+    if (tool === 'measure' && canvasRef.current && e.button === 0) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      const clickX = e.clientX - rect.left;
+      const clickY = e.clientY - rect.top;
+      const p = getPageCoords(e.clientX, e.clientY);
+
+      if (points.length === 0) {
+        setPoints([{ x: clickX, y: clickY }]);
+        setMeasureStartPage(p);
+      } else {
+        const p1 = measureStartPage || { x: points[0].x / scale, y: points[0].y / scale };
+        const p2 = p;
+
+        const dx = (p2.x - p1.x) * scale;
+        const dy = (p2.y - p1.y) * scale;
+        const pixelDist = Math.sqrt(dx * dx + dy * dy);
+        let distStr = '';
+        if (calibration) {
+          const realDist = (pixelDist / calibration.pixels) * calibration.realValue;
+          distStr = `${realDist.toFixed(3)} ${calibration.unit}`;
+        } else {
+          distStr = `${(pixelDist / scale).toFixed(1)} px`;
+        }
+
+        const newMeasureAnn: PdfAnnotation = {
+          id: 'ann_measure_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+          type: 'measure',
+          color: activeColor || '#0ea5e9',
+          page: currentPage,
+          points: [p1, p2],
+          measuredDistance: distStr,
+          createdAt: Date.now()
+        };
+
+        onAnnotationsChange([...annotations, newMeasureAnn]);
+        setPoints([]);
+        setMeasureStartPage(null);
+        setMeasureCursor(null);
       }
       return;
     }
@@ -660,6 +706,15 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
         canvasContainerRef.current.style.transform = `translate3d(${nextX}px, ${nextY}px, 0)`;
       }
       return;
+    }
+
+    // Measure cursor preview move
+    if (tool === 'measure' && points.length === 1 && canvasRef.current) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      setMeasureCursor({
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+      });
     }
 
     // Annotation Drawing Move
@@ -895,6 +950,85 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
               );
             }
 
+            if (ann.type === 'measure' && pts.length >= 2) {
+              const x1 = pts[0].x * scale;
+              const y1 = pts[0].y * scale;
+              const x2 = pts[1].x * scale;
+              const y2 = pts[1].y * scale;
+              const midX = (x1 + x2) / 2;
+              const midY = (y1 + y2) / 2;
+              const distText = ann.measuredDistance || '';
+              const badgeWidth = Math.max(76, distText.length * 8.5 + 22);
+              const strokeCol = c || '#0ea5e9';
+
+              const angle = Math.atan2(y2 - y1, x2 - x1);
+              const perpAngle = angle + Math.PI / 2;
+              const tickLen = 7;
+              const dxTick = Math.cos(perpAngle) * tickLen;
+              const dyTick = Math.sin(perpAngle) * tickLen;
+
+              return (
+                <g key={ann.id} className="cota-annotation-item select-none pointer-events-none">
+                  {/* Dashed dimension line */}
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={strokeCol}
+                    strokeWidth="2.5"
+                    strokeDasharray="6 3"
+                  />
+                  {/* Perpendicular ticks at ends */}
+                  <line
+                    x1={x1 - dxTick}
+                    y1={y1 - dyTick}
+                    x2={x1 + dxTick}
+                    y2={y1 + dyTick}
+                    stroke={strokeCol}
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={x2 - dxTick}
+                    y1={y2 - dyTick}
+                    x2={x2 + dxTick}
+                    y2={y2 + dyTick}
+                    stroke={strokeCol}
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                  />
+                  {/* Endpoint circles */}
+                  <circle cx={x1} cy={y1} r="4" fill="#ffffff" stroke={strokeCol} strokeWidth="2.5" />
+                  <circle cx={x2} cy={y2} r="4" fill="#ffffff" stroke={strokeCol} strokeWidth="2.5" />
+
+                  {/* High contrast dimension pill (white text on dark navy background) */}
+                  <g transform={`translate(${midX}, ${midY - 18})`}>
+                    <rect
+                      x={-badgeWidth / 2}
+                      y="-12"
+                      width={badgeWidth}
+                      height="24"
+                      rx="12"
+                      fill="#0f172a"
+                      stroke={strokeCol}
+                      strokeWidth="2"
+                    />
+                    <text
+                      fontSize="11"
+                      fontWeight="800"
+                      textAnchor="middle"
+                      fill="#ffffff"
+                      dy="4.5"
+                      className="font-mono tracking-wide"
+                    >
+                      {distText}
+                    </text>
+                  </g>
+                </g>
+              );
+            }
+
             return null;
           })}
 
@@ -965,20 +1099,67 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
             </>
           )}
 
-          {/* Measurement UI points & line */}
-          {points.map((p, i) => (
-            <circle key={i} cx={p.x} cy={p.y} r="6" fill="#333333" stroke="#000" strokeWidth="2" />
-          ))}
-          {points.length === 2 && (
-            <>
-              <line x1={points[0].x} y1={points[0].y} x2={points[1].x} y2={points[1].y} stroke="#333333" strokeWidth="3" strokeDasharray="6,4" />
-              <g transform={`translate(${(points[0].x + points[1].x) / 2}, ${(points[0].y + points[1].y) / 2 - 20})`}>
-                <rect x="-50" y="-12" width="100" height="24" rx="12" fill="#000" stroke="#333333" strokeWidth="2" />
-                <text fontSize="12" fontWeight="900" textAnchor="middle" fill="#333333" dy="5" className="font-mono">
-                  {displayDist}
-                </text>
+          {/* Active Measurement preview during drawing */}
+          {tool === 'measure' && points.length === 1 && measureCursor && (() => {
+            const dx = measureCursor.x - points[0].x;
+            const dy = measureCursor.y - points[0].y;
+            const pixels = Math.sqrt(dx * dx + dy * dy);
+            let liveDist = '';
+            if (calibration) {
+              const realDist = (pixels / calibration.pixels) * calibration.realValue;
+              liveDist = `${realDist.toFixed(3)} ${calibration.unit}`;
+            } else {
+              liveDist = `${(pixels / scale).toFixed(1)} px`;
+            }
+            const badgeW = Math.max(76, liveDist.length * 8.5 + 22);
+            const midX = (points[0].x + measureCursor.x) / 2;
+            const midY = (points[0].y + measureCursor.y) / 2;
+            const strokeCol = activeColor || '#0ea5e9';
+            return (
+              <g className="pointer-events-none select-none">
+                <line
+                  x1={points[0].x}
+                  y1={points[0].y}
+                  x2={measureCursor.x}
+                  y2={measureCursor.y}
+                  stroke={strokeCol}
+                  strokeWidth="2.5"
+                  strokeDasharray="6 3"
+                />
+                <circle cx={points[0].x} cy={points[0].y} r="4" fill="#ffffff" stroke={strokeCol} strokeWidth="2.5" />
+                <circle cx={measureCursor.x} cy={measureCursor.y} r="4" fill="#ffffff" stroke={strokeCol} strokeWidth="2.5" />
+                <g transform={`translate(${midX}, ${midY - 18})`}>
+                  <rect
+                    x={-badgeW / 2}
+                    y="-12"
+                    width={badgeW}
+                    height="24"
+                    rx="12"
+                    fill="#0f172a"
+                    stroke={strokeCol}
+                    strokeWidth="2"
+                  />
+                  <text
+                    fontSize="11"
+                    fontWeight="800"
+                    textAnchor="middle"
+                    fill="#ffffff"
+                    dy="4.5"
+                    className="font-mono tracking-wide"
+                  >
+                    {liveDist}
+                  </text>
+                </g>
               </g>
-            </>
+            );
+          })()}
+
+          {/* Calibrate tool preview */}
+          {tool === 'calibrate' && points.map((p, i) => (
+            <circle key={i} cx={p.x} cy={p.y} r="5" fill="#ffffff" stroke="#f59e0b" strokeWidth="2.5" />
+          ))}
+          {tool === 'calibrate' && points.length === 2 && (
+            <line x1={points[0].x} y1={points[0].y} x2={points[1].x} y2={points[1].y} stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="6 3" />
           )}
         </svg>
 
