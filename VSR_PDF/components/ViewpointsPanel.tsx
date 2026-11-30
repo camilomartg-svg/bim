@@ -40,7 +40,7 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
   onSwitchToIncidencias,
   incidenciasCount = 0
 }) => {
-  const [activeTab, setActiveTab] = useState<'mine' | 'shared' | 'all'>('mine');
+  const [activeTab, setActiveTab] = useState<'mine' | 'shared' | 'shared_with_me'>('mine');
   const [searchQuery, setSearchQuery] = useState('');
 
   const currentEmail = (currentUser?.email || currentUser?.username || '').trim().toLowerCase();
@@ -48,15 +48,19 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
   const filteredViewpoints = useMemo(() => {
     return viewpoints.filter(vp => {
       const author = (vp.userId || '').trim().toLowerCase();
-      const isOwner = !currentEmail || author === currentEmail;
+      const isOwner = !author || !currentEmail || author === currentEmail;
       const isSharedWithMe = (
-        (Array.isArray(vp.sharedWith) && vp.sharedWith.some(e => String(e).trim().toLowerCase() === currentEmail)) ||
-        (Array.isArray(vp.sharedAccess) && vp.sharedAccess.some(entry => String(entry.userId).trim().toLowerCase() === currentEmail))
+        !isOwner && (
+          (Array.isArray(vp.sharedWith) && vp.sharedWith.some(e => String(e).trim().toLowerCase() === currentEmail)) ||
+          (Array.isArray(vp.sharedAccess) && vp.sharedAccess.some(entry => String(entry.userId).trim().toLowerCase() === currentEmail)) ||
+          vp.status === 'COMPARTIDO'
+        )
       );
-      const isSharedView = vp.status === 'COMPARTIDO' || (Array.isArray(vp.sharedWith) && vp.sharedWith.length > 0) || isSharedWithMe;
+      const isShared = vp.status === 'COMPARTIDO' || (Array.isArray(vp.sharedWith) && vp.sharedWith.length > 0) || isSharedWithMe;
 
       if (activeTab === 'mine' && !isOwner) return false;
-      if (activeTab === 'shared' && !isSharedView) return false;
+      if (activeTab === 'shared' && !isShared) return false;
+      if (activeTab === 'shared_with_me' && !isSharedWithMe) return false;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -187,33 +191,36 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
       <div className="px-3 pt-2.5 pb-2 border-b border-[var(--border-color)] flex items-center gap-1 bg-[var(--bg-light-gray)]">
         <button
           onClick={() => setActiveTab('mine')}
-          className={`flex-1 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition ${
+          className={`flex-1 py-1.5 px-1 rounded-md text-[9.5px] font-bold uppercase tracking-wider transition truncate ${
             activeTab === 'mine'
               ? 'bg-[var(--bg-white)] text-[var(--primary-color)] shadow-sm'
               : 'text-[var(--text-med-gray)] hover:text-[var(--text-black)]'
           }`}
+          title="Vistas creadas por mí"
         >
           Mis Vistas
         </button>
         <button
           onClick={() => setActiveTab('shared')}
-          className={`flex-1 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition ${
+          className={`flex-1 py-1.5 px-1 rounded-md text-[9.5px] font-bold uppercase tracking-wider transition truncate ${
             activeTab === 'shared'
               ? 'bg-[var(--bg-white)] text-[var(--primary-color)] shadow-sm'
               : 'text-[var(--text-med-gray)] hover:text-[var(--text-black)]'
           }`}
+          title="Vistas compartidas en el proyecto"
         >
           Compartidas
         </button>
         <button
-          onClick={() => setActiveTab('all')}
-          className={`flex-1 py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition ${
-            activeTab === 'all'
+          onClick={() => setActiveTab('shared_with_me')}
+          className={`flex-1 py-1.5 px-1 rounded-md text-[9.5px] font-bold uppercase tracking-wider transition truncate ${
+            activeTab === 'shared_with_me'
               ? 'bg-[var(--bg-white)] text-[var(--primary-color)] shadow-sm'
               : 'text-[var(--text-med-gray)] hover:text-[var(--text-black)]'
           }`}
+          title="Vistas compartidas conmigo por otros usuarios"
         >
-          Todas
+          Compartidas Conmigo
         </button>
       </div>
 
@@ -246,10 +253,16 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
             <div className="w-12 h-12 mx-auto mb-3 rounded-full bg-[var(--border-color)]/50 flex items-center justify-center text-[var(--text-med-gray)] text-lg">
               <i className="fa-regular fa-bookmark"></i>
             </div>
-            <p className="text-[12px] font-bold text-[var(--text-dark-gray)]">No hay vistas guardadas</p>
+            <p className="text-[12px] font-bold text-[var(--text-dark-gray)]">
+              {activeTab === 'shared_with_me' ? 'No tienes vistas compartidas contigo' : 'No hay vistas guardadas'}
+            </p>
             <p className="text-[10px] text-[var(--text-med-gray)] mt-1 max-w-xs mx-auto">
               {searchQuery
                 ? 'No se encontraron resultados para tu búsqueda.'
+                : activeTab === 'shared_with_me'
+                ? 'Cuando otros miembros del equipo te compartan vistas o hallazgos, aparecerán aquí.'
+                : activeTab === 'shared'
+                ? 'Las vistas compartidas en el proyecto aparecerán aquí.'
                 : 'Usa el botón "+ Nueva" para guardar el plano, escala, encuadre y anotaciones actuales.'}
             </p>
             {!searchQuery && (

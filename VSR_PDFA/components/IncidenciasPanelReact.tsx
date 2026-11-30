@@ -63,6 +63,12 @@ export const IncidenciasPanelReact: React.FC<IncidenciasPanelReactProps> = ({
       if (instanceRef.current.getContainer() !== containerRef.current) {
         instanceRef.current.setContainer(containerRef.current);
       }
+      instanceRef.current.updateOptions({
+        captureCurrentView,
+        getSavedViews,
+        onRestoreViewpoint,
+        onShareViewpoint
+      });
       instanceRef.current.updateContext(companyId, projectId, driveFolderName, currentUser);
     }
 

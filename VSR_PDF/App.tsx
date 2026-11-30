@@ -850,13 +850,20 @@ export const App: React.FC = () => {
   }, [currentDrawing, file, currentPage, scale, rotation, annotations, currentProjectId, currentUser]);
 
   const getSavedViews = useCallback(() => {
-    return savedViewpoints.map(vp => ({
+    let list = savedViewpoints;
+    if (!list || list.length === 0) {
+      try {
+        const raw = localStorage.getItem(`nora_pdf_viewpoints_${currentProjectId}`);
+        if (raw) list = JSON.parse(raw);
+      } catch (_) {}
+    }
+    return (list || []).map(vp => ({
       id: vp.id,
-      title: vp.title,
-      previewImage: vp.previewImage,
+      title: vp.title || (vp as any).name || 'Vista',
+      previewImage: vp.previewImage || (vp as any).thumbnail || '',
       viewpointData: vp
     }));
-  }, [savedViewpoints]);
+  }, [savedViewpoints, currentProjectId]);
 
   const handleRestoreViewpointFromIssue = useCallback(async (viewpointData: any) => {
     if (!viewpointData) return;

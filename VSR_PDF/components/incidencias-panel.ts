@@ -638,6 +638,10 @@ export class IncidenciasPanel {
     }
   }
 
+  public updateOptions(newOptions: Partial<IncidenciasPanelOptions>) {
+    Object.assign(this.options, newOptions);
+  }
+
   public openCreateIssueModal = () => {
     this.isCreatingIssue = true;
     this.selectedIssue = null;
@@ -2528,7 +2532,26 @@ export class IncidenciasPanel {
     }
 
     const currentView = this.options.captureCurrentView ? this.options.captureCurrentView() : null;
-    const savedViews = this.options.getSavedViews ? this.options.getSavedViews() : [];
+    let savedViews = this.options.getSavedViews ? this.options.getSavedViews() : [];
+
+    // Fallback: If savedViews is empty or missing, read directly from localStorage
+    if (!savedViews || savedViews.length === 0) {
+      try {
+        const raw = localStorage.getItem(`nora_pdf_viewpoints_${this.projectId}`) ||
+                    localStorage.getItem(`nora_viewpoints_${this.projectId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            savedViews = parsed.map(v => ({
+              id: v.id,
+              title: v.title || v.name || 'Vista',
+              previewImage: v.previewImage || v.thumbnail || '',
+              viewpointData: v
+            }));
+          }
+        }
+      } catch (_) {}
+    }
 
     if (!currentView && savedViews.length === 0) {
       alert('No se detectó el estado 3D del visor ni vistas guardadas en el proyecto.');
