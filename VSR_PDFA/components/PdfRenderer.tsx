@@ -1,8 +1,13 @@
-
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Calibration, Tool } from '../types';
+import { Calibration, Tool, PdfAnnotation } from '../types';
 
 declare const window: any;
+
+export interface PdfRendererHandle {
+  captureSnapshot: () => string | null;
+  getPan: () => { x: number; y: number };
+  setPan: (x: number, y: number) => void;
+}
 
 interface PdfRendererProps {
   file: File | null;
@@ -18,6 +23,58 @@ interface PdfRendererProps {
   onFileSelect: (file: File) => void;
   onToolChange?: (tool: Tool) => void;
   onZoom?: (scale: number) => void;
+  // Annotations
+  annotations: PdfAnnotation[];
+  onAnnotationsChange: (annotations: PdfAnnotation[]) => void;
+  activeColor: string;
+  onEditComment?: (ann: PdfAnnotation) => void;
+  rendererRef?: React.MutableRefObject<PdfRendererHandle | null>;
+}
+
+// Generate classic CAD revision cloud path
+function generateCloudPath(x1: number, y1: number, x2: number, y2: number): string {
+  const minX = Math.min(x1, x2);
+  const maxX = Math.max(x1, x2);
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+  const width = maxX - minX;
+  const height = maxY - minY;
+  if (width < 6 || height < 6) return '';
+
+  const approxArcLength = 26;
+  const corners = [
+    { start: { x: minX, y: minY }, end: { x: maxX, y: minY }, dir: { x: 1, y: 0 }, out: { x: 0, y: -1 } },
+    { start: { x: maxX, y: minY }, end: { x: maxX, y: maxY }, dir: { x: 0, y: 1 }, out: { x: 1, y: 0 } },
+    { start: { x: maxX, y: maxY }, end: { x: minX, y: maxY }, dir: { x: -1, y: 0 }, out: { x: 0, y: 1 } },
+    { start: { x: minX, y: maxY }, end: { x: minX, y: minY }, dir: { x: 0, y: -1 }, out: { x: -1, y: 0 } },
+  ];
+
+  let path = `M ${minX} ${minY}`;
+  corners.forEach(side => {
+    const len = Math.hypot(side.end.x - side.start.x, side.end.y - side.start.y);
+    const numArcs = Math.max(2, Math.round(len / approxArcLength));
+    const step = len / numArcs;
+    const bulge = step * 0.42;
+
+    for (let i = 0; i < numArcs; i++) {
+      const p1 = {
+        x: side.start.x + side.dir.x * (i * step),
+        y: side.start.y + side.dir.y * (i * step)
+      };
+      const p2 = {
+        x: side.start.x + side.dir.x * ((i + 1) * step),
+        y: side.start.y + side.dir.y * ((i + 1) * step)
+      };
+      const mid = {
+        x: (p1.x + p2.x) / 2 + side.out.x * bulge,
+        y: (p1.y + p2.y) / 2 + side.out.y * bulge
+      };
+      path += ` Q ${mid.x.toFixed(1)} ${mid.y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+  });
+
+  path += ' Z';
+  return path;
 }
 
 const PdfRenderer: React.FC<PdfRendererProps> = ({ 
@@ -33,7 +90,12 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
   onDocumentLoad,
   onFileSelect,
   onToolChange,
-  onZoom
+  onZoom,
+  annotations,
+  onAnnotationsChange,
+  activeColor,
+  onEditComment,
+  rendererRef
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -42,19 +104,123 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
   const [loading, setLoading] = useState(false);
   const [libReady, setLibReady] = useState(false);
   
+  // Pan & Dragging
   const [isDragging, setIsDragging] = useState(false);
   const [startX, setStartX] = useState(0);
   const [startY, setStartY] = useState(0);
   const [scrollLeft, setScrollLeft] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
 
+  // Measure Points
   const [points, setPoints] = useState<{x: number, y: number}[]>([]);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const panXRef = useRef(0);
   const panYRef = useRef(0);
   const zoomAnchorRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Verificar que la librería esté lista
+  // Active Drawing State
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [drawStart, setDrawStart] = useState<{ x: number; y: number } | null>(null);
+  const [drawCurrent, setDrawCurrent] = useState<{ x: number; y: number } | null>(null);
+  const [freehandPoints, setFreehandPoints] = useState<{ x: number; y: number }[]>([]);
+  const lastFinishedTimeRef = useRef(0);
+
+  // Expose Handle for snapshots and pan get/set
+  useEffect(() => {
+    if (rendererRef) {
+      rendererRef.current = {
+        getPan: () => ({ x: panXRef.current, y: panYRef.current }),
+        setPan: (x: number, y: number) => {
+          panXRef.current = x;
+          panYRef.current = y;
+          if (canvasContainerRef.current) {
+            canvasContainerRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+          }
+        },
+        captureSnapshot: () => {
+          if (!canvasRef.current) return null;
+          try {
+            const srcCanvas = canvasRef.current;
+            const w = srcCanvas.width;
+            const h = srcCanvas.height;
+            if (w === 0 || h === 0) return null;
+
+            const thumbCanvas = document.createElement('canvas');
+            const targetWidth = 480;
+            const targetHeight = Math.round((targetWidth * h) / w);
+            thumbCanvas.width = targetWidth;
+            thumbCanvas.height = targetHeight;
+            const ctx = thumbCanvas.getContext('2d');
+            if (!ctx) return null;
+
+            // Draw PDF canvas
+            ctx.drawImage(srcCanvas, 0, 0, targetWidth, targetHeight);
+
+            // Draw current page annotations
+            const pageAnns = annotations.filter(a => a.page === currentPage);
+            const thumbScale = targetWidth / (w / scale);
+
+            pageAnns.forEach(ann => {
+              ctx.strokeStyle = ann.color || '#e53e3e';
+              ctx.fillStyle = ann.color || '#e53e3e';
+              ctx.lineWidth = 2.5;
+
+              if (ann.type === 'rect' && ann.points.length >= 2) {
+                const x = Math.min(ann.points[0].x, ann.points[1].x) * thumbScale;
+                const y = Math.min(ann.points[0].y, ann.points[1].y) * thumbScale;
+                const rw = Math.abs(ann.points[1].x - ann.points[0].x) * thumbScale;
+                const rh = Math.abs(ann.points[1].y - ann.points[0].y) * thumbScale;
+                ctx.globalAlpha = 0.25;
+                ctx.fillRect(x, y, rw, rh);
+                ctx.globalAlpha = 1.0;
+                ctx.strokeRect(x, y, rw, rh);
+              } else if (ann.type === 'circle' && ann.points.length >= 2) {
+                const cx = ((ann.points[0].x + ann.points[1].x) / 2) * thumbScale;
+                const cy = ((ann.points[0].y + ann.points[1].y) / 2) * thumbScale;
+                const rx = (Math.abs(ann.points[1].x - ann.points[0].x) / 2) * thumbScale;
+                const ry = (Math.abs(ann.points[1].y - ann.points[0].y) / 2) * thumbScale;
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+                ctx.globalAlpha = 0.25;
+                ctx.fill();
+                ctx.globalAlpha = 1.0;
+                ctx.stroke();
+              } else if (ann.type === 'line' && ann.points.length >= 2) {
+                ctx.beginPath();
+                ctx.moveTo(ann.points[0].x * thumbScale, ann.points[0].y * thumbScale);
+                ctx.lineTo(ann.points[1].x * thumbScale, ann.points[1].y * thumbScale);
+                ctx.stroke();
+              } else if (ann.type === 'freehand' && ann.points.length >= 2) {
+                ctx.beginPath();
+                ctx.moveTo(ann.points[0].x * thumbScale, ann.points[0].y * thumbScale);
+                for (let i = 1; i < ann.points.length; i++) {
+                  ctx.lineTo(ann.points[i].x * thumbScale, ann.points[i].y * thumbScale);
+                }
+                ctx.stroke();
+              } else if (ann.type === 'cloud' && ann.points.length >= 2) {
+                // Approximate with rounded rectangle
+                const x = Math.min(ann.points[0].x, ann.points[1].x) * thumbScale;
+                const y = Math.min(ann.points[0].y, ann.points[1].y) * thumbScale;
+                const rw = Math.abs(ann.points[1].x - ann.points[0].x) * thumbScale;
+                const rh = Math.abs(ann.points[1].y - ann.points[0].y) * thumbScale;
+                ctx.globalAlpha = 0.3;
+                ctx.fillRect(x, y, rw, rh);
+                ctx.globalAlpha = 1.0;
+                ctx.strokeRect(x, y, rw, rh);
+              }
+            });
+
+            return thumbCanvas.toDataURL('image/jpeg', 0.85);
+          } catch (e) {
+            console.error('Error capturando miniatura:', e);
+            return null;
+          }
+        }
+      };
+    }
+  }, [rendererRef, annotations, currentPage, scale]);
+
+  // Verificar pdf.js
   useEffect(() => {
     const checkLib = () => {
       if (window.pdfjsLib) {
@@ -160,19 +326,7 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
     setPoints([]);
   }, [pdfDoc, currentPage, scale, rotation, renderPage]);
 
-  useEffect(() => {
-    panXRef.current = 0;
-    panYRef.current = 0;
-    prevScaleRef.current = scale;
-    if (canvasContainerRef.current) {
-      canvasContainerRef.current.style.willChange = 'transform';
-      canvasContainerRef.current.style.transition = 'none';
-      canvasContainerRef.current.style.transformOrigin = '0 0';
-      canvasContainerRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-    }
-  }, [pdfDoc, currentPage]);
-
-  // Hardware-accelerated Touch Pinch-to-Zoom & Pan for Mobile Devices
+  // Touch Pinch-to-Zoom & Pan
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -288,7 +442,7 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
       }
     };
 
-    const handleTouchEnd = (e: TouchEvent) => {
+    const handleTouchEnd = () => {
       if (touchStateRef.current) {
         if (touchStateRef.current.mode === 'pinch') {
           const finalScale = touchStateRef.current.targetScale;
@@ -320,26 +474,38 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
       if (isDragging) {
         setIsDragging(false);
       }
+      if (isDrawing) {
+        finishActiveDrawing();
+      }
     };
     
-    if (isDragging) {
-      window.addEventListener('pointerup', handleGlobalPointerUp);
-    }
-    
+    window.addEventListener('pointerup', handleGlobalPointerUp);
     return () => {
       window.removeEventListener('pointerup', handleGlobalPointerUp);
     };
-  }, [isDragging]);
+  }, [isDragging, isDrawing, drawStart, drawCurrent, freehandPoints, tool, activeColor, currentPage, scale]);
+
+  // Convert client coords to unscaled PDF page pixels
+  const getPageCoords = (clientX: number, clientY: number) => {
+    if (!canvasRef.current) return { x: 0, y: 0 };
+    const rect = canvasRef.current.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left) / scale,
+      y: (clientY - rect.top) / scale
+    };
+  };
+
+  const isAnnotationTool = ['cloud', 'rect', 'circle', 'line', 'freehand'].includes(tool);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (!file) return;
-    if (e.pointerType === 'touch') return; // Handled by native Touch events
+    if (e.pointerType === 'touch') return;
 
     const isPanButton = e.button === 1 || e.button === 2;
+
+    // Pan mode (Hand tool or Middle/Right click)
     if (tool === 'hand' || isPanButton) {
-      if (isPanButton) {
-        e.preventDefault();
-      }
+      if (isPanButton) e.preventDefault();
       setIsDragging(true);
       e.currentTarget.setPointerCapture(e.pointerId);
       if (containerRef.current) {
@@ -348,7 +514,11 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
         setScrollLeft(panXRef.current);
         setScrollTop(panYRef.current);
       }
-    } else if ((tool === 'measure' || tool === 'calibrate') && canvasRef.current && e.button === 0) {
+      return;
+    }
+
+    // Measurement & Calibration tools
+    if ((tool === 'measure' || tool === 'calibrate') && canvasRef.current && e.button === 0) {
       const rect = canvasRef.current.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
@@ -374,29 +544,137 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
           }
         }
       }
+      return;
     }
+
+    // Annotation Tools (cloud, rect, circle, line, freehand)
+    if (isAnnotationTool && e.button === 0) {
+      // Cooldown check (prevent accidental re-trigger after finishing)
+      if (Date.now() - lastFinishedTimeRef.current < 300) {
+        return;
+      }
+
+      // If already drawing in 2-click mode, finish on second click and release!
+      if (isDrawing && drawStart && drawCurrent) {
+        finishActiveDrawing();
+        return;
+      }
+
+      const p = getPageCoords(e.clientX, e.clientY);
+      setIsDrawing(true);
+      setDrawStart(p);
+      setDrawCurrent(p);
+      if (tool === 'freehand') {
+        setFreehandPoints([p]);
+      }
+    }
+  };
+
+  const finishActiveDrawing = () => {
+    if (!isDrawing || !drawStart || !drawCurrent) {
+      setIsDrawing(false);
+      setDrawStart(null);
+      setDrawCurrent(null);
+      setFreehandPoints([]);
+      return;
+    }
+
+    lastFinishedTimeRef.current = Date.now();
+    setIsDrawing(false);
+
+    let annPoints: { x: number; y: number }[] = [];
+    if (tool === 'freehand') {
+      if (freehandPoints.length < 2) {
+        setDrawStart(null);
+        setDrawCurrent(null);
+        setFreehandPoints([]);
+        return;
+      }
+      annPoints = freehandPoints;
+    } else {
+      const dist = Math.hypot(drawCurrent.x - drawStart.x, drawCurrent.y - drawStart.y);
+      if (dist < 4) {
+        setDrawStart(null);
+        setDrawCurrent(null);
+        return;
+      }
+      annPoints = [drawStart, drawCurrent];
+    }
+
+    const newAnnotation: PdfAnnotation = {
+      id: 'ann_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+      type: tool as any,
+      color: activeColor,
+      page: currentPage,
+      points: annPoints,
+      createdAt: Date.now()
+    };
+
+    const updated = [...annotations, newAnnotation];
+    onAnnotationsChange(updated);
+
+    // If cloud, automatically trigger comment prompt
+    if (tool === 'cloud' && onEditComment) {
+      setTimeout(() => onEditComment(newAnnotation), 50);
+    }
+
+    setDrawStart(null);
+    setDrawCurrent(null);
+    setFreehandPoints([]);
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
     if (e.pointerType === 'touch') return;
-    setIsDragging(false);
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (isDragging) {
+      setIsDragging(false);
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {}
+    }
+
+    if (isDrawing && drawStart) {
+      const current = getPageCoords(e.clientX, e.clientY);
+      const dist = Math.hypot(current.x - drawStart.x, current.y - drawStart.y);
+      // Finish on pointer up if dragged > 8px or if freehand
+      if (dist > 8 || tool === 'freehand') {
+        finishActiveDrawing();
+      }
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
     if (e.pointerType === 'touch') return;
-    if (!isDragging || !containerRef.current) return;
-    const x = e.clientX;
-    const y = e.clientY;
-    const dx = x - startX;
-    const dy = y - startY;
-    const nextX = scrollLeft + dx;
-    const nextY = scrollTop + dy;
-    panXRef.current = nextX;
-    panYRef.current = nextY;
-    if (canvasContainerRef.current) {
-      canvasContainerRef.current.style.transformOrigin = '0 0';
-      canvasContainerRef.current.style.transform = `translate3d(${nextX}px, ${nextY}px, 0)`;
+
+    // Pan move
+    if (isDragging && containerRef.current) {
+      const x = e.clientX;
+      const y = e.clientY;
+      const dx = x - startX;
+      const dy = y - startY;
+      const nextX = scrollLeft + dx;
+      const nextY = scrollTop + dy;
+      panXRef.current = nextX;
+      panYRef.current = nextY;
+      if (canvasContainerRef.current) {
+        canvasContainerRef.current.style.transformOrigin = '0 0';
+        canvasContainerRef.current.style.transform = `translate3d(${nextX}px, ${nextY}px, 0)`;
+      }
+      return;
+    }
+
+    // Annotation Drawing Move
+    if (isDrawing && drawStart) {
+      const p = getPageCoords(e.clientX, e.clientY);
+      setDrawCurrent(p);
+      if (tool === 'freehand') {
+        setFreehandPoints(prev => {
+          const last = prev[prev.length - 1];
+          if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 2) {
+            return [...prev, p];
+          }
+          return prev;
+        });
+      }
     }
   };
 
@@ -404,7 +682,6 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
     e.preventDefault();
     if (!onZoom || !containerRef.current) return;
 
-    // Obtener la posición del cursor respecto al contenedor del visor
     const rect = containerRef.current.getBoundingClientRect();
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
@@ -432,12 +709,10 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
       let pivotY: number;
 
       if (zoomAnchorRef.current) {
-        // Zoom anclado a la ubicación exacta del mouse
         pivotX = zoomAnchorRef.current.x;
         pivotY = zoomAnchorRef.current.y;
         zoomAnchorRef.current = null;
       } else if (containerRef.current) {
-        // Si el zoom proviene de los botones (+ / -), hacer zoom al centro de la ventana
         pivotX = containerRef.current.clientWidth / 2;
         pivotY = containerRef.current.clientHeight / 2;
       } else {
@@ -445,7 +720,6 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
         pivotY = 0;
       }
 
-      // Preservar exactamente el punto bajo el cursor sin desplazamiento
       const newPanX = pivotX - (pivotX - panXRef.current) * scaleRatio;
       const newPanY = pivotY - (pivotY - panYRef.current) * scaleRatio;
       panXRef.current = newPanX;
@@ -463,7 +737,7 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
 
   if (!file) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center viewer-panel m-8 rounded-3xl">
+      <div className="flex-1 flex flex-col items-center justify-center viewer-panel m-8 rounded-3xl select-none">
         <div className="text-center space-y-4 max-w-sm p-8">
           <div className="w-20 h-20 bg-[#333333]/10 rounded-full flex items-center justify-center mx-auto mb-6 border border-[#333333]/20">
             <i className="fa-solid fa-layer-group text-3xl text-[#333333]"></i>
@@ -490,6 +764,12 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
 
   const displayDist = calculateFormattedDistance();
 
+  // Current page annotations
+  const pageAnnotations = annotations.filter(a => a.page === currentPage);
+
+  const canvasWidth = canvasRef.current?.width || 800;
+  const canvasHeight = canvasRef.current?.height || 600;
+
   return (
     <div 
       ref={containerRef}
@@ -497,7 +777,11 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onWheel={handleWheel}
-      className={`relative flex-1 overflow-hidden viewer-panel h-full no-scrollbar touch-none ${tool === 'hand' ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-crosshair'}`}
+      className={`relative flex-1 overflow-hidden viewer-panel h-full no-scrollbar touch-none select-none ${
+        tool === 'hand' 
+          ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') 
+          : 'cursor-crosshair'
+      }`}
     >
       <div 
         ref={canvasContainerRef}
@@ -506,12 +790,182 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
         <canvas ref={canvasRef} className="bg-white shadow-[0_0_60px_rgba(0,0,0,0.6)] border border-[#605E62]" />
         
         {showGrid && (
-          <div className="absolute inset-0 pointer-events-none opacity-20" 
-               style={{ backgroundImage: 'linear-gradient(#605E62 1px, transparent 1px), linear-gradient(90deg, #605E62 1px, transparent 1px)', backgroundSize: `${50 * scale}px ${50 * scale}px` }}>
-          </div>
+          <div 
+            className="absolute inset-0 pointer-events-none opacity-20" 
+            style={{ 
+              backgroundImage: 'linear-gradient(#605E62 1px, transparent 1px), linear-gradient(90deg, #605E62 1px, transparent 1px)', 
+              backgroundSize: `${50 * scale}px ${50 * scale}px` 
+            }}
+          />
         )}
 
-        <svg className="absolute inset-0 pointer-events-none w-full h-full">
+        {/* Scaled SVG Overlay for Annotations & Measuring */}
+        <svg 
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          width={canvasWidth}
+          height={canvasHeight}
+        >
+          {/* Render Saved Annotations for this page */}
+          {pageAnnotations.map((ann) => {
+            const c = ann.color || '#e53e3e';
+            const pts = ann.points || [];
+            if (pts.length < 2 && ann.type !== 'freehand') return null;
+
+            if (ann.type === 'rect' && pts.length >= 2) {
+              const x1 = Math.min(pts[0].x, pts[1].x) * scale;
+              const y1 = Math.min(pts[0].y, pts[1].y) * scale;
+              const w = Math.abs(pts[1].x - pts[0].x) * scale;
+              const h = Math.abs(pts[1].y - pts[0].y) * scale;
+              return (
+                <rect
+                  key={ann.id}
+                  x={x1}
+                  y={y1}
+                  width={w}
+                  height={h}
+                  fill={c}
+                  fillOpacity="0.22"
+                  stroke={c}
+                  strokeWidth="2.5"
+                />
+              );
+            }
+
+            if (ann.type === 'circle' && pts.length >= 2) {
+              const cx = ((pts[0].x + pts[1].x) / 2) * scale;
+              const cy = ((pts[0].y + pts[1].y) / 2) * scale;
+              const rx = (Math.abs(pts[1].x - pts[0].x) / 2) * scale;
+              const ry = (Math.abs(pts[1].y - pts[0].y) / 2) * scale;
+              return (
+                <ellipse
+                  key={ann.id}
+                  cx={cx}
+                  cy={cy}
+                  rx={rx}
+                  ry={ry}
+                  fill={c}
+                  fillOpacity="0.22"
+                  stroke={c}
+                  strokeWidth="2.5"
+                />
+              );
+            }
+
+            if (ann.type === 'line' && pts.length >= 2) {
+              return (
+                <line
+                  key={ann.id}
+                  x1={pts[0].x * scale}
+                  y1={pts[0].y * scale}
+                  x2={pts[1].x * scale}
+                  y2={pts[1].y * scale}
+                  stroke={c}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                />
+              );
+            }
+
+            if (ann.type === 'freehand' && pts.length >= 2) {
+              const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x * scale} ${p.y * scale}`).join(' ');
+              return (
+                <path
+                  key={ann.id}
+                  d={d}
+                  fill="none"
+                  stroke={c}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              );
+            }
+
+            if (ann.type === 'cloud' && pts.length >= 2) {
+              const pathStr = generateCloudPath(pts[0].x * scale, pts[0].y * scale, pts[1].x * scale, pts[1].y * scale);
+              return (
+                <path
+                  key={ann.id}
+                  d={pathStr}
+                  fill={c}
+                  fillOpacity="0.22"
+                  stroke={c}
+                  strokeWidth="2.5"
+                />
+              );
+            }
+
+            return null;
+          })}
+
+          {/* Render Active Drawing Preview */}
+          {isDrawing && drawStart && drawCurrent && (
+            <>
+              {tool === 'rect' && (
+                <rect
+                  x={Math.min(drawStart.x, drawCurrent.x) * scale}
+                  y={Math.min(drawStart.y, drawCurrent.y) * scale}
+                  width={Math.abs(drawCurrent.x - drawStart.x) * scale}
+                  height={Math.abs(drawCurrent.y - drawStart.y) * scale}
+                  fill={activeColor}
+                  fillOpacity="0.22"
+                  stroke={activeColor}
+                  strokeWidth="2.5"
+                  strokeDasharray="4 2"
+                />
+              )}
+
+              {tool === 'circle' && (
+                <ellipse
+                  cx={((drawStart.x + drawCurrent.x) / 2) * scale}
+                  cy={((drawStart.y + drawCurrent.y) / 2) * scale}
+                  rx={(Math.abs(drawCurrent.x - drawStart.x) / 2) * scale}
+                  ry={(Math.abs(drawCurrent.y - drawStart.y) / 2) * scale}
+                  fill={activeColor}
+                  fillOpacity="0.22"
+                  stroke={activeColor}
+                  strokeWidth="2.5"
+                  strokeDasharray="4 2"
+                />
+              )}
+
+              {tool === 'line' && (
+                <line
+                  x1={drawStart.x * scale}
+                  y1={drawStart.y * scale}
+                  x2={drawCurrent.x * scale}
+                  y2={drawCurrent.y * scale}
+                  stroke={activeColor}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeDasharray="4 2"
+                />
+              )}
+
+              {tool === 'freehand' && freehandPoints.length >= 2 && (
+                <path
+                  d={freehandPoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x * scale} ${p.y * scale}`).join(' ')}
+                  fill="none"
+                  stroke={activeColor}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {tool === 'cloud' && (
+                <path
+                  d={generateCloudPath(drawStart.x * scale, drawStart.y * scale, drawCurrent.x * scale, drawCurrent.y * scale)}
+                  fill={activeColor}
+                  fillOpacity="0.22"
+                  stroke={activeColor}
+                  strokeWidth="2.5"
+                />
+              )}
+            </>
+          )}
+
+          {/* Measurement UI points & line */}
           {points.map((p, i) => (
             <circle key={i} cx={p.x} cy={p.y} r="6" fill="#333333" stroke="#000" strokeWidth="2" />
           ))}
@@ -527,6 +981,44 @@ const PdfRenderer: React.FC<PdfRendererProps> = ({
             </>
           )}
         </svg>
+
+        {/* HTML Badges for Cloud Comments (Interactive) */}
+        {pageAnnotations
+          .filter(a => a.type === 'cloud' && a.points?.length >= 2)
+          .map(ann => {
+            const minX = Math.min(ann.points[0].x, ann.points[1].x) * scale;
+            const minY = Math.min(ann.points[0].y, ann.points[1].y) * scale;
+            const maxX = Math.max(ann.points[0].x, ann.points[1].x) * scale;
+
+            return (
+              <div
+                key={`badge-${ann.id}`}
+                style={{
+                  position: 'absolute',
+                  left: `${maxX - 10}px`,
+                  top: `${Math.max(10, minY - 26)}px`,
+                  transform: 'translate(-50%, -50%)',
+                  zIndex: 20
+                }}
+                className="pointer-events-auto"
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (onEditComment) onEditComment(ann);
+                  }}
+                  className="px-2 py-0.5 rounded-full bg-black/85 hover:bg-black text-white text-[10px] font-bold shadow-md border border-white/20 flex items-center gap-1.5 transition transform hover:scale-105"
+                  title="Ver o editar comentario de esta nube"
+                >
+                  <i className="fa-solid fa-cloud text-[#0ea5e9] text-[9px]"></i>
+                  <span className="truncate max-w-[120px]">
+                    {ann.comment ? ann.comment : 'Comentar'}
+                  </span>
+                </button>
+              </div>
+            );
+          })}
       </div>
 
       {loading && (

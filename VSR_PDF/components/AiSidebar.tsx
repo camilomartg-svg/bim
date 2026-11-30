@@ -70,32 +70,32 @@ const AiSidebar: React.FC<AiSidebarProps> = ({ documentText, isPdfLoaded, onClos
       <div className="p-4 border-b border-[#C5C0C8]/30 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-bold text-[#000000] flex items-center gap-2">
-            <i className="fa-solid fa-wand-magic-sparkles text-[#171717]"></i>
+            <i className="fa-solid fa-wand-magic-sparkles text-[#333333]"></i>
             Asistente AI
           </h2>
           {onClose && (
-            <button onClick={onClose} className="text-[#A49FA6] hover:text-[#171717] sm:hidden transition-colors">
+            <button onClick={onClose} className="text-[#A49FA6] hover:text-[#333333] sm:hidden transition-colors">
               <i className="fa-solid fa-times"></i>
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
           <div className="flex bg-[#C5C0C8]/20 p-1 rounded-lg">
             <button 
               onClick={() => setActiveTab('chat')}
-              className={`px-3 py-1 text-sm rounded-md transition focus:outline-none focus:ring-2 focus:ring-[#171717] ${activeTab === 'chat' ? 'bg-white shadow-sm text-[#171717] font-medium' : 'text-[#827E84] hover:text-[#605E62]'}`}
+              className={`px-3 py-1 text-sm rounded-md transition focus:outline-none focus:ring-2 focus:ring-[#333333] ${activeTab === 'chat' ? 'bg-white shadow-sm text-[#333333] font-medium' : 'text-[#827E84] hover:text-[#605E62]'}`}
             >
               Chat
             </button>
             <button 
               onClick={() => setActiveTab('summary')}
-              className={`px-3 py-1 text-sm rounded-md transition focus:outline-none focus:ring-2 focus:ring-[#171717] ${activeTab === 'summary' ? 'bg-white shadow-sm text-[#171717] font-medium' : 'text-[#827E84] hover:text-[#605E62]'}`}
+              className={`px-3 py-1 text-sm rounded-md transition focus:outline-none focus:ring-2 focus:ring-[#333333] ${activeTab === 'summary' ? 'bg-white shadow-sm text-[#333333] font-medium' : 'text-[#827E84] hover:text-[#605E62]'}`}
             >
               Resumen
             </button>
           </div>
           {onClose && (
-            <button onClick={onClose} className="ml-2 text-[#A49FA6] hover:text-[#171717] hidden sm:block transition-colors focus:outline-none focus:ring-2 focus:ring-[#171717] rounded">
+            <button onClick={onClose} className="ml-2 text-[#A49FA6] hover:text-[#333333] hidden sm:block transition-colors focus:outline-none focus:ring-2 focus:ring-[#333333] rounded">
               <i className="fa-solid fa-times"></i>
             </button>
           )}
@@ -111,7 +111,7 @@ const AiSidebar: React.FC<AiSidebarProps> = ({ documentText, isPdfLoaded, onClos
         ) : activeTab === 'chat' ? (
           <>
             {messages.length === 0 && (
-              <div className="bg-[#171717]/5 border border-[#171717]/20 rounded-xl p-4 text-sm text-[#171717]">
+              <div className="bg-[#333333]/5 border border-[#333333]/20 rounded-xl p-4 text-sm text-[#333333]">
                 <p className="font-semibold mb-1">¡Hola! Soy tu asistente de documentos.</p>
                 <p>Puedes preguntarme sobre el contenido del PDF, pedirme aclaraciones o solicitar puntos clave.</p>
               </div>
@@ -120,7 +120,7 @@ const AiSidebar: React.FC<AiSidebarProps> = ({ documentText, isPdfLoaded, onClos
               <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div className={`max-w-[85%] p-3 rounded-2xl text-sm ${
                   msg.role === 'user' 
-                    ? 'bg-[#171717] text-white rounded-tr-none' 
+                    ? 'bg-[#333333] text-[#0D0D0D] rounded-tr-none' 
                     : 'bg-[#C5C0C8]/20 text-[#000000] rounded-tl-none'
                 }`}>
                   {msg.content}
@@ -143,7 +143,7 @@ const AiSidebar: React.FC<AiSidebarProps> = ({ documentText, isPdfLoaded, onClos
               <div className="flex flex-col items-center justify-center py-10">
                 <button 
                   onClick={handleGenerateSummary}
-                  className="bg-[#171717] text-white px-6 py-2 rounded-full text-sm font-medium hover:bg-[#171717]/90 transition flex items-center gap-2"
+                  className="bg-[#333333] text-[#0D0D0D] px-6 py-2 rounded-full text-sm font-medium hover:bg-[#F28705] transition flex items-center gap-2"
                 >
                   <i className="fa-solid fa-bolt"></i>
                   Generar Resumen
@@ -155,8 +155,8 @@ const AiSidebar: React.FC<AiSidebarProps> = ({ documentText, isPdfLoaded, onClos
             ) : (
               <div className="bg-white border border-[#C5C0C8] rounded-xl p-4 text-sm text-[#605E62] leading-relaxed shadow-sm">
                 <div className="flex justify-between items-start mb-3">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#171717]">Resumen Ejecutivo</span>
-                  <button onClick={() => setSummary(null)} className="text-[#A49FA6] hover:text-[#171717]">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#333333]">Resumen Ejecutivo</span>
+                  <button onClick={() => setSummary(null)} className="text-[#A49FA6] hover:text-[#333333]">
                     <i className="fa-solid fa-rotate-right"></i>
                   </button>
                 </div>
@@ -176,12 +176,12 @@ const AiSidebar: React.FC<AiSidebarProps> = ({ documentText, isPdfLoaded, onClos
               onChange={(e) => setInput(e.target.value)}
               placeholder={isPdfLoaded ? "Escribe tu pregunta..." : "Sube un archivo primero"}
               disabled={!isPdfLoaded || isLoading}
-              className="w-full pl-4 pr-12 py-3 bg-[#C5C0C8]/20 border-none rounded-xl text-sm focus:ring-2 focus:ring-[#171717] outline-none disabled:opacity-50 transition-all text-[#000000]"
+              className="w-full pl-4 pr-12 py-3 bg-[#C5C0C8]/20 border-none rounded-xl text-sm focus:ring-2 focus:ring-[#333333] outline-none disabled:opacity-50 transition-all text-[#000000]"
             />
             <button 
               type="submit"
               disabled={!isPdfLoaded || isLoading || !input.trim()}
-              className="absolute right-2 top-1.5 w-9 h-9 bg-[#171717] text-white rounded-lg flex items-center justify-center hover:bg-[#171717]/90 disabled:opacity-50 transition-colors focus:outline-none focus:ring-2 focus:ring-[#171717] focus:ring-offset-1"
+              className="absolute right-2 top-1.5 w-9 h-9 bg-[#333333] text-[#0D0D0D] rounded-lg flex items-center justify-center hover:bg-[#F28705] disabled:opacity-50 transition-colors focus:outline-none focus:ring-2 focus:ring-[#333333] focus:ring-offset-1"
             >
               <i className="fa-solid fa-paper-plane text-xs"></i>
             </button>
