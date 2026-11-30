@@ -14,6 +14,9 @@ interface ViewpointsPanelProps {
   theme: 'light' | 'dark';
   isLoading?: boolean;
   onRefresh?: () => void;
+  width?: number;
+  onStartResizing?: (e: React.MouseEvent | React.TouchEvent) => void;
+  isResizing?: boolean;
 }
 
 export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
@@ -28,7 +31,10 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
   currentUser,
   theme,
   isLoading = false,
-  onRefresh
+  onRefresh,
+  width = 380,
+  onStartResizing,
+  isResizing = false
 }) => {
   const [activeTab, setActiveTab] = useState<'mine' | 'shared' | 'all'>('mine');
   const [searchQuery, setSearchQuery] = useState('');
@@ -97,8 +103,21 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
 
   return (
     <aside
-      className="w-[380px] max-w-[90vw] h-full flex flex-col border-l border-[var(--border-color)] bg-[var(--bg-white)] shadow-[-4px_0_20px_rgba(0,0,0,0.1)] z-40 transition-all duration-200 shrink-0 select-none"
+      style={{ width: `${width}px` }}
+      className={`relative max-w-[90vw] h-full flex flex-col border-l border-[var(--border-color)] bg-[var(--bg-white)] shadow-[-4px_0_20px_rgba(0,0,0,0.1)] z-40 ${
+        isResizing ? 'transition-none' : 'transition-[width] duration-200'
+      } shrink-0 select-none`}
     >
+      {/* Resizer Handle on Left Border */}
+      {onStartResizing && (
+        <div
+          onMouseDown={onStartResizing}
+          onTouchStart={onStartResizing}
+          className={`resizer-left ${isResizing ? 'resizing' : ''}`}
+          title="Arrastra para ajustar el tamaño del panel"
+        />
+      )}
+
       {/* Header */}
       <div className="px-4 py-3 border-b border-[var(--border-color)] flex items-center justify-between bg-[var(--bg-white)]">
         <div className="flex items-center gap-2">

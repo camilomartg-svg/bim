@@ -89,6 +89,23 @@
   background-color: var(--primary-color) !important;
 }
 
+/* Resizer for right panel (drags from left border) */
+.resizer-left {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  width: 7px;
+  height: 100%;
+  cursor: ew-resize;
+  background: transparent;
+  z-index: 50;
+  transition: background-color 0.2s;
+}
+
+.resizer-left:hover, .resizer-left.resizing {
+  background-color: var(--primary-color) !important;
+}
+
 /* Unified Toolbar Button styles matching VSR_IFCA */
 .toolbar-btn {
   display: inline-flex;

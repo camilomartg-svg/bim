@@ -158,7 +158,7 @@ export const App: React.FC = () => {
   // 2D Annotations & Viewpoints State
   const [annotations, setAnnotations] = useState<PdfAnnotation[]>([]);
   const [activeColor, setActiveColor] = useState<string>('#e53e3e');
-  const [isViewpointsOpen, setIsViewpointsOpen] = useState(false);
+  const [isViewpointsOpen, setIsViewpointsOpen] = useState(true);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [shareModalViewpoint, setShareModalViewpoint] = useState<PdfViewpointData | null>(null);
   const [commentModalAnnotation, setCommentModalAnnotation] = useState<PdfAnnotation | null>(null);
@@ -170,7 +170,7 @@ export const App: React.FC = () => {
 
   const rendererRef = useRef<PdfRendererHandle | null>(null);
 
-  // Resizable Sidebar State
+  // Resizable Left Sidebar State
   const [sidebarWidth, setSidebarWidth] = useState(280);
   const [isResizing, setIsResizing] = useState(false);
 
@@ -198,6 +198,68 @@ export const App: React.FC = () => {
       window.removeEventListener('mouseup', stopResizing);
     };
   }, [resize, stopResizing]);
+
+  // Resizable Viewpoints Panel State (Right side)
+  const [viewpointsWidth, setViewpointsWidth] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('nora_viewpoints_panel_width');
+      if (saved) {
+        const val = parseInt(saved, 10);
+        if (!isNaN(val) && val >= 260 && val <= 1000) return val;
+      }
+    } catch {}
+    return 380;
+  });
+  const [isResizingViewpoints, setIsResizingViewpoints] = useState(false);
+
+  const startResizingViewpoints = useCallback((e: React.MouseEvent | React.TouchEvent) => {
+    e.preventDefault();
+    setIsResizingViewpoints(true);
+  }, []);
+
+  const stopResizingViewpoints = useCallback(() => {
+    setIsResizingViewpoints(false);
+  }, []);
+
+  const resizeViewpoints = useCallback((clientX: number) => {
+    const maxWidth = Math.min(900, Math.floor(window.innerWidth * 0.85));
+    const newWidth = Math.min(Math.max(260, window.innerWidth - clientX), maxWidth);
+    setViewpointsWidth(newWidth);
+    try {
+      localStorage.setItem('nora_viewpoints_panel_width', String(newWidth));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!isResizingViewpoints) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      resizeViewpoints(e.clientX);
+    };
+    const handleMouseUp = () => {
+      stopResizingViewpoints();
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches && e.touches[0]) {
+        resizeViewpoints(e.touches[0].clientX);
+      }
+    };
+    const handleTouchEnd = () => {
+      stopResizingViewpoints();
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('touchmove', handleTouchMove);
+    window.addEventListener('touchend', handleTouchEnd);
+
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleTouchEnd);
+    };
+  }, [isResizingViewpoints, resizeViewpoints, stopResizingViewpoints]);
 
   // Load Current User and Project context
   useEffect(() => {
@@ -460,6 +522,25 @@ export const App: React.FC = () => {
     }
   }, [drawings]);
 
+  // Auto-load viewpoint if specified in URL (e.g. ?viewpointId=... or ?viewId=... or ?vista=...)
+  useEffect(() => {
+    if (savedViewpoints.length > 0 && !(window as any)._autoLoadedViewpoint) {
+      const params = new URLSearchParams(window.location.search);
+      const targetVpId = params.get('viewpointId') || params.get('viewId') || params.get('vista');
+      if (targetVpId) {
+        const matchVp = savedViewpoints.find(v => 
+          v.id === targetVpId || 
+          v.title.toLowerCase() === targetVpId.toLowerCase()
+        );
+        if (matchVp) {
+          (window as any)._autoLoadedViewpoint = true;
+          handleApplyViewpoint(matchVp);
+          setIsViewpointsOpen(true);
+        }
+      }
+    }
+  }, [savedViewpoints]);
+
   const toggleFolder = (folder: string) => {
     setExpandedFolders(prev => ({ ...prev, [folder]: !prev[folder] }));
   };
@@ -552,6 +633,7 @@ export const App: React.FC = () => {
 
   const handleApplyViewpoint = async (vp: PdfViewpointData) => {
     setActiveViewpointId(vp.id);
+    setIsViewpointsOpen(true);
 
     // 1. If different drawing, load drawing first
     const isDifferentDrawing = vp.pdfState?.drawingName && 
@@ -872,6 +954,9 @@ export const App: React.FC = () => {
             theme={theme}
             isLoading={isLoadingViewpoints}
             onRefresh={loadCloudViewpoints}
+            width={viewpointsWidth}
+            onStartResizing={startResizingViewpoints}
+            isResizing={isResizingViewpoints}
           />
         </main>
       </div>
