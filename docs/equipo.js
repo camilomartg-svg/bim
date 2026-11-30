@@ -5945,7 +5945,7 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
     } finally {
       if (!silent && el.saveBtn) {
         el.saveBtn.disabled = false;
-        el.saveBtn.innerHTML = '<span class="material-symbols-outlined text-[16px]">cloud_done</span> <span class="hidden sm:inline">Guardar en Drive</span>';
+        el.saveBtn.innerHTML = '<span class="material-symbols-outlined text-[16px]">cloud_done</span> <span class="hidden sm:inline">Guardar</span>';
       }
     }
 
