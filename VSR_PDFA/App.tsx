@@ -990,6 +990,7 @@ export const App: React.FC = () => {
           incidenciasVisible={activeRightTab === 'incidencias'}
           onToggleIncidencias={() => setActiveRightTab(curr => curr === 'incidencias' ? null : 'incidencias')}
           incidenciasCount={incidenciasCount}
+          currentUser={currentUser}
         />
 
         {file && (

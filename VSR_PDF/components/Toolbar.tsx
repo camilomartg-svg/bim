@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Tool } from '../types';
+import { UserHeader } from './UserHeader';
 
 interface ToolbarProps {
   file: File | null;
@@ -27,6 +28,7 @@ interface ToolbarProps {
   incidenciasVisible?: boolean;
   onToggleIncidencias?: () => void;
   incidenciasCount?: number;
+  currentUser?: any;
 }
 
 const PALETTE_COLORS = [
@@ -63,7 +65,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   viewpointsCount = 0,
   incidenciasVisible = false,
   onToggleIncidencias,
-  incidenciasCount = 0
+  incidenciasCount = 0,
+  currentUser
 }) => {
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [pickerCoords, setPickerCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
@@ -346,6 +349,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               )}
             </button>
           )}
+
+          <div className="w-[1px] h-6 bg-[var(--border-color)] mx-1 shrink-0"></div>
+
+          {/* User Tag / Profile */}
+          <UserHeader currentUser={currentUser} theme={theme} />
         </div>
       </div>
     </header>
