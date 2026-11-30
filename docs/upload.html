@@ -362,6 +362,9 @@
           </button>
         </div>
 
+        <!-- WIP Teams Filter Bar (Only visible in En Progreso) -->
+        <div id="wip-teams-bar" class="hidden mb-4 flex flex-wrap items-center gap-2"></div>
+
         <!-- Files List Container -->
         <div id="drive-files-container" class="overflow-x-auto min-h-[150px]">
           <!-- Loading State -->
@@ -945,6 +948,8 @@
       const scountSubModels = document.getElementById('scount-sub-models');
       const scountSubPdfs = document.getElementById('scount-sub-pdfs');
       const scountSubDwgs = document.getElementById('scount-sub-dwgs');
+      const wipTeamsBar = document.getElementById('wip-teams-bar');
+      let _activeWipTeamFilter = 'ALL';
       
       const driveFilesContainer = document.getElementById('drive-files-container');
       const listLoading = document.getElementById('list-loading');
@@ -1554,20 +1559,47 @@
                 return;
               }
               const acronyms = {
-                'ARQUITECTURA': ['ARQ'],
-                'ESTRUCTURA': ['EST', 'STR'],
-                'INSTALACIONES': ['MEP', 'INST', 'SAN', 'HID', 'ELEC'],
+                'ARQUITECTURA': ['ARQ', 'ARC', 'A'],
+                'ESTRUCTURAL': ['EST', 'STR', 'ESTRUCTURA', 'S'],
+                'ESTRUCTURA': ['EST', 'STR', 'S'],
+                'INSTALACIONES': ['MEP', 'INST', 'SAN', 'HID', 'ELEC', 'M', 'E', 'P'],
                 'INTERVENTORÍA': ['INT', 'INTERVENTORIA'],
                 'BIM OBRA': ['OBRA']
               };
               for (const [key, list] of Object.entries(acronyms)) {
-                if (teamUpper.includes(key)) {
-                  if (list.some(acr => fileNameUpper.includes(`-${acr}-`) || fileNameUpper.includes(`_${acr}_`) || fileNameUpper.includes(`-${acr}.`) || fileNameUpper.includes(`_${acr}.`))) {
+                if (teamUpper.includes(key) || key.includes(teamUpper)) {
+                  const matchesAcr = list.some(acr => {
+                    return fileNameUpper.startsWith(`${acr}_`) ||
+                           fileNameUpper.startsWith(`${acr}-`) ||
+                           fileNameUpper.includes(`_${acr}_`) ||
+                           fileNameUpper.includes(`-${acr}-`) ||
+                           fileNameUpper.includes(`_${acr}.`) ||
+                           fileNameUpper.includes(`-${acr}.`);
+                  });
+                  if (matchesAcr) {
                     teams.add(teamUpper);
                   }
                 }
               }
             });
+          }
+
+          // 4. Fallback: Check multi-word task teams tokens in filename
+          if (teams.size === 0 && file.name) {
+            const fileNameUpper = String(file.name).toUpperCase().trim();
+            const { taskTeams } = getAllProjectTeams();
+            taskTeams.forEach(tt => {
+              const teamUpper = String(tt.name || '').toUpperCase().trim();
+              if (!teamUpper) return;
+              const words = teamUpper.split(/[\s_\-]+/).filter(w => w.length >= 4);
+              if (words.some(w => fileNameUpper.includes(w))) {
+                teams.add(teamUpper);
+              }
+            });
+          }
+
+          if (teams.size === 0) {
+            teams.add('GENERAL');
           }
 
           return uniqueTeamNames(Array.from(teams));
@@ -2194,29 +2226,32 @@
 
           const status = file.status; // 'EN_PROGRESO' | 'COMPARTIDO' | 'PUBLICADO'
 
-          // Check A: EN_PROGRESO (WIP)
+          // Check A: EN_PROGRESO (WIP) - ISO 19650 Strict Delivery Team Isolation
           if (status === 'EN_PROGRESO') {
             const fileTeams = getFileDeliveryTeams(file);
             const normalizeName = str => String(str || '').normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
             const normFileTeams = fileTeams.map(normalizeName);
             const normUserTeams = userTaskTeams.map(normalizeName);
 
+            // In ISO 19650, each delivery team has its own isolated WIP container.
+            // Other teams MUST NOT see another team's En Progreso files!
             if (normUserTeams.length > 0) {
               const hasMatchingTaskTeam = normUserTeams.some(t => {
                 const rule = getTeamVisibilityRule('task', t);
                 if (rule.canViewProgreso === false) return false;
-                if (normFileTeams.length > 0) {
-                  return normFileTeams.includes(t);
-                }
-                return rule.canViewProgreso === true;
+                // MUST match this team's WIP!
+                return normFileTeams.includes(t);
               });
               if (hasMatchingTaskTeam) return true;
             }
 
-            // Receiver Teams: If configured by admin to view En Progreso
+            // Receiver Teams: By ISO 19650 default, Receiver Teams work in COMPARTIDO & PUBLICADO.
+            // They do not view WIP of task teams unless explicitly assigned and allowed by rule.
             for (const rt of userReceiverTeams) {
               const rule = getTeamVisibilityRule('receiver', rt.name);
-              if (rule.canViewProgreso === true) return true;
+              if (rule.canViewProgreso === true && normFileTeams.includes(normalizeName(rt.name))) {
+                return true;
+              }
             }
 
             return false;
@@ -3025,8 +3060,15 @@
           }
         });
 
+        const { taskTeams: availTaskTeams } = getAllProjectTeams();
+
         selectedFilesList.innerHTML = selectedFiles.map(fileObj => {
           const ext = fileObj.file.name.split('.').pop().toLowerCase();
+          const autoTeams = fileObj.deliveryTeams || getFileDeliveryTeams({ name: fileObj.file.name, folder: 'General' });
+          const defTeam = (autoTeams && autoTeams.length > 0 && !autoTeams.includes('GENERAL'))
+            ? autoTeams[0]
+            : (availTaskTeams[0] ? availTaskTeams[0].name : 'General');
+          if (!fileObj.deliveryTeams) fileObj.deliveryTeams = [defTeam];
           const freshExistingMatch = fileObj.existingFile || findExistingProjectFile(fileObj.file.name);
           if (freshExistingMatch) {
             fileObj.isReplacement = true;
@@ -3095,6 +3137,17 @@
                   </span>
                 </div>
               ` : ''}
+
+              <!-- Delivery Team Selector for WIP Upload -->
+              <div class="mb-2 p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[14px] text-purple-600 dark:text-purple-400">work</span>
+                  Equipo de Entrega:
+                </span>
+                <select onchange="window.setQueueItemTeam(${fileObj.id}, this.value)" class="text-xs font-bold py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-purple-500 cursor-pointer">
+                  ${availTaskTeams.map(t => `<option value="${escapeHtml(t.name)}" ${fileObj.deliveryTeams && fileObj.deliveryTeams[0] === t.name ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                </select>
+              </div>
 
               ${isIfcFile ? `
                 <div class="mb-2.5 flex items-center justify-between gap-2 bg-indigo-50/80 dark:bg-indigo-950/50 p-2 rounded-lg border border-indigo-100 dark:border-indigo-900/60">
@@ -3707,6 +3760,10 @@
       // Helper: get specialty based on user's delivery teams (fallback to folder specialty)
       function getFileDisplaySpecialty(f) {
         if (!f) return 'General';
+        const fileTeams = getFileDeliveryTeams(f);
+        if (fileTeams && fileTeams.length > 0 && !fileTeams.includes('GENERAL')) {
+          return fileTeams.join(', ');
+        }
         const email = String(f.changedByEmail || '').toLowerCase().trim();
         if (email && email !== 'unassigned@nora.cde') {
           const userTeams = getUserDeliveryTeams(email);
@@ -4094,6 +4151,173 @@
         scountSubDwgs.textContent = currentInState.filter(f => (f.type === 'dwg') && !isModel3DExtension(getFileExtension(f.name))).length;
       }
 
+      function renderWipTeamFilterBar() {
+        if (!wipTeamsBar) return;
+        if (currentStatusTab !== 'EN_PROGRESO') {
+          wipTeamsBar.classList.add('hidden');
+          return;
+        }
+
+        const filesInWip = allProjectFiles.filter(f => {
+          if (f.status !== 'EN_PROGRESO') return false;
+          if (!isVisibleInProjectFilesView(f)) return false;
+          const ext = getFileExtension(f.name);
+          const is3D = isModel3DExtension(ext);
+          const typeFilter = SUBTYPE_MAP[currentStatusSubTab];
+          if (currentStatusSubTab === 'models') return f.type === typeFilter || is3D;
+          return f.type === typeFilter && !is3D;
+        });
+
+        const teamCounts = new Map();
+        filesInWip.forEach(f => {
+          const teams = getFileDeliveryTeams(f);
+          const t = (teams && teams.length > 0) ? teams[0] : 'GENERAL';
+          teamCounts.set(t, (teamCounts.get(t) || 0) + 1);
+        });
+
+        const privileges = getUserRolePrivileges();
+        const previewTeam = (privileges.canConfigureVisibility && _visibilityPreviewTeam) ? _visibilityPreviewTeam : null;
+        const isAdmin = privileges.canConfigureVisibility && !previewTeam;
+        const distinctTeams = Array.from(teamCounts.keys()).sort();
+
+        if (distinctTeams.length === 0) {
+          wipTeamsBar.classList.add('hidden');
+          return;
+        }
+
+        wipTeamsBar.classList.remove('hidden');
+
+        let pillsHtml = '';
+        if (isAdmin || distinctTeams.length > 1) {
+          const isAllActive = _activeWipTeamFilter === 'ALL';
+          pillsHtml += `
+            <button type="button" onclick="window.setWipTeamFilter('ALL')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer ${
+              isAllActive
+                ? 'bg-amber-500 text-white shadow-sm'
+                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60'
+            }">
+              <span class="material-symbols-outlined text-[15px]">folder_special</span>
+              <span>Todos los Equipos</span>
+              <span class="text-[10px] px-1.5 py-0.2 rounded-full ${isAllActive ? 'bg-white/30 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'} font-black">${filesInWip.length}</span>
+            </button>
+          `;
+
+          distinctTeams.forEach(teamName => {
+            const count = teamCounts.get(teamName) || 0;
+            const isActive = _activeWipTeamFilter === teamName;
+            pillsHtml += `
+              <button type="button" onclick="window.setWipTeamFilter('${escapeHtml(teamName)}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer ${
+                isActive
+                  ? 'bg-purple-600 text-white shadow-sm'
+                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60'
+              }">
+                <span class="material-symbols-outlined text-[15px] ${isActive ? 'text-white' : 'text-purple-600 dark:text-purple-400'}">work</span>
+                <span>${escapeHtml(teamName)}</span>
+                <span class="text-[10px] px-1.5 py-0.2 rounded-full ${isActive ? 'bg-white/30 text-white' : 'bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300'} font-black">${count}</span>
+              </button>
+            `;
+          });
+        } else {
+          const teamName = distinctTeams[0];
+          const count = teamCounts.get(teamName) || 0;
+          pillsHtml = `
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800 text-purple-900 dark:text-purple-200 text-xs font-bold shadow-2xs">
+              <span class="material-symbols-outlined text-purple-600 dark:text-purple-400 text-base">work</span>
+              <span>En Progreso Privado: <strong>${escapeHtml(teamName)}</strong></span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-purple-200 dark:bg-purple-900 text-purple-950 dark:text-purple-100 font-extrabold">${count} archivo${count === 1 ? '' : 's'}</span>
+            </div>
+          `;
+        }
+
+        wipTeamsBar.innerHTML = pillsHtml;
+      }
+
+      window.setWipTeamFilter = function(teamName) {
+        _activeWipTeamFilter = teamName;
+        renderDriveFilesTable();
+      };
+
+      window.setQueueItemTeam = function(itemId, teamName) {
+        const item = selectedFiles.find(f => f.id === itemId);
+        if (item) {
+          item.deliveryTeams = [teamName];
+        }
+      };
+
+      window.changeFileDeliveryTeam = async function(fileDataStr) {
+        try {
+          const f = JSON.parse(decodeURIComponent(fileDataStr));
+          const { taskTeams } = getAllProjectTeams();
+          if (!taskTeams || taskTeams.length === 0) {
+            alert('No hay equipos de tarea configurados en este proyecto.');
+            return;
+          }
+
+          const currentTeam = (getFileDeliveryTeams(f)[0] || taskTeams[0].name);
+          const teamOptions = taskTeams.map((t, idx) => `${idx + 1}. ${t.name}`).join('\n');
+          const choice = prompt(`Selecciona el Equipo de Entrega para "${f.name}":\n\n${teamOptions}\n\nIngresa el número o nombre del equipo:`, currentTeam);
+          if (!choice) return;
+
+          let selectedTeam = '';
+          const num = parseInt(choice.trim(), 10);
+          if (!isNaN(num) && num >= 1 && num <= taskTeams.length) {
+            selectedTeam = taskTeams[num - 1].name;
+          } else {
+            const found = taskTeams.find(t => normalizeTeamName(t.name) === normalizeTeamName(choice.trim()));
+            if (found) selectedTeam = found.name;
+          }
+
+          if (!selectedTeam) {
+            alert('Equipo no válido.');
+            return;
+          }
+
+          f.deliveryTeams = [selectedTeam];
+
+          // Actualizar en cachés locales
+          if (rawProjectFilesCache) {
+            rawProjectFilesCache.forEach(file => {
+              if (file.fileId === f.fileId || file.name === f.name) {
+                file.deliveryTeams = [selectedTeam];
+              }
+            });
+          }
+
+          // Persistir en Apps Script
+          const ds = activeProject.dataSources || {};
+          const scriptUrl = ds.driveScriptUrl || DEFAULT_DRIVE_SCRIPT_URL;
+          const userAccount = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null');
+
+          fetch(scriptUrl, {
+            method: 'POST',
+            mode: 'cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'changeFileStatus',
+              fileId: f.fileId || f.originalFileId,
+              jsonId: f.jsonId || '',
+              filename: f.name,
+              newStatus: f.status || 'EN_PROGRESO',
+              project: activeProject.slug || slugify(activeProject.name),
+              folderId: (ds.driveFolderId && String(ds.driveFolderId).trim().length > 15) ? ds.driveFolderId.trim() : '',
+              driveFolderName: ds.driveFolderName || activeProject.name,
+              originalFileId: f.originalFileId || f.fileId,
+              type: f.type || '',
+              version: f.version || 'v1.0',
+              comments: `Equipo asignado a ${selectedTeam}`,
+              changedBy: userAccount ? (userAccount.name || '') : '',
+              changedByEmail: userAccount ? (userAccount.email || userAccount.username || '') : '',
+              deliveryTeams: [selectedTeam]
+            })
+          }).catch(e => console.warn('Sync delivery team warning:', e));
+
+          refreshAuthorizedProjectFiles();
+        } catch (err) {
+          console.error(err);
+          alert('Error al cambiar equipo: ' + err.message);
+        }
+      };
+
       function renderDriveFilesTable() {
         listLoading.classList.add('hidden');
         updateTabCounts();
@@ -4442,7 +4666,20 @@
                   <span class="material-symbols-outlined text-[14px] text-indigo-500">history</span>
                 </button>
               </td>
-              <td class="py-3 px-4 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap">${specialty}</td>
+              <td class="py-3 px-4 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap">
+                ${f.status === 'EN_PROGRESO' ? `
+                  <div class="flex items-center gap-1.5">
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                      <span class="material-symbols-outlined text-[12px]">work</span> ${specialty}
+                    </span>
+                    ${canManage ? `
+                      <button type="button" onclick="window.changeFileDeliveryTeam('${fileDataStr}')" class="text-slate-400 hover:text-indigo-600 transition-colors p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800" title="Cambiar equipo responsable de este archivo en progreso">
+                        <span class="material-symbols-outlined text-[14px]">edit</span>
+                      </button>
+                    ` : ''}
+                  </div>
+                ` : specialty}
+              </td>
               <td class="py-3 px-4 whitespace-nowrap">${buildLifecycleStatusBadge(f)}</td>
               <td class="py-3 px-4 text-slate-500 dark:text-slate-400 whitespace-nowrap">${formatDate(f.lastUpdated)}</td>
               <td class="py-3 px-4 whitespace-nowrap">
@@ -4455,6 +4692,80 @@
             </tr>
           `;
         };
+
+        // ===============================================================
+        // ISO 19650: EN PROGRESO (WIP) ISOLATION PER DELIVERY TEAM
+        // ===============================================================
+        if (currentStatusTab === 'EN_PROGRESO') {
+          renderWipTeamFilterBar();
+
+          // Filter by active team tab if selected
+          let filteredWip = listToRender;
+          if (_activeWipTeamFilter && _activeWipTeamFilter !== 'ALL') {
+            const normFilter = normalizeTeamName(_activeWipTeamFilter);
+            filteredWip = filteredWip.filter(f => {
+              const fTeams = getFileDeliveryTeams(f).map(normalizeTeamName);
+              return fTeams.includes(normFilter);
+            });
+          }
+
+          if (filteredWip.length === 0) {
+            listEmpty.classList.remove('hidden');
+            filesTable.classList.add('hidden');
+            return;
+          }
+
+          listEmpty.classList.add('hidden');
+          filesTable.classList.remove('hidden');
+
+          // Group strictly by Equipo de Entrega
+          const teamGroups = new Map();
+          filteredWip.forEach(f => {
+            const fTeams = getFileDeliveryTeams(f);
+            const teamName = (fTeams && fTeams.length > 0) ? fTeams[0] : 'GENERAL';
+            if (!teamGroups.has(teamName)) teamGroups.set(teamName, []);
+            teamGroups.get(teamName).push(f);
+          });
+
+          const sortedEntries = Array.from(teamGroups.entries()).sort((a, b) => {
+            return a[0].localeCompare(b[0], 'es', { sensitivity: 'base' });
+          });
+
+          filesTableBody.innerHTML = sortedEntries.map(([teamName, files]) => {
+            const groupKey = 'wip:' + teamName;
+            const collapsed = collapsedSpecialtyGroups.has(groupKey);
+            const rows = files.map(f => renderFileRow(f, `wip-group-${teamName.replace(/\s+/g, '-')}${collapsed ? ' hidden' : ''}`)).join('');
+            return `
+              <tr class="bg-amber-50/70 dark:bg-amber-950/40 border-y-2 border-amber-300 dark:border-amber-800">
+                <td colspan="7" class="p-0">
+                  <button type="button" data-wip-team-group-toggle="${teamName}" class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-amber-100/60 dark:hover:bg-amber-900/40 transition-colors cursor-pointer">
+                    <span class="flex items-center gap-2.5 font-bold text-amber-950 dark:text-amber-100 text-xs uppercase tracking-wider">
+                      <span class="material-symbols-outlined text-amber-600 dark:text-amber-400 text-base">${collapsed ? 'chevron_right' : 'expand_more'}</span>
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 text-[10px] font-black">
+                        <span class="material-symbols-outlined text-[12px]">work</span> EQUIPO DE TAREA
+                      </span>
+                      <span>${teamName}</span>
+                      <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-200/80 dark:bg-amber-900/80 text-amber-900 dark:text-amber-100 font-bold">${files.length} archivo${files.length === 1 ? '' : 's'} en progreso</span>
+                    </span>
+                    <span class="text-[10px] font-semibold text-amber-700 dark:text-amber-300">${collapsed ? 'Expandir' : 'Recoger'}</span>
+                  </button>
+                </td>
+              </tr>${rows}`;
+          }).join('');
+
+          filesTableBody.querySelectorAll('[data-wip-team-group-toggle]').forEach(button => {
+            button.addEventListener('click', () => {
+              const groupKey = 'wip:' + button.dataset.wipTeamGroupToggle;
+              if (collapsedSpecialtyGroups.has(groupKey)) collapsedSpecialtyGroups.delete(groupKey);
+              else collapsedSpecialtyGroups.add(groupKey);
+              renderDriveFilesTable();
+            });
+          });
+          return;
+        }
+
+        // Hide WIP team filter bar in COMPARTIDO or PUBLICADO
+        if (wipTeamsBar) wipTeamsBar.classList.add('hidden');
 
         if (currentStatusTab === 'COMPARTIDO' || currentStatusTab === 'PUBLICADO') {
           const groups = new Map();
