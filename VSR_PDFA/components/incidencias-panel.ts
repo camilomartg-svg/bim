@@ -627,6 +627,17 @@ export class IncidenciasPanel {
     return false;
   }
 
+  public getContainer(): HTMLElement {
+    return this.container;
+  }
+
+  public setContainer(newContainer: HTMLElement) {
+    if (this.container !== newContainer) {
+      this.container = newContainer;
+      this.render();
+    }
+  }
+
   public openCreateIssueModal = () => {
     this.isCreatingIssue = true;
     this.selectedIssue = null;
@@ -2464,28 +2475,48 @@ export class IncidenciasPanel {
     });
   }
 
-  private getIssueMemberEmails(issue: Issue): string[] {
+  public getIssueMemberEmails(issue: Issue): string[] {
     const emails = new Set<string>();
-    const addIfEmail = (val?: string) => {
-      if (val && typeof val === 'string' && val.includes('@')) {
-        emails.add(val.trim().toLowerCase());
+    const members = (this.getCompanyMembers ? this.getCompanyMembers() : []) || [];
+
+    const resolveEmail = (val?: string) => {
+      if (!val || typeof val !== 'string') return;
+      const clean = val.trim().toLowerCase();
+      if (clean.includes('@')) {
+        emails.add(clean);
+        return;
+      }
+      // Look up member by id, username or name
+      const found = members.find((m: any) =>
+        (m.email && m.email.toLowerCase() === clean) ||
+        (m.username && m.username.toLowerCase() === clean) ||
+        (m.id && String(m.id).toLowerCase() === clean) ||
+        (m.name && m.name.toLowerCase() === clean)
+      );
+      if (found?.email && String(found.email).includes('@')) {
+        emails.add(String(found.email).trim().toLowerCase());
       }
     };
 
-    addIfEmail(issue.authorEmail);
-    addIfEmail(issue.creatorId);
-    addIfEmail(issue.assignedEmail);
+    resolveEmail(issue.authorEmail);
+    resolveEmail(issue.creatorId);
+    resolveEmail(issue.creatorName);
+    resolveEmail(issue.assignedEmail);
+    resolveEmail(issue.assignedName);
     if (Array.isArray(issue.reviewerEmails)) {
-      issue.reviewerEmails.forEach(e => addIfEmail(e));
+      issue.reviewerEmails.forEach(e => resolveEmail(e));
     }
     if (Array.isArray(issue.reviewers)) {
-      issue.reviewers.forEach(e => addIfEmail(e));
+      issue.reviewers.forEach(e => resolveEmail(e));
     }
     if (Array.isArray(issue.collaborators)) {
-      issue.collaborators.forEach(c => addIfEmail(c?.email));
+      issue.collaborators.forEach(c => resolveEmail(c?.email || (c as any)?.userId || (c as any)?.name));
     }
     if (issue.executor?.email) {
-      addIfEmail(issue.executor.email);
+      resolveEmail(issue.executor.email);
+    }
+    if (this.currentUser?.email) {
+      resolveEmail(this.currentUser.email);
     }
     return Array.from(emails);
   }

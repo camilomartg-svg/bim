@@ -49,13 +49,14 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
     return viewpoints.filter(vp => {
       const author = (vp.userId || '').trim().toLowerCase();
       const isOwner = !currentEmail || author === currentEmail;
-      const isShared = (
+      const isSharedWithMe = (
         (Array.isArray(vp.sharedWith) && vp.sharedWith.some(e => String(e).trim().toLowerCase() === currentEmail)) ||
         (Array.isArray(vp.sharedAccess) && vp.sharedAccess.some(entry => String(entry.userId).trim().toLowerCase() === currentEmail))
       );
+      const isSharedView = vp.status === 'COMPARTIDO' || (Array.isArray(vp.sharedWith) && vp.sharedWith.length > 0) || isSharedWithMe;
 
       if (activeTab === 'mine' && !isOwner) return false;
-      if (activeTab === 'shared' && !isShared) return false;
+      if (activeTab === 'shared' && !isSharedView) return false;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -69,8 +70,6 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
       return true;
     });
   }, [viewpoints, activeTab, searchQuery, currentEmail]);
-
-  if (!isOpen) return null;
 
   const formatDate = (timestamp: number) => {
     if (!timestamp) return '';
@@ -107,7 +106,8 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
 
   return (
     <aside
-      style={{ width: `${width}px` }}
+      id="viewpoints-panel"
+      style={{ width: `${width}px`, display: isOpen ? 'flex' : 'none' }}
       className={`relative max-w-[90vw] h-full flex flex-col border-l border-[var(--border-color)] bg-[var(--bg-white)] shadow-[-4px_0_20px_rgba(0,0,0,0.1)] z-40 ${
         isResizing ? 'transition-none' : 'transition-[width] duration-200'
       } shrink-0 select-none`}

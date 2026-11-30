@@ -357,9 +357,35 @@ export const App: React.FC = () => {
       console.warn('[VSR_PDFA] Error cargando vistas locales:', err);
     }
 
+    // 3. Extract viewpoints attached to project incidents
+    try {
+      const incRaw = localStorage.getItem(`nora_incidents_${currentCompanyId}_${currentProjectId}`);
+      if (incRaw) {
+        const incidents = JSON.parse(incRaw);
+        if (Array.isArray(incidents)) {
+          const ids = new Set(loaded.map(v => v.id));
+          incidents.forEach(issue => {
+            const allAtts = [
+              ...(issue.attachments || []),
+              ...(issue.comments || []).flatMap((c: any) => c.attachments || [])
+            ];
+            allAtts.forEach(att => {
+              if (att?.viewpointData && (att.viewpointData.type === '2d_pdf' || att.viewpointData.pdfState)) {
+                const vp = att.viewpointData;
+                if (!ids.has(vp.id)) {
+                  ids.add(vp.id);
+                  loaded.push({ ...vp, status: 'COMPARTIDO' });
+                }
+              }
+            });
+          });
+        }
+      }
+    } catch (_) {}
+
     setSavedViewpoints(loaded);
     setIsLoadingViewpoints(false);
-  }, [currentUser, currentProjectId]);
+  }, [currentUser, currentProjectId, currentCompanyId]);
 
   useEffect(() => {
     loadCloudViewpoints();
@@ -658,9 +684,11 @@ export const App: React.FC = () => {
     setActiveRightTab('viewpoints');
   };
 
-  const handleApplyViewpoint = async (vp: PdfViewpointData) => {
+  const handleApplyViewpoint = async (vp: PdfViewpointData, switchTab = true) => {
     setActiveViewpointId(vp.id);
-    setActiveRightTab('viewpoints');
+    if (switchTab) {
+      setActiveRightTab('viewpoints');
+    }
 
     // 1. If different drawing, load drawing first
     const isDifferentDrawing = vp.pdfState?.drawingName && 
@@ -668,11 +696,17 @@ export const App: React.FC = () => {
 
     if (isDifferentDrawing) {
       // Find matching drawing item
-      const match = drawings.find(d => 
-        (vp.pdfState.fileId && d.fileId === vp.pdfState.fileId) ||
-        (vp.pdfState.drawingName && d.name === vp.pdfState.drawingName) ||
-        (vp.pdfState.filename && d.filename === vp.pdfState.filename)
-      );
+      const normDrawing = (vp.pdfState?.drawingName || '').replace(/\.pdf$/i, '').trim().toLowerCase();
+      const normFilename = (vp.pdfState?.filename || '').replace(/\.pdf$/i, '').trim().toLowerCase();
+      const match = drawings.find(d => {
+        if (vp.pdfState?.fileId && d.fileId === vp.pdfState.fileId) return true;
+        const normDName = (d.name || '').replace(/\.pdf$/i, '').trim().toLowerCase();
+        const normDFilename = (d.filename || '').replace(/\.pdf$/i, '').trim().toLowerCase();
+        return (
+          (normDrawing && (normDrawing === normDName || normDrawing === normDFilename || normDrawing.includes(normDName) || normDName.includes(normDrawing))) ||
+          (normFilename && (normFilename === normDName || normFilename === normDFilename))
+        );
+      });
 
       if (match) {
         await handleSelectDrawing(match, false);
@@ -826,14 +860,100 @@ export const App: React.FC = () => {
 
   const handleRestoreViewpointFromIssue = useCallback(async (viewpointData: any) => {
     if (!viewpointData) return;
-    await handleApplyViewpoint(viewpointData);
-    setActiveRightTab('viewpoints');
-  }, []);
+    await handleApplyViewpoint(viewpointData, false);
+  }, [drawings, file]);
 
   const handleShareViewpointFromIssue = useCallback(async (viewpointData: any, memberEmails: string[]) => {
-    if (!viewpointData || !viewpointData.id) return;
-    await handleSaveShare(viewpointData.id, memberEmails);
-  }, []);
+    if (!viewpointData) return;
+    const vpId = viewpointData.id || `vp_2d_${Date.now()}`;
+    const userEmail = (currentUser?.email || currentUser?.username || 'usuario@norabim.com').toLowerCase().trim();
+    const cleanEmails = Array.from(new Set([...(viewpointData.sharedWith || []), ...memberEmails].map(e => String(e).toLowerCase().trim())));
+
+    const updatedVp: PdfViewpointData = {
+      ...viewpointData,
+      id: vpId,
+      userId: viewpointData.userId || userEmail,
+      projectId: currentProjectId,
+      status: 'COMPARTIDO',
+      sharedWith: cleanEmails,
+      sharedAccess: cleanEmails.map(email => ({ userId: email, permission: 'view' }))
+    };
+
+    setSavedViewpoints(prev => {
+      const idx = prev.findIndex(v => v.id === vpId);
+      const nextList = idx >= 0
+        ? prev.map((v, i) => i === idx ? updatedVp : v)
+        : [updatedVp, ...prev];
+
+      try {
+        localStorage.setItem(`nora_pdf_viewpoints_${currentProjectId}`, JSON.stringify(nextList));
+      } catch (_) {}
+
+      return nextList;
+    });
+
+    try {
+      await fetch(VIEWPOINTS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'save',
+          data: updatedVp,
+          requesterUserId: userEmail
+        })
+      });
+      console.log('[VSR_PDFA] Vista compartida con involucrados guardada en la nube');
+    } catch (e) {
+      console.warn('[VSR_PDFA] Error guardando vista compartida en la nube:', e);
+    }
+  }, [currentProjectId, currentUser]);
+
+  useEffect(() => {
+    const handleSyncIncidents = (e: any) => {
+      const incidents = e?.detail?.incidents;
+      if (Array.isArray(incidents)) {
+        const extracted: PdfViewpointData[] = [];
+        incidents.forEach((issue: any) => {
+          const allAtts = [
+            ...(issue.attachments || []),
+            ...(issue.comments || []).flatMap((c: any) => c.attachments || [])
+          ];
+          allAtts.forEach((att: any) => {
+            if (att?.viewpointData && (att.viewpointData.type === '2d_pdf' || att.viewpointData.pdfState)) {
+              extracted.push({
+                ...att.viewpointData,
+                status: 'COMPARTIDO'
+              });
+            }
+          });
+        });
+        if (extracted.length > 0) {
+          setSavedViewpoints(prev => {
+            const map = new Map<string, PdfViewpointData>();
+            prev.forEach(v => map.set(v.id, v));
+            let added = false;
+            extracted.forEach(ev => {
+              if (!map.has(ev.id)) {
+                map.set(ev.id, ev);
+                added = true;
+              }
+            });
+            if (!added) return prev;
+            const next = Array.from(map.values());
+            try {
+              localStorage.setItem(`nora_pdf_viewpoints_${currentProjectId}`, JSON.stringify(next));
+            } catch (_) {}
+            return next;
+          });
+        }
+      }
+    };
+
+    window.addEventListener('nora_incidents_updated', handleSyncIncidents);
+    return () => {
+      window.removeEventListener('nora_incidents_updated', handleSyncIncidents);
+    };
+  }, [currentProjectId]);
 
   return (
     <div className={`flex h-screen w-full overflow-hidden select-none ${theme === 'dark' ? 'theme-dark' : 'theme-light'}`}>

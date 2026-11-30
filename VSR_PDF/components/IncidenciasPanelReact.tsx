@@ -60,6 +60,9 @@ export const IncidenciasPanelReact: React.FC<IncidenciasPanelReactProps> = ({
         viewerType: '2d_pdf'
       });
     } else {
+      if (instanceRef.current.getContainer() !== containerRef.current) {
+        instanceRef.current.setContainer(containerRef.current);
+      }
       instanceRef.current.updateContext(companyId, projectId, driveFolderName, currentUser);
     }
 
@@ -91,12 +94,10 @@ export const IncidenciasPanelReact: React.FC<IncidenciasPanelReactProps> = ({
     };
   }, [onCountsUpdate]);
 
-  if (!isOpen) return null;
-
   return (
     <aside
       id="properties-panel"
-      style={{ width: `${width}px` }}
+      style={{ width: `${width}px`, display: isOpen ? 'flex' : 'none' }}
       className={`relative max-w-[95vw] h-full flex flex-col border-l border-[var(--border-color)] bg-[var(--bg-white)] shadow-[-4px_0_20px_rgba(0,0,0,0.1)] z-40 incidencias-mode ${
         isResizing ? 'transition-none select-none' : 'transition-[width] duration-200'
       } shrink-0 select-none`}
