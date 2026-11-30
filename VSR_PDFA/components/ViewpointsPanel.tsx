@@ -17,6 +17,8 @@ interface ViewpointsPanelProps {
   width?: number;
   onStartResizing?: (e: React.MouseEvent | React.TouchEvent) => void;
   isResizing?: boolean;
+  onSwitchToIncidencias?: () => void;
+  incidenciasCount?: number;
 }
 
 export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
@@ -34,7 +36,9 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
   onRefresh,
   width = 380,
   onStartResizing,
-  isResizing = false
+  isResizing = false,
+  onSwitchToIncidencias,
+  incidenciasCount = 0
 }) => {
   const [activeTab, setActiveTab] = useState<'mine' | 'shared' | 'all'>('mine');
   const [searchQuery, setSearchQuery] = useState('');
@@ -119,19 +123,36 @@ export const ViewpointsPanel: React.FC<ViewpointsPanelProps> = ({
       )}
 
       {/* Header */}
-      <div className="px-4 py-3 border-b border-[var(--border-color)] flex items-center justify-between bg-[var(--bg-white)]">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-[var(--primary-color)] text-[var(--bg-white)] flex items-center justify-center text-sm shadow-sm">
-            <i className="fa-solid fa-bookmark"></i>
-          </div>
-          <div>
-            <h2 className="text-[12px] font-black uppercase tracking-[0.14em] text-[var(--text-black)] leading-none">
-              Vistas del Plano
-            </h2>
-            <span className="text-[10px] text-[var(--text-med-gray)]">
-              {viewpoints.length} {viewpoints.length === 1 ? 'vista guardada' : 'vistas guardadas'}
-            </span>
-          </div>
+      <div className="px-3 pt-2.5 pb-2 border-b border-[var(--border-color)] flex items-center justify-between bg-[var(--bg-white)] shrink-0">
+        <div className="flex items-center gap-1">
+          <button
+            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#0ea5e9]/15 text-[#0ea5e9] transition flex items-center gap-1.5 shadow-sm"
+            title="Panel de vistas activo"
+          >
+            <i className="fa-solid fa-bookmark text-xs"></i>
+            <span>Vistas</span>
+            {viewpoints.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-[#0ea5e9] text-white">
+                {viewpoints.length}
+              </span>
+            )}
+          </button>
+
+          {onSwitchToIncidencias && (
+            <button
+              onClick={onSwitchToIncidencias}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-[var(--text-med-gray)] hover:text-[var(--text-black)] hover:bg-[var(--bg-light-gray)] transition flex items-center gap-1.5"
+              title="Cambiar a panel de incidencias"
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: '15px', color: '#f59e0b' }}>assignment_late</span>
+              <span>Incidencias</span>
+              {incidenciasCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-[#f59e0b]/20 text-[#d97706]">
+                  {incidenciasCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1">

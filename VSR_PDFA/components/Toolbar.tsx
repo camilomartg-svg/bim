@@ -24,6 +24,9 @@ interface ToolbarProps {
   onToggleViewpoints: () => void;
   onOpenSaveView: () => void;
   viewpointsCount?: number;
+  incidenciasVisible?: boolean;
+  onToggleIncidencias?: () => void;
+  incidenciasCount?: number;
 }
 
 const PALETTE_COLORS = [
@@ -57,7 +60,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   viewpointsVisible,
   onToggleViewpoints,
   onOpenSaveView,
-  viewpointsCount = 0
+  viewpointsCount = 0,
+  incidenciasVisible = false,
+  onToggleIncidencias,
+  incidenciasCount = 0
 }) => {
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [pickerCoords, setPickerCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
@@ -320,6 +326,26 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               </span>
             )}
           </button>
+
+          {onToggleIncidencias && (
+            <button
+              onClick={onToggleIncidencias}
+              className={`toolbar-btn h-9 px-3 shrink-0 flex items-center gap-1.5 rounded-lg transition-all ${
+                incidenciasVisible ? '!bg-[#f59e0b] !text-white !border-[#f59e0b]' : ''
+              }`}
+              title="Abrir / Cerrar panel de Incidencias"
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: '16px' }}>assignment_late</span>
+              <span className="text-[11px] font-bold">Incidencias</span>
+              {incidenciasCount > 0 && (
+                <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
+                  incidenciasVisible ? 'bg-white text-[#d97706]' : 'bg-[#f59e0b] text-white'
+                }`}>
+                  {incidenciasCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
       </div>
     </header>

@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import PdfRenderer, { PdfRendererHandle } from './components/PdfRenderer';
 import Toolbar from './components/Toolbar';
 import ViewpointsPanel from './components/ViewpointsPanel';
+import IncidenciasPanelReact from './components/IncidenciasPanelReact';
 import SaveViewModal from './components/SaveViewModal';
 import ShareViewModal from './components/ShareViewModal';
 import CommentDialogModal from './components/CommentDialogModal';
@@ -158,7 +159,8 @@ export const App: React.FC = () => {
   // 2D Annotations & Viewpoints State
   const [annotations, setAnnotations] = useState<PdfAnnotation[]>([]);
   const [activeColor, setActiveColor] = useState<string>('#e53e3e');
-  const [isViewpointsOpen, setIsViewpointsOpen] = useState(true);
+  const [activeRightTab, setActiveRightTab] = useState<'viewpoints' | 'incidencias' | null>('viewpoints');
+  const [incidenciasCount, setIncidenciasCount] = useState<number>(0);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [shareModalViewpoint, setShareModalViewpoint] = useState<PdfViewpointData | null>(null);
   const [commentModalAnnotation, setCommentModalAnnotation] = useState<PdfAnnotation | null>(null);
@@ -277,6 +279,31 @@ export const App: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     return params.get('project') || 'default';
   }, []);
+
+  const currentCompanyId = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('empresa') || params.get('companyId') || '';
+  }, []);
+
+  const currentDriveFolderName = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('driveFolderName') || params.get('projectName') || '';
+  }, []);
+
+  // Initial Incidencias Count from localStorage
+  useEffect(() => {
+    try {
+      const key = `nora_incidents_${currentCompanyId}_${currentProjectId}`;
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const active = parsed.filter(i => i && i.status !== 'ANULADA').length;
+          setIncidenciasCount(active);
+        }
+      }
+    } catch (_) {}
+  }, [currentCompanyId, currentProjectId]);
 
   // Load Viewpoints from Cloud & Local Storage
   const loadCloudViewpoints = useCallback(async () => {
@@ -535,7 +562,7 @@ export const App: React.FC = () => {
         if (matchVp) {
           (window as any)._autoLoadedViewpoint = true;
           handleApplyViewpoint(matchVp);
-          setIsViewpointsOpen(true);
+          setActiveRightTab('viewpoints');
         }
       }
     }
@@ -628,12 +655,12 @@ export const App: React.FC = () => {
       console.warn('[VSR_PDFA] Error guardando vista en la nube:', e);
     }
 
-    setIsViewpointsOpen(true);
+    setActiveRightTab('viewpoints');
   };
 
   const handleApplyViewpoint = async (vp: PdfViewpointData) => {
     setActiveViewpointId(vp.id);
-    setIsViewpointsOpen(true);
+    setActiveRightTab('viewpoints');
 
     // 1. If different drawing, load drawing first
     const isDifferentDrawing = vp.pdfState?.drawingName && 
@@ -744,6 +771,70 @@ export const App: React.FC = () => {
     setCommentModalAnnotation(null);
   };
 
+  // Viewpoint Integration Helpers for Incidencias
+  const captureCurrentView = useCallback(() => {
+    const pan = rendererRef.current?.getPan() || { x: 0, y: 0 };
+    const thumbnail = rendererRef.current?.captureSnapshot() || '';
+    const currentViewpoint: PdfViewpointData = {
+      id: `vp_2d_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+      userId: currentUser?.email || currentUser?.username || 'usuario@norabim.com',
+      projectId: currentProjectId,
+      title: `Vista 2D: ${currentDrawing?.name || file?.name || 'Plano'}`,
+      description: `Pág. ${currentPage} - Zoom ${Math.round(scale * 100)}%`,
+      category: 'General',
+      tags: ['2D', 'PDF', 'Incidencia'],
+      date: Date.now(),
+      type: '2d_pdf',
+      previewImage: thumbnail,
+      sharedWith: [],
+      sharedAccess: [],
+      status: 'EN_PROGRESO',
+      camera: {
+        position: [pan.x, pan.y, scale],
+        target: [currentPage, rotation, 0],
+        projection: 'Orthographic'
+      },
+      pdfState: {
+        drawingName: currentDrawing?.name || file?.name || 'Plano',
+        filename: currentDrawing?.filename,
+        fileId: currentDrawing?.fileId,
+        folder: currentDrawing?.folder,
+        page: currentPage,
+        scale,
+        rotation,
+        panX: pan.x,
+        panY: pan.y
+      },
+      annotations: [...annotations]
+    };
+
+    return {
+      name: currentViewpoint.title,
+      thumbnail,
+      viewpointData: currentViewpoint
+    };
+  }, [currentDrawing, file, currentPage, scale, rotation, annotations, currentProjectId, currentUser]);
+
+  const getSavedViews = useCallback(() => {
+    return savedViewpoints.map(vp => ({
+      id: vp.id,
+      title: vp.title,
+      previewImage: vp.previewImage,
+      viewpointData: vp
+    }));
+  }, [savedViewpoints]);
+
+  const handleRestoreViewpointFromIssue = useCallback(async (viewpointData: any) => {
+    if (!viewpointData) return;
+    await handleApplyViewpoint(viewpointData);
+    setActiveRightTab('viewpoints');
+  }, []);
+
+  const handleShareViewpointFromIssue = useCallback(async (viewpointData: any, memberEmails: string[]) => {
+    if (!viewpointData || !viewpointData.id) return;
+    await handleSaveShare(viewpointData.id, memberEmails);
+  }, []);
+
   return (
     <div className={`flex h-screen w-full overflow-hidden select-none ${theme === 'dark' ? 'theme-dark' : 'theme-light'}`}>
       <div className="flex-1 flex flex-col min-w-0 h-full relative">
@@ -765,10 +856,13 @@ export const App: React.FC = () => {
           activeColor={activeColor}
           onColorChange={setActiveColor}
           onClearAnnotations={handleClearPageAnnotations}
-          viewpointsVisible={isViewpointsOpen}
-          onToggleViewpoints={() => setIsViewpointsOpen(v => !v)}
+          viewpointsVisible={activeRightTab === 'viewpoints'}
+          onToggleViewpoints={() => setActiveRightTab(curr => curr === 'viewpoints' ? null : 'viewpoints')}
           onOpenSaveView={() => setIsSaveModalOpen(true)}
           viewpointsCount={savedViewpoints.length}
+          incidenciasVisible={activeRightTab === 'incidencias'}
+          onToggleIncidencias={() => setActiveRightTab(curr => curr === 'incidencias' ? null : 'incidencias')}
+          incidenciasCount={incidenciasCount}
         />
 
         {file && (
@@ -942,8 +1036,8 @@ export const App: React.FC = () => {
 
           {/* Right Panel: Viewpoints (Vistas 2D) */}
           <ViewpointsPanel
-            isOpen={isViewpointsOpen}
-            onClose={() => setIsViewpointsOpen(false)}
+            isOpen={activeRightTab === 'viewpoints'}
+            onClose={() => setActiveRightTab(null)}
             viewpoints={savedViewpoints}
             activeViewpointId={activeViewpointId}
             onApplyViewpoint={handleApplyViewpoint}
@@ -957,6 +1051,28 @@ export const App: React.FC = () => {
             width={viewpointsWidth}
             onStartResizing={startResizingViewpoints}
             isResizing={isResizingViewpoints}
+            onSwitchToIncidencias={() => setActiveRightTab('incidencias')}
+            incidenciasCount={incidenciasCount}
+          />
+
+          {/* Right Panel: Incidencias (Hallazgos / Issues) */}
+          <IncidenciasPanelReact
+            isOpen={activeRightTab === 'incidencias'}
+            onClose={() => setActiveRightTab(null)}
+            companyId={currentCompanyId}
+            projectId={currentProjectId}
+            driveFolderName={currentDriveFolderName}
+            currentUser={currentUser}
+            onRestoreViewpoint={handleRestoreViewpointFromIssue}
+            captureCurrentView={captureCurrentView}
+            getSavedViews={getSavedViews}
+            onShareViewpoint={handleShareViewpointFromIssue}
+            width={viewpointsWidth}
+            onStartResizing={startResizingViewpoints}
+            isResizing={isResizingViewpoints}
+            onCountsUpdate={setIncidenciasCount}
+            onSwitchToViewpoints={() => setActiveRightTab('viewpoints')}
+            viewpointsCount={savedViewpoints.length}
           />
         </main>
       </div>
