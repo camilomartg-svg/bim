@@ -31,6 +31,23 @@
   if (global.__NoraNavInitialized) return;
   global.__NoraNavInitialized = true;
 
+  // Garantizar favicon de nora CDE en todas las páginas y subpáginas
+  (function ensureNoraFavicon() {
+    try {
+      var head = document.head || document.getElementsByTagName('head')[0];
+      if (!head) return;
+      var faviconUrl = 'https://i.postimg.cc/W3trgjZX/FAVICON-NORA-NEGRO.png';
+      var existing = head.querySelector('link[rel="icon"], link[rel="shortcut icon"]');
+      if (!existing) {
+        var link = document.createElement('link');
+        link.rel = 'icon';
+        link.type = 'image/png';
+        link.href = faviconUrl;
+        head.appendChild(link);
+      }
+    } catch (e) {}
+  })();
+
   function isSubfolderPage() {
     try {
       var p = String((global.location && global.location.pathname) || '');

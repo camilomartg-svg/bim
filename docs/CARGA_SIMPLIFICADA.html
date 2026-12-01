@@ -287,6 +287,9 @@
           <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Sube tus archivos IFC, FRAG, JSON, PDF, DWG, DXF o RVT. Si el archivo ya existe, se creará automáticamente una nueva versión.</p>
         </div>
 
+        <!-- Delivery Team Selector (Auto for members, Required for Admins) -->
+        <div id="simplified-team-selector-box" class="mb-4 hidden"></div>
+
         <!-- Dropzone -->
         <div id="drop-zone" class="rounded-2xl p-8 sm:p-10 text-center cursor-pointer transition-all hover:bg-slate-100/60 dark:hover:bg-slate-800/40 group">
           <input type="file" id="file-input" class="hidden" multiple accept=".ifc,.frag,.json,.pdf,.dwg,.dxf,.rvt,.rfa,.nwc,.nwd,.pln,.xlsx,.bcf" />
@@ -942,10 +945,10 @@
                     } else {
                       userProjects = allP.filter(p => {
                         const members = Array.isArray(p.members) ? p.members : [];
-                        return members.some(m => {
-                          const mEmail = (typeof m === 'string' ? m : (m.email || m.username || '')).toLowerCase().trim();
-                          return mEmail === userEmail;
-                        });
+                        const inMembers = members.some(m => (typeof m === 'string' ? m : (m.email || m.username || '')).toLowerCase().trim() === userEmail);
+                        const inProjAdmins = Array.isArray(p.iso19650?.projectAdmins) && p.iso19650.projectAdmins.some(a => String(a || '').toLowerCase().trim() === userEmail);
+                        const inDelivery = Array.isArray(p.iso19650?.deliveryTeams) && p.iso19650.deliveryTeams.some(dt => (dt.leadEmail && dt.leadEmail.toLowerCase().trim() === userEmail) || (Array.isArray(dt.members) && dt.members.some(m => String(m || '').toLowerCase().trim() === userEmail)) || (Array.isArray(dt.taskTeams) && dt.taskTeams.some(tt => Array.isArray(tt.members) && tt.members.some(m => String(m || '').toLowerCase().trim() === userEmail))));
+                        return inMembers || inProjAdmins || inDelivery;
                       });
                     }
 
@@ -1109,10 +1112,10 @@
             } else if (userEmail) {
               projects = allP.filter(p => {
                 const members = Array.isArray(p.members) ? p.members : [];
-                return members.some(m => {
-                  const mEmail = (typeof m === 'string' ? m : (m.email || m.username || '')).toLowerCase().trim();
-                  return mEmail === userEmail;
-                });
+                const inMembers = members.some(m => (typeof m === 'string' ? m : (m.email || m.username || '')).toLowerCase().trim() === userEmail);
+                const inProjAdmins = Array.isArray(p.iso19650?.projectAdmins) && p.iso19650.projectAdmins.some(a => String(a || '').toLowerCase().trim() === userEmail);
+                const inDelivery = Array.isArray(p.iso19650?.deliveryTeams) && p.iso19650.deliveryTeams.some(dt => (dt.leadEmail && dt.leadEmail.toLowerCase().trim() === userEmail) || (Array.isArray(dt.members) && dt.members.some(m => String(m || '').toLowerCase().trim() === userEmail)) || (Array.isArray(dt.taskTeams) && dt.taskTeams.some(tt => Array.isArray(tt.members) && tt.members.some(m => String(m || '').toLowerCase().trim() === userEmail))));
+                return inMembers || inProjAdmins || inDelivery;
               });
             } else {
               projects = [];
@@ -1271,9 +1274,172 @@
         }
       }
 
+      let _simplifiedSelectedTeam = '';
+
+      function normalizeSimpleTeam(str) {
+        return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+      }
+
+      function isSimplifiedProjectAdmin() {
+        if (isSuperAdmin) return true;
+        if (currentCompany && isCompanyAdmin(currentCompany)) return true;
+        const pAdmins = Array.isArray(currentProject?.iso19650?.projectAdmins) ? currentProject.iso19650.projectAdmins.map(a => String(a || '').toLowerCase().trim()) : [];
+        return Boolean(userEmail && pAdmins.includes(userEmail));
+      }
+
+      function getSimplifiedProjectTeams() {
+        if (!currentProject) return [];
+        const seen = new Map();
+        (currentProject.iso19650?.deliveryTeams || []).forEach(dt => {
+          if (dt && dt.name) {
+            const norm = normalizeSimpleTeam(dt.name);
+            if (!seen.has(norm)) seen.set(norm, dt.name.trim());
+          }
+          if (Array.isArray(dt?.taskTeams)) {
+            dt.taskTeams.forEach(tt => {
+              if (tt && tt.name) {
+                const tNorm = normalizeSimpleTeam(tt.name);
+                if (!seen.has(tNorm)) seen.set(tNorm, tt.name.trim());
+              }
+            });
+          }
+        });
+        (currentProject.equiposDeTarea || []).forEach(et => {
+          if (et && et.name) {
+            const norm = normalizeSimpleTeam(et.name);
+            if (!seen.has(norm)) seen.set(norm, et.name.trim());
+          }
+        });
+        return Array.from(seen.values());
+      }
+
+      function getSimplifiedUserDeliveryTeams() {
+        if (!userEmail || !currentProject) return [];
+        const seen = new Map();
+        (currentProject.iso19650?.deliveryTeams || []).forEach(dt => {
+          const isMember = Array.isArray(dt.members) && dt.members.some(m => String(m || '').toLowerCase().trim() === userEmail);
+          const isLead = dt.leadEmail && dt.leadEmail.toLowerCase().trim() === userEmail;
+          if ((isMember || isLead) && dt.name) {
+            seen.set(normalizeSimpleTeam(dt.name), dt.name.trim());
+          }
+          if (Array.isArray(dt.taskTeams)) {
+            dt.taskTeams.forEach(tt => {
+              if (Array.isArray(tt.members) && tt.members.some(m => String(m || '').toLowerCase().trim() === userEmail)) {
+                if (dt.name) seen.set(normalizeSimpleTeam(dt.name), dt.name.trim());
+                if (tt.name) seen.set(normalizeSimpleTeam(tt.name), tt.name.trim());
+              }
+            });
+          }
+        });
+        (currentProject.equiposDeTarea || []).forEach(et => {
+          if (Array.isArray(et.members) && et.members.some(m => String(m || '').toLowerCase().trim() === userEmail) && et.name) {
+            seen.set(normalizeSimpleTeam(et.name), et.name.trim());
+          }
+        });
+        return Array.from(seen.values());
+      }
+
+      function renderSimplifiedTeamSelector(needsConfirmation = false) {
+        const box = document.getElementById('simplified-team-selector-box');
+        if (!box || !currentProject) return;
+        const isAdminUp = isSimplifiedProjectAdmin();
+        const allTeams = getSimplifiedProjectTeams();
+        const userTeams = getSimplifiedUserDeliveryTeams();
+
+        if (isAdminUp) {
+          if (allTeams.length === 0) {
+            box.classList.add('hidden');
+            return;
+          }
+          box.classList.remove('hidden');
+          const hasPending = selectedUploadQueue.some(i => i.status === 'Esperando equipo' || i.status === 'Listo para subir');
+          box.innerHTML = `
+            <div class="p-3.5 rounded-xl border ${(!_simplifiedSelectedTeam || needsConfirmation) ? 'border-amber-400 bg-amber-50/80 dark:bg-amber-950/40' : 'border-purple-200 dark:border-purple-800/60 bg-purple-50/60 dark:bg-purple-950/30'} flex flex-col gap-3">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="flex items-start sm:items-center gap-2">
+                  <span class="material-symbols-outlined text-purple-600 dark:text-purple-400 text-xl shrink-0">work</span>
+                  <div class="text-left">
+                    <p class="text-xs font-extrabold text-slate-800 dark:text-slate-100">Equipo de Entrega destino <span class="text-rose-500">*</span></p>
+                    <p class="text-[11px] text-slate-600 dark:text-slate-400">Como administrador, indica el equipo al que pertenece esta información.</p>
+                  </div>
+                </div>
+                <select id="simplified-delivery-team-select" onchange="window.setSimplifiedDeliveryTeam(this.value)" class="text-xs font-bold py-2 px-3 rounded-xl border ${!_simplifiedSelectedTeam ? 'border-amber-400 ring-1 ring-amber-400' : 'border-purple-300 dark:border-purple-700'} bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-purple-500 cursor-pointer min-w-[220px]">
+                  <option value="" ${!_simplifiedSelectedTeam ? 'selected' : ''}>-- Seleccionar Equipo (Obligatorio) --</option>
+                  ${allTeams.map(t => `<option value="${escapeHtml(t)}" ${_simplifiedSelectedTeam && normalizeSimpleTeam(_simplifiedSelectedTeam) === normalizeSimpleTeam(t) ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+                </select>
+              </div>
+              ${hasPending && !isUploading ? `
+                <div class="flex justify-end">
+                  <button type="button" id="btn-confirm-team-upload" onclick="window.confirmTeamAndStartSimplifiedUpload()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-extrabold uppercase tracking-wider shadow hover:opacity-90 transition cursor-pointer">
+                    <span class="material-symbols-outlined text-sm">cloud_upload</span>
+                    Confirmar Equipo e Iniciar Subida
+                  </button>
+                </div>
+              ` : ''}
+            </div>`;
+        } else {
+          if (userTeams.length > 0 && !_simplifiedSelectedTeam) {
+            _simplifiedSelectedTeam = userTeams[0];
+          }
+          box.classList.remove('hidden');
+          if (userTeams.length > 1) {
+            box.innerHTML = `
+              <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <span class="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300">
+                  <span class="material-symbols-outlined text-[16px] text-purple-600 dark:text-purple-400">work</span>
+                  En Progreso de tu equipo:
+                </span>
+                <select id="simplified-delivery-team-select" onchange="window.setSimplifiedDeliveryTeam(this.value)" class="text-xs font-bold py-1.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 cursor-pointer">
+                  ${userTeams.map(t => `<option value="${escapeHtml(t)}" ${normalizeSimpleTeam(_simplifiedSelectedTeam) === normalizeSimpleTeam(t) ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+                </select>
+              </div>`;
+          } else {
+            box.innerHTML = `
+              <div class="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 flex items-center justify-between gap-2 text-xs">
+                <span class="flex items-center gap-2 text-slate-600 dark:text-slate-300 font-medium">
+                  <span class="material-symbols-outlined text-[16px] text-amber-500">pending</span>
+                  Esta carga se guardará en el <strong>En Progreso</strong> de tu equipo:
+                </span>
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-200 font-black text-[11px] uppercase tracking-wider">${escapeHtml(userTeams[0] || 'Personal')}</span>
+              </div>`;
+          }
+        }
+      }
+
+      window.setSimplifiedDeliveryTeam = (teamName) => {
+        _simplifiedSelectedTeam = String(teamName || '').trim();
+        selectedUploadQueue.forEach(i => {
+          if (i.status === 'Esperando equipo' || i.status === 'Listo para subir') {
+            i.deliveryTeams = _simplifiedSelectedTeam ? [_simplifiedSelectedTeam] : [];
+          }
+        });
+        renderSimplifiedTeamSelector(false);
+      };
+
+      window.confirmTeamAndStartSimplifiedUpload = () => {
+        const allTeams = getSimplifiedProjectTeams();
+        if (isSimplifiedProjectAdmin() && allTeams.length > 0 && !_simplifiedSelectedTeam) {
+          alert('Por favor selecciona el Equipo de Entrega al que pertenece esta información antes de subir.');
+          const sel = document.getElementById('simplified-delivery-team-select');
+          if (sel) sel.focus();
+          return;
+        }
+        selectedUploadQueue.forEach(i => {
+          if (i.status === 'Esperando equipo') {
+            i.status = 'Listo para subir';
+            i.deliveryTeams = _simplifiedSelectedTeam ? [_simplifiedSelectedTeam] : (allTeams.length === 0 ? ['GENERAL'] : []);
+          }
+        });
+        renderSimplifiedTeamSelector(false);
+        renderUploadQueue();
+        processUploadQueue();
+      };
+
       function selectProyecto(project) {
         currentProject = project;
         window.__noraCurrentProject = project;
+        _simplifiedSelectedTeam = '';
+        renderSimplifiedTeamSelector(false);
 
         // Update Breadcrumbs
         crumbSep2.classList.remove('hidden');
@@ -1434,20 +1600,36 @@
           const currentVer = matchingExisting ? (matchingExisting.version || 'v1.0') : 'v1.0';
           const targetVersion = isReplacement ? calculateNextVersion(currentVer) : 'v1.0';
 
+          const _isAdminSel = isSimplifiedProjectAdmin();
+          const _allProjTeams = getSimplifiedProjectTeams();
+          const _uTeams = getSimplifiedUserDeliveryTeams();
+          const _assignedTeams = _isAdminSel
+            ? (_simplifiedSelectedTeam ? [_simplifiedSelectedTeam] : (_allProjTeams.length === 0 ? ['GENERAL'] : []))
+            : (_simplifiedSelectedTeam ? [_simplifiedSelectedTeam] : (_uTeams.length > 0 ? [_uTeams[0]] : ['GENERAL']));
+          const _needsTeamChoice = _isAdminSel && _allProjTeams.length > 0 && _assignedTeams.length === 0;
+
           selectedUploadQueue.push({
             id: Date.now() + Math.random(),
             file: file,
             name: file.name,
             size: file.size,
             progress: 0,
-            status: 'Listo para subir',
+            status: _needsTeamChoice ? 'Esperando equipo' : 'Listo para subir',
             isReplacement: isReplacement,
             existingFile: matchingExisting,
-            targetVersion: targetVersion
+            targetVersion: targetVersion,
+            deliveryTeams: _assignedTeams
           });
         });
 
+        const _hasWaitingTeam = selectedUploadQueue.some(i => i.status === 'Esperando equipo');
         renderUploadQueue();
+        if (_hasWaitingTeam) {
+          renderSimplifiedTeamSelector(true);
+          const sel = document.getElementById('simplified-delivery-team-select');
+          if (sel) sel.focus();
+          return;
+        }
         // Iniciar la subida de inmediato automáticamente (sin segundo clic)
         processUploadQueue();
       }
@@ -1602,6 +1784,7 @@
                 version: item.targetVersion,
                 originalFileId: item.existingFile.originalFileId || item.existingFile.fileId,
                 status: item.existingFile.status || 'EN_PROGRESO',
+                deliveryTeams: (item && Array.isArray(item.deliveryTeams) && item.deliveryTeams.length > 0) ? item.deliveryTeams : (item.existingFile.deliveryTeams || getSimplifiedUserDeliveryTeams()),
                 folderId: ds.driveFolderId || '',
                 driveFolderName: ds.driveFolderName || currentProject.name
               });
@@ -1663,7 +1846,7 @@
                 fileType: fileType,
                 changedBy: userAccount ? (userAccount.name || '') : '',
                 changedByEmail: userAccount ? (userAccount.email || userAccount.username || '') : '',
-                deliveryTeams: [],
+                deliveryTeams: (item && Array.isArray(item.deliveryTeams) && item.deliveryTeams.length > 0) ? item.deliveryTeams : getSimplifiedUserDeliveryTeams(),
                 skipStatusRegister: item.isReplacement ? true : false,
                 isVersionUpload: item.isReplacement ? true : false,
                 targetVersion: item.targetVersion || '',
@@ -1739,6 +1922,7 @@
                   fileType: fileType,
                   changedBy: userAccount ? (userAccount.name || '') : '',
                   changedByEmail: userAccount ? (userAccount.email || userAccount.username || '') : '',
+                  deliveryTeams: (item && Array.isArray(item.deliveryTeams) && item.deliveryTeams.length > 0) ? item.deliveryTeams : getSimplifiedUserDeliveryTeams(),
                   folderId: ds.driveFolderId || '',
                   driveFolderName: ds.driveFolderName || currentProject.name,
                   skipStatusRegister: item.isReplacement ? true : false
@@ -1791,6 +1975,7 @@
           comments: `Reemplazo automático (${params.version}) desde Carga Simplificada`,
           changedBy: userAccount ? (userAccount.name || '') : '',
           changedByEmail: userAccount ? (userAccount.email || userAccount.username || '') : '',
+          deliveryTeams: (params.deliveryTeams && params.deliveryTeams.length > 0) ? params.deliveryTeams : getSimplifiedUserDeliveryTeams(),
           originalFileId: params.originalFileId,
           folderId: params.folderId,
           driveFolderName: params.driveFolderName

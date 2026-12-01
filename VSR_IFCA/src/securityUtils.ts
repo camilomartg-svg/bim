@@ -117,11 +117,12 @@ export const getUserEffectivePermissions = (
   const superAdmins = ['imagina3ddesign@gmail.com', 'mcmartinezg@unal.edu.co'];
   const isSuperAdmin = superAdmins.includes(email) || currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'SUPER_ADMINISTRADOR';
 
+  const effectiveCompanyId = currentCompany?.id || companyId || '';
   const companyAdmins = Array.isArray(currentCompany?.admins) ? currentCompany.admins.map((a: string) => a.toLowerCase().trim()) : [];
   const memberMatch = Array.isArray(currentCompany?.members) ? currentCompany.members.find((m: any) => m.email && m.email.toLowerCase().trim() === email) : null;
   const isMemberAdmin = memberMatch && (memberMatch.role === 'ADMINISTRADOR_EMPRESA' || memberMatch.role === 'ADMINISTRADOR');
 
-  const isCompanyAdmin = isSuperAdmin || companyAdmins.includes(email) || isMemberAdmin || (currentUser.adminEmpresaId && currentUser.adminEmpresaId === companyId && (currentUser.role === 'ADMINISTRADOR_EMPRESA' || currentUser.role === 'SUPER_ADMINISTRADOR' || currentUser.role === 'SUPER_ADMIN'));
+  const isCompanyAdmin = isSuperAdmin || companyAdmins.includes(email) || isMemberAdmin || (Boolean(effectiveCompanyId) && currentUser.adminEmpresaId === effectiveCompanyId && (currentUser.role === 'ADMINISTRADOR_EMPRESA' || currentUser.role === 'ADMINISTRADOR'));
 
   const projectAdmins = Array.isArray(activeProject?.iso19650?.projectAdmins)
     ? activeProject.iso19650.projectAdmins.map((a: string) => a.toLowerCase().trim())
@@ -359,7 +360,16 @@ export const getUserDeliveryTeams = (email: string, activeProject: any): string[
     const isMember = Array.isArray(dt.members) && dt.members.map((m: string) => m.toLowerCase().trim()).includes(cleanEmail);
     const isLead = dt.leadEmail && dt.leadEmail.toLowerCase().trim() === cleanEmail;
     if (isMember || isLead) {
-      teams.push(dt.name.toUpperCase().trim());
+      if (!teams.includes(dt.name.toUpperCase().trim())) teams.push(dt.name.toUpperCase().trim());
+    }
+    if (Array.isArray(dt.taskTeams)) {
+      dt.taskTeams.forEach((tt: any) => {
+        const isTaskMember = Array.isArray(tt.members) && tt.members.map((m: string) => m.toLowerCase().trim()).includes(cleanEmail);
+        if (isTaskMember) {
+          if (!teams.includes(dt.name.toUpperCase().trim())) teams.push(dt.name.toUpperCase().trim());
+          if (tt.name && !teams.includes(tt.name.toUpperCase().trim())) teams.push(tt.name.toUpperCase().trim());
+        }
+      });
     }
   });
 
@@ -470,11 +480,12 @@ export const isUserAuthorizedForFile = (
   const superAdmins = ['imagina3ddesign@gmail.com', 'mcmartinezg@unal.edu.co'];
   const isSuperAdmin = superAdmins.includes(email) || currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'SUPER_ADMINISTRADOR';
 
+  const effectiveCompanyId = currentCompany?.id || companyId || '';
   const companyAdmins = Array.isArray(currentCompany?.admins) ? currentCompany.admins.map((a: string) => a.toLowerCase().trim()) : [];
   const memberMatch = Array.isArray(currentCompany?.members) ? currentCompany.members.find((m: any) => m.email && m.email.toLowerCase().trim() === email) : null;
   const isMemberAdmin = memberMatch && (memberMatch.role === 'ADMINISTRADOR_EMPRESA' || memberMatch.role === 'ADMINISTRADOR');
 
-  const isCompanyAdmin = isSuperAdmin || companyAdmins.includes(email) || isMemberAdmin || (currentUser.adminEmpresaId && currentUser.adminEmpresaId === companyId && (currentUser.role === 'ADMINISTRADOR_EMPRESA' || currentUser.role === 'SUPER_ADMINISTRADOR' || currentUser.role === 'SUPER_ADMIN'));
+  const isCompanyAdmin = isSuperAdmin || companyAdmins.includes(email) || isMemberAdmin || (Boolean(effectiveCompanyId) && currentUser.adminEmpresaId === effectiveCompanyId && (currentUser.role === 'ADMINISTRADOR_EMPRESA' || currentUser.role === 'ADMINISTRADOR'));
 
   const projectAdmins = Array.isArray(activeProject?.iso19650?.projectAdmins)
     ? activeProject.iso19650.projectAdmins.map((a: string) => a.toLowerCase().trim())

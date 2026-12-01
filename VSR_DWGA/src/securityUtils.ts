@@ -242,9 +242,17 @@ export const getUserDeliveryTeams = (email: string, activeProject: any): string[
     }
   });
 
-  // Si el usuario está designado en memberBranches como 'delivery'
+  // Verificar si el usuario pertenece a la rama receptora (para evitar asignarle equipos de entrega por fallback)
   const branch = activeProject.iso19650?.memberBranches?.[cleanEmail];
-  if (branch === 'delivery') {
+  const receiverTeams = activeProject.iso19650?.receiverTeams || [];
+  const isReceiver = branch === 'receiver' || receiverTeams.some((rt: any) => {
+    const isMember = Array.isArray(rt.members) && rt.members.map((m: string) => m.toLowerCase().trim()).includes(cleanEmail);
+    const isLead = rt.leadEmail && rt.leadEmail.toLowerCase().trim() === cleanEmail;
+    return isMember || isLead;
+  });
+
+  // Si el usuario está designado en memberBranches como 'delivery'
+  if (branch === 'delivery' && !isReceiver) {
     if (teams.size === 0) {
       deliveryTeams.forEach((dt: any) => {
         teams.add(dt.name.toUpperCase().trim());
@@ -252,8 +260,8 @@ export const getUserDeliveryTeams = (email: string, activeProject: any): string[
     }
   }
 
-  // Si el usuario es miembro del proyecto y no tiene equipo específico asignado
-  if (teams.size === 0 && Array.isArray(activeProject.members)) {
+  // Si el usuario es miembro del proyecto sin equipo específico asignado (y no es receptor)
+  if (teams.size === 0 && !isReceiver && Array.isArray(activeProject.members)) {
     const isProjectMember = activeProject.members.some((m: any) => {
       const mEmail = (typeof m === 'string' ? m : m?.email || '').toLowerCase().trim();
       return mEmail === cleanEmail;
@@ -457,11 +465,12 @@ export const isUserAuthorizedForFile = (
   const superAdmins = ['imagina3ddesign@gmail.com', 'mcmartinezg@unal.edu.co'];
   const isSuperAdmin = superAdmins.includes(email) || currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'SUPER_ADMINISTRADOR';
 
+  const effectiveCompanyId = currentCompany?.id || companyId || '';
   const companyAdmins = Array.isArray(currentCompany?.admins) ? currentCompany.admins.map((a: string) => a.toLowerCase().trim()) : [];
   const memberMatch = Array.isArray(currentCompany?.members) ? currentCompany.members.find((m: any) => m.email && m.email.toLowerCase().trim() === email) : null;
   const isMemberAdmin = memberMatch && (memberMatch.role === 'ADMINISTRADOR_EMPRESA' || memberMatch.role === 'ADMINISTRADOR');
 
-  const isCompanyAdmin = isSuperAdmin || companyAdmins.includes(email) || isMemberAdmin || (currentUser.adminEmpresaId && currentUser.adminEmpresaId === companyId && (currentUser.role === 'ADMINISTRADOR_EMPRESA' || currentUser.role === 'SUPER_ADMINISTRADOR' || currentUser.role === 'SUPER_ADMIN'));
+  const isCompanyAdmin = isSuperAdmin || companyAdmins.includes(email) || isMemberAdmin || (Boolean(effectiveCompanyId) && currentUser.adminEmpresaId === effectiveCompanyId && (currentUser.role === 'ADMINISTRADOR_EMPRESA' || currentUser.role === 'ADMINISTRADOR'));
 
   const projectAdmins = Array.isArray(activeProject?.iso19650?.projectAdmins)
     ? activeProject.iso19650.projectAdmins.map((a: string) => a.toLowerCase().trim())

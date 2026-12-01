@@ -14,7 +14,6 @@
     <meta name="theme-color" content="#2b2b2b" />
     <meta name="application-name" content="nora CDE" />
     <meta name="apple-mobile-web-app-title" content="nora CDE" />
-    <link rel="icon" href="https://i.postimg.cc/tR3YSryT/LOGO-NORA-NEGRO.png" type="image/png">
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="x-app-version" data-app="portal" content="20260802-01" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -59,8 +58,8 @@
         href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
         rel="stylesheet" />
     <link rel="manifest" href="portal.webmanifest">
-    <link rel="icon" href="https://i.postimg.cc/1STwzTjp/LOGO-NORA-NEGRO.png" type="image/png">
-    <link rel="shortcut icon" href="https://i.postimg.cc/W3trgjZX/FAVICON-NORA-NEGRO.png" type="image/png">
+    <link rel="icon" type="image/png" href="https://i.postimg.cc/W3trgjZX/FAVICON-NORA-NEGRO.png" />
+  <link rel="shortcut icon" type="image/png" href="https://i.postimg.cc/W3trgjZX/FAVICON-NORA-NEGRO.png" />
     <link rel="apple-touch-icon" href="assets/icons/portal-bim-apple-touch.png">
     <style>
         body {
@@ -499,16 +498,28 @@
                     const userEmail = userAccount.username.toLowerCase().trim();
                     const inAdmins = Array.isArray(currentEmpresaData.admins) && currentEmpresaData.admins.some(a => a.toLowerCase().trim() === userEmail);
                     const inMembersAdmin = Array.isArray(currentEmpresaData.members) && currentEmpresaData.members.some(m => m.email && m.email.toLowerCase().trim() === userEmail && (m.role === 'ADMINISTRADOR_EMPRESA' || m.role === 'ADMINISTRADOR'));
-                    isCompanyAdminForCurrent = inAdmins || inMembersAdmin;
+                    const isAssignedAdmin = Boolean(userAccount.adminEmpresaId && currentEmpresaData.id && userAccount.adminEmpresaId === currentEmpresaData.id && (userAccount.role === 'ADMINISTRADOR_EMPRESA' || userAccount.role === 'ADMINISTRADOR'));
+                    isCompanyAdminForCurrent = inAdmins || inMembersAdmin || isAssignedAdmin;
                 }
 
                 if (userAccount) {
-                    const userEmail = userAccount.username.toLowerCase().trim();
-                    const isGlobalSuperAdmin = userAccount.role === 'SUPER_ADMINISTRADOR' || userEmail === 'imagina3ddesign@gmail.com';
+                    const userEmail = (userAccount.username || userAccount.email || '').toLowerCase().trim();
+                    const isGlobalSuperAdmin = userAccount.role === 'SUPER_ADMINISTRADOR' || userAccount.role === 'SUPER_ADMIN' || userEmail === 'imagina3ddesign@gmail.com' || userEmail === 'mcmartinezg@unal.edu.co';
                     if (!isGlobalSuperAdmin && !isCompanyAdminForCurrent) {
-                        filteredProjects = filteredProjects.filter(p => 
-                            p.members && p.members.some(m => (typeof m === 'string' ? m : m.email || '').toLowerCase().trim() === userEmail)
-                        );
+                        filteredProjects = filteredProjects.filter(p => {
+                            const inMembers = Array.isArray(p.members) && p.members.some(m => (typeof m === 'string' ? m : m.email || '').toLowerCase().trim() === userEmail);
+                            const inProjectAdmins = Array.isArray(p.iso19650?.projectAdmins) && p.iso19650.projectAdmins.some(a => String(a || '').toLowerCase().trim() === userEmail);
+                            const inDelivery = Array.isArray(p.iso19650?.deliveryTeams) && p.iso19650.deliveryTeams.some(dt =>
+                                (dt.leadEmail && dt.leadEmail.toLowerCase().trim() === userEmail) ||
+                                (Array.isArray(dt.members) && dt.members.some(m => String(m || '').toLowerCase().trim() === userEmail)) ||
+                                (Array.isArray(dt.taskTeams) && dt.taskTeams.some(tt => Array.isArray(tt.members) && tt.members.some(m => String(m || '').toLowerCase().trim() === userEmail)))
+                            );
+                            const inReceiver = Array.isArray(p.iso19650?.receiverTeams) && p.iso19650.receiverTeams.some(rt =>
+                                (rt.leadEmail && rt.leadEmail.toLowerCase().trim() === userEmail) ||
+                                (Array.isArray(rt.members) && rt.members.some(m => String(m || '').toLowerCase().trim() === userEmail))
+                            );
+                            return inMembers || inProjectAdmins || inDelivery || inReceiver;
+                        });
                     }
                 } else {
                     filteredProjects = []; // Sin sesión, no ve proyectos

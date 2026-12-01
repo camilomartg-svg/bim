@@ -154,6 +154,9 @@
           </div>
         </div>
 
+        <!-- Delivery Team Assignment Banner (Auto for members, Required for Admins) -->
+        <div id="upload-team-banner" class="mt-4 hidden"></div>
+
         <!-- Global Status Bar (Only visible during multi-upload) -->
         <div id="global-status-container" class="mt-6 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/40 dark:bg-slate-900/40 hidden">
           <div class="flex justify-between items-center text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
@@ -385,6 +388,7 @@
                 <th class="py-3.5 px-4 w-36 whitespace-nowrap">Estado</th>
                 <th class="py-3.5 px-4 w-44 whitespace-nowrap">Fecha</th>
                 <th class="py-3.5 px-4 w-48 whitespace-nowrap">Responsable</th>
+                <th id="th-equipo-tarea" class="py-3.5 px-4 w-52 whitespace-nowrap hidden">Equipo de Tarea</th>
                 <th class="py-3.5 px-4 text-right whitespace-nowrap">Acciones</th>
               </tr>
             </thead>
@@ -946,6 +950,7 @@
       const scountSubDwgs = document.getElementById('scount-sub-dwgs');
       const wipTeamsBar = document.getElementById('wip-teams-bar');
       let _activeWipTeamFilter = 'ALL';
+      let _adminSelectedUploadTeam = ''; // Obligatorio para Super Admin, Admin Empresa y Admin Proyecto al subir
       
       const driveFilesContainer = document.getElementById('drive-files-container');
       const listLoading = document.getElementById('list-loading');
@@ -1220,7 +1225,23 @@
           }
         }
 
-        projectSelect.innerHTML = projects.map(p => `<option value="${p.slug || slugify(p.name)}" ${p.slug === activeProject.slug ? 'selected' : ''}>${p.name}</option>`).join('');
+        const _uEmailInit = (userAccount?.username || userAccount?.email || userAccount?.userAccount || '').toLowerCase().trim();
+        const _superAdminsInit = ['imagina3ddesign@gmail.com', 'mcmartinezg@unal.edu.co'];
+        const _isSuperInit = Boolean(userAccount && (_superAdminsInit.includes(_uEmailInit) || userAccount.role === 'SUPER_ADMIN' || userAccount.role === 'SUPER_ADMINISTRADOR'));
+        const _effCompIdInit = currentCompany?.id || companyId || '';
+        const _compAdminsInit = Array.isArray(currentCompany?.admins) ? currentCompany.admins.map(a => String(a || '').toLowerCase().trim()) : [];
+        const _compMemInit = Array.isArray(currentCompany?.members) ? currentCompany.members.find(m => m.email && m.email.toLowerCase().trim() === _uEmailInit) : null;
+        const _isCompAdminInit = Boolean(_isSuperInit || _compAdminsInit.includes(_uEmailInit) || (_compMemInit && (_compMemInit.role === 'ADMINISTRADOR_EMPRESA' || _compMemInit.role === 'ADMINISTRADOR')) || (userAccount && _effCompIdInit && userAccount.adminEmpresaId === _effCompIdInit && (userAccount.role === 'ADMINISTRADOR_EMPRESA' || userAccount.role === 'ADMINISTRADOR')));
+        const visibleProjectsForSelect = _isCompAdminInit ? projects : projects.filter(p => {
+          if (!_uEmailInit) return false;
+          const inM = Array.isArray(p.members) && p.members.some(m => (typeof m === 'string' ? m : m?.email || '').toLowerCase().trim() === _uEmailInit);
+          const inPA = Array.isArray(p.iso19650?.projectAdmins) && p.iso19650.projectAdmins.some(a => String(a || '').toLowerCase().trim() === _uEmailInit);
+          const inDT = Array.isArray(p.iso19650?.deliveryTeams) && p.iso19650.deliveryTeams.some(dt => (dt.leadEmail && dt.leadEmail.toLowerCase().trim() === _uEmailInit) || (Array.isArray(dt.members) && dt.members.some(m => String(m || '').toLowerCase().trim() === _uEmailInit)) || (Array.isArray(dt.taskTeams) && dt.taskTeams.some(tt => Array.isArray(tt.members) && tt.members.some(m => String(m || '').toLowerCase().trim() === _uEmailInit))));
+          const inRT = Array.isArray(p.iso19650?.receiverTeams) && p.iso19650.receiverTeams.some(rt => (rt.leadEmail && rt.leadEmail.toLowerCase().trim() === _uEmailInit) || (Array.isArray(rt.members) && rt.members.some(m => String(m || '').toLowerCase().trim() === _uEmailInit)));
+          return inM || inPA || inDT || inRT;
+        });
+        const selectProjectsList = visibleProjectsForSelect.length > 0 ? visibleProjectsForSelect : [activeProject];
+        projectSelect.innerHTML = selectProjectsList.map(p => `<option value="${p.slug || slugify(p.name)}" ${p.slug === activeProject.slug ? 'selected' : ''}>${p.name}</option>`).join('');
         
         projectSelect.addEventListener('change', async (e) => {
           const selectedSlug = e.target.value;
@@ -1239,8 +1260,10 @@
               }
             };
             _visibilityPreviewTeam = null;
+            _adminSelectedUploadTeam = '';
             updateProjectUI();
             await hydrateProjectTeams();
+            renderUploadTeamBanner();
             try {
               renderFileVisibilityConfigPanel();
             } catch (errPanel) {
@@ -1317,9 +1340,10 @@
           const memberMatch = Array.isArray(currentCompany?.members) ? currentCompany.members.find(m => m.email && m.email.toLowerCase().trim() === email) : null;
           const isMemberAdmin = memberMatch && (memberMatch.role === 'ADMINISTRADOR_EMPRESA' || memberMatch.role === 'ADMINISTRADOR');
 
+          const effectiveCompanyId = currentCompany?.id || companyId || '';
           const isCompanyAdmin = isSuperAdmin || companyAdmins.includes(email) || isMemberAdmin ||
-            (currentUser.adminEmpresaId && currentUser.adminEmpresaId === companyId &&
-             (currentUser.role === 'ADMINISTRADOR_EMPRESA' || currentUser.role === 'SUPER_ADMINISTRADOR' || currentUser.role === 'SUPER_ADMIN'));
+            (Boolean(effectiveCompanyId) && currentUser.adminEmpresaId === effectiveCompanyId &&
+             (currentUser.role === 'ADMINISTRADOR_EMPRESA' || currentUser.role === 'ADMINISTRADOR'));
 
           const projectAdmins = Array.isArray(activeProject?.iso19650?.projectAdmins)
             ? activeProject.iso19650.projectAdmins.map(a => a.toLowerCase().trim())
@@ -1453,6 +1477,15 @@
             const isLead = dt.leadEmail && dt.leadEmail.toLowerCase().trim() === cleanEmail;
             if (isMember || isLead) {
               teams.push(dt.name);
+            }
+            if (Array.isArray(dt.taskTeams)) {
+              dt.taskTeams.forEach(tt => {
+                const isTaskMem = Array.isArray(tt.members) && tt.members.map(m => m.toLowerCase().trim()).includes(cleanEmail);
+                if (isTaskMem) {
+                  if (dt.name) teams.push(dt.name);
+                  if (tt.name) teams.push(tt.name);
+                }
+              });
             }
           });
 
@@ -1627,6 +1660,22 @@
                 leadEmail: dt.leadEmail || '',
                 members: Array.isArray(dt.members) ? [...dt.members] : [],
                 type: 'task'
+              });
+            }
+            if (Array.isArray(dt.taskTeams)) {
+              dt.taskTeams.forEach(tt => {
+                if (!tt.name) return;
+                const tNorm = normalizeTeamName(tt.name);
+                if (!taskMap.has(tNorm)) {
+                  taskMap.set(tNorm, {
+                    id: tt.id || `tt-${tNorm.toLowerCase()}`,
+                    name: tt.name.trim(),
+                    leadEmail: (tt.members && tt.members[0]) || dt.leadEmail || '',
+                    members: Array.isArray(tt.members) ? [...tt.members] : [],
+                    parentDeliveryTeam: dt.name.trim(),
+                    type: 'task'
+                  });
+                }
               });
             }
           });
@@ -2502,12 +2551,13 @@
           renderDriveFilesTable();
         }
 
-        if (projects.length > 1) {
+        if (selectProjectsList.length > 1) {
           projectSelectContainer.classList.remove('hidden');
         }
 
         updateProjectUI();
         await hydrateProjectTeams();
+        renderUploadTeamBanner();
         try {
           renderFileVisibilityConfigPanel();
         } catch (errPanel) {
@@ -3057,14 +3107,22 @@
         });
 
         const { taskTeams: availTaskTeams } = getAllProjectTeams();
+        const uploadPrivs = getUserRolePrivileges();
+        const isUploaderAdmin = uploadPrivs.isSuperAdmin || uploadPrivs.isCompanyAdmin || uploadPrivs.isProjectAdmin;
+        const uploaderUserTeams = resolveCurrentUserDeliveryTeams();
+        renderUploadTeamBanner();
 
         selectedFilesList.innerHTML = selectedFiles.map(fileObj => {
           const ext = fileObj.file.name.split('.').pop().toLowerCase();
-          const autoTeams = fileObj.deliveryTeams || getFileDeliveryTeams({ name: fileObj.file.name, folder: 'General' });
-          const defTeam = (autoTeams && autoTeams.length > 0 && !autoTeams.includes('GENERAL'))
-            ? autoTeams[0]
-            : (availTaskTeams[0] ? availTaskTeams[0].name : 'General');
-          if (!fileObj.deliveryTeams) fileObj.deliveryTeams = [defTeam];
+          if (isUploaderAdmin) {
+            if (!fileObj.deliveryTeams) {
+              fileObj.deliveryTeams = _adminSelectedUploadTeam ? [_adminSelectedUploadTeam] : (availTaskTeams.length === 0 ? ['GENERAL'] : []);
+            }
+          } else {
+            if (!fileObj.deliveryTeams || fileObj.deliveryTeams.length === 0) {
+              fileObj.deliveryTeams = uploaderUserTeams.length > 0 ? [uploaderUserTeams[0]] : ['GENERAL'];
+            }
+          }
           const freshExistingMatch = fileObj.existingFile || findExistingProjectFile(fileObj.file.name);
           if (freshExistingMatch) {
             fileObj.isReplacement = true;
@@ -3135,15 +3193,36 @@
               ` : ''}
 
               <!-- Delivery Team Selector for WIP Upload -->
-              <div class="mb-2 p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-2">
-                <span class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-[14px] text-purple-600 dark:text-purple-400">work</span>
-                  Equipo de Entrega:
-                </span>
-                <select onchange="window.setQueueItemTeam(${fileObj.id}, this.value)" class="text-xs font-bold py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-purple-500 cursor-pointer">
-                  ${availTaskTeams.map(t => `<option value="${escapeHtml(t.name)}" ${fileObj.deliveryTeams && fileObj.deliveryTeams[0] === t.name ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
-                </select>
-              </div>
+              ${isUploaderAdmin ? `
+                <div class="mb-2 p-2 rounded-lg ${(!fileObj.deliveryTeams || !fileObj.deliveryTeams[0]) && availTaskTeams.length > 0 ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/80'} border flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[14px] text-purple-600 dark:text-purple-400">work</span>
+                    Equipo de Entrega <span class="text-rose-500">*</span>:
+                  </span>
+                  <select data-queue-team-select="${fileObj.id}" onchange="window.setQueueItemTeam(${fileObj.id}, this.value)" class="text-xs font-bold py-1 px-2.5 rounded-lg border ${(!fileObj.deliveryTeams || !fileObj.deliveryTeams[0]) && availTaskTeams.length > 0 ? 'border-amber-400 ring-1 ring-amber-400' : 'border-slate-200 dark:border-slate-700'} bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-purple-500 cursor-pointer">
+                    <option value="" ${(!fileObj.deliveryTeams || !fileObj.deliveryTeams[0]) ? 'selected' : ''}>-- Seleccionar Equipo (Obligatorio) --</option>
+                    ${availTaskTeams.map(t => `<option value="${escapeHtml(t.name)}" ${fileObj.deliveryTeams && fileObj.deliveryTeams[0] && normalizeTeamName(fileObj.deliveryTeams[0]) === normalizeTeamName(t.name) ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                  </select>
+                </div>
+              ` : (uploaderUserTeams.length > 1 ? `
+                <div class="mb-2 p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[14px] text-purple-600 dark:text-purple-400">work</span>
+                    Tu Equipo (En Progreso):
+                  </span>
+                  <select onchange="window.setQueueItemTeam(${fileObj.id}, this.value)" class="text-xs font-bold py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:ring-1 focus:ring-purple-500 cursor-pointer">
+                    ${uploaderUserTeams.map(tName => `<option value="${escapeHtml(tName)}" ${fileObj.deliveryTeams && fileObj.deliveryTeams[0] && normalizeTeamName(fileObj.deliveryTeams[0]) === normalizeTeamName(tName) ? 'selected' : ''}>${escapeHtml(tName)}</option>`).join('')}
+                  </select>
+                </div>
+              ` : `
+                <div class="mb-2 px-2.5 py-1.5 rounded-lg bg-purple-50/70 dark:bg-purple-950/30 border border-purple-200/70 dark:border-purple-800/50 flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold text-purple-800 dark:text-purple-200 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[14px] text-purple-600 dark:text-purple-400">work</span>
+                    Se guardará en En Progreso de:
+                  </span>
+                  <span class="text-[11px] font-black uppercase tracking-wider text-purple-900 dark:text-purple-100">${escapeHtml((fileObj.deliveryTeams && fileObj.deliveryTeams[0]) || 'Tu espacio En Progreso')}</span>
+                </div>
+              `)}
 
               ${isIfcFile ? `
                 <div class="mb-2.5 flex items-center justify-between gap-2 bg-indigo-50/80 dark:bg-indigo-950/50 p-2 rounded-lg border border-indigo-100 dark:border-indigo-900/60">
@@ -3271,6 +3350,10 @@
         const ext = getFileExtension(filename);
         const fileType = resolveUploadFileType(ext);
 
+        const effectiveDeliveryTeams = (fileObj && Array.isArray(fileObj.deliveryTeams) && fileObj.deliveryTeams.filter(Boolean).length > 0)
+          ? fileObj.deliveryTeams.filter(Boolean)
+          : resolveCurrentUserDeliveryTeams();
+
         const initPayload = {
           action: 'initResumableUpload',
           folderId: (ds.driveFolderId && String(ds.driveFolderId).trim().length > 15) ? ds.driveFolderId.trim() : '',
@@ -3278,7 +3361,10 @@
           project: activeProject.slug || slugify(activeProject.name),
           filename: filename,
           contentType: contentType,
-          totalBytes: fileOrBlob.size
+          totalBytes: fileOrBlob.size,
+          changedBy: userAccount ? (userAccount.name || '') : '',
+          changedByEmail: userAccount ? (userAccount.email || userAccount.username || '') : '',
+          deliveryTeams: effectiveDeliveryTeams
         };
 
         // 1. Init Session with retry (up to 4 attempts)
@@ -3351,7 +3437,7 @@
             jsonId: (fileObj && fileObj.jsonId) || '',
             changedBy: userAccount ? (userAccount.name || '') : '',
             changedByEmail: userAccount ? (userAccount.email || userAccount.username || '') : '',
-            deliveryTeams: resolveCurrentUserDeliveryTeams(),
+            deliveryTeams: effectiveDeliveryTeams,
             folderId: (ds.driveFolderId && String(ds.driveFolderId).trim().length > 15) ? ds.driveFolderId.trim() : '',
             driveFolderName: driveFolderName,
             skipStatusRegister: (fileObj && fileObj.isReplacement) ? true : false,
@@ -3430,7 +3516,7 @@
           fileType: fileType,
           changedBy: userAccount ? (userAccount.name || '') : '',
           changedByEmail: userAccount ? (userAccount.email || userAccount.username || '') : '',
-          deliveryTeams: resolveCurrentUserDeliveryTeams()
+          deliveryTeams: (fileObj && Array.isArray(fileObj.deliveryTeams) && fileObj.deliveryTeams.filter(Boolean).length > 0) ? fileObj.deliveryTeams.filter(Boolean) : resolveCurrentUserDeliveryTeams()
         };
 
         const res = await fetch(scriptUrl, {
@@ -3544,6 +3630,23 @@
           return;
         }
 
+        // Validación obligatoria: Super Admin, Admin de Empresa y Admin de Proyecto deben indicar el Equipo de Entrega
+        const _upPrivs = getUserRolePrivileges();
+        const _isAdminUploader = _upPrivs.isSuperAdmin || _upPrivs.isCompanyAdmin || _upPrivs.isProjectAdmin;
+        const { taskTeams: _projTaskTeams } = getAllProjectTeams();
+        if (_isAdminUploader && _projTaskTeams.length > 0) {
+          const missingTeamItem = selectedFiles.find(f => !Array.isArray(f.deliveryTeams) || !f.deliveryTeams.filter(Boolean).length);
+          if (missingTeamItem) {
+            alert('Como administrador, debes indicar el Equipo de Entrega al que pertenece la información antes de iniciar la subida.');
+            const selEl = document.getElementById('admin-upload-delivery-team') || document.querySelector(`[data-queue-team-select="${missingTeamItem.id}"]`);
+            if (selEl) {
+              selEl.focus();
+              selEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            return;
+          }
+        }
+
         recheckSelectedFilesReplacements();
         isUploading = true;
         uploadBtn.disabled = true;
@@ -3635,7 +3738,7 @@
                       status: existingFrag.status || 'EN_PROGRESO',
                       version: nextVer,
                       comments: `Actualización automática: reemplazo de modelo IFC/FRAG (${nextVer})`,
-                      deliveryTeams: existingFrag.deliveryTeams || resolveCurrentUserDeliveryTeams(),
+                      deliveryTeams: (fileObj.deliveryTeams && fileObj.deliveryTeams.filter(Boolean).length > 0) ? fileObj.deliveryTeams.filter(Boolean) : (existingFrag.deliveryTeams || resolveCurrentUserDeliveryTeams()),
                       originalFileId: existingFrag.originalFileId || existingFrag.fileId,
                       type: 'model',
                       uploadedFileId: fragFileId
@@ -3657,7 +3760,7 @@
                       status: existingIfc.status || 'EN_PROGRESO',
                       version: nextVer,
                       comments: `Actualización automática: reemplazo de archivo IFC (${nextVer})`,
-                      deliveryTeams: existingIfc.deliveryTeams || resolveCurrentUserDeliveryTeams(),
+                      deliveryTeams: (fileObj.deliveryTeams && fileObj.deliveryTeams.filter(Boolean).length > 0) ? fileObj.deliveryTeams.filter(Boolean) : (existingIfc.deliveryTeams || resolveCurrentUserDeliveryTeams()),
                       originalFileId: existingIfc.originalFileId || existingIfc.fileId,
                       type: 'model',
                       uploadedFileId: ifcFileId
@@ -3703,7 +3806,7 @@
                     status: existingFile?.status || 'EN_PROGRESO',
                     version: nextVer,
                     comments: `Actualización automática: archivo reemplazado (${nextVer})`,
-                    deliveryTeams: existingFile?.deliveryTeams || resolveCurrentUserDeliveryTeams(),
+                    deliveryTeams: (fileObj.deliveryTeams && fileObj.deliveryTeams.filter(Boolean).length > 0) ? fileObj.deliveryTeams.filter(Boolean) : (existingFile?.deliveryTeams || resolveCurrentUserDeliveryTeams()),
                     originalFileId: existingFile?.originalFileId || existingFile?.fileId || uploadResult.fileId,
                     type: existingFile?.type || resolveUploadFileType(ext),
                     uploadedFileId: uploadResult.fileId
@@ -4233,10 +4336,124 @@
         renderDriveFilesTable();
       };
 
+      function renderUploadTeamBanner() {
+        const banner = document.getElementById('upload-team-banner');
+        if (!banner || !activeProject) return;
+        const privs = getUserRolePrivileges();
+        const isAdminUp = privs.isSuperAdmin || privs.isCompanyAdmin || privs.isProjectAdmin;
+        const { taskTeams } = getAllProjectTeams();
+        if (isAdminUp) {
+          if (!taskTeams || taskTeams.length === 0) {
+            banner.classList.add('hidden');
+            return;
+          }
+          banner.classList.remove('hidden');
+          banner.innerHTML = `
+            <div class="p-3.5 rounded-xl border ${!_adminSelectedUploadTeam ? 'border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-950/30' : 'border-purple-200 dark:border-purple-800/60 bg-purple-50/60 dark:bg-purple-950/30'} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-start sm:items-center gap-2.5">
+                <span class="material-symbols-outlined text-purple-600 dark:text-purple-400 text-xl shrink-0">work</span>
+                <div>
+                  <p class="text-xs font-extrabold text-slate-800 dark:text-slate-100">Equipo de Entrega destino <span class="text-rose-500">*</span></p>
+                  <p class="text-[11px] text-slate-600 dark:text-slate-400">Como administrador, indica a qué equipo pertenece la información que vas a subir.</p>
+                </div>
+              </div>
+              <select id="admin-upload-delivery-team" onchange="window.setAdminGlobalUploadTeam(this.value)" class="text-xs font-bold py-2 px-3 rounded-xl border ${!_adminSelectedUploadTeam ? 'border-amber-400 ring-1 ring-amber-400' : 'border-purple-300 dark:border-purple-700'} bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-purple-500 cursor-pointer min-w-[230px]">
+                <option value="" ${!_adminSelectedUploadTeam ? 'selected' : ''}>-- Seleccionar Equipo de Entrega --</option>
+                ${taskTeams.map(t => `<option value="${escapeHtml(t.name)}" ${_adminSelectedUploadTeam && normalizeTeamName(_adminSelectedUploadTeam) === normalizeTeamName(t.name) ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+              </select>
+            </div>`;
+        } else {
+          const uTeams = resolveCurrentUserDeliveryTeams();
+          banner.classList.remove('hidden');
+          banner.innerHTML = `
+            <div class="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 flex items-center justify-between gap-2 text-xs">
+              <span class="flex items-center gap-2 text-slate-600 dark:text-slate-300 font-medium">
+                <span class="material-symbols-outlined text-[16px] text-amber-500">pending</span>
+                Los archivos que subas quedarán automáticamente en el <strong>En Progreso</strong> de tu equipo:
+              </span>
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-200 font-black text-[11px] uppercase tracking-wider">${escapeHtml(uTeams.length > 0 ? uTeams.join(', ') : 'Personal')}</span>
+            </div>`;
+        }
+      }
+
+      window.setAdminGlobalUploadTeam = function(teamName) {
+        _adminSelectedUploadTeam = String(teamName || '').trim();
+        selectedFiles.forEach(item => {
+          if (item.status === 'En cola' || item.status === 'Listo' || !item.status.startsWith('Completado')) {
+            item.deliveryTeams = _adminSelectedUploadTeam ? [_adminSelectedUploadTeam] : [];
+          }
+        });
+        renderUploadTeamBanner();
+        if (selectedFiles.length > 0) renderFilesList();
+      };
+
       window.setQueueItemTeam = function(itemId, teamName) {
         const item = selectedFiles.find(f => f.id === itemId);
         if (item) {
-          item.deliveryTeams = [teamName];
+          const clean = String(teamName || '').trim();
+          item.deliveryTeams = clean ? [clean] : [];
+          renderFilesList();
+        }
+      };
+
+      window.updateFileDeliveryTeamSelect = async function(selectEl, fileDataStr) {
+        try {
+          const f = JSON.parse(decodeURIComponent(fileDataStr));
+          const selectedTeam = String(selectEl?.value || '').trim();
+          const newTeams = selectedTeam ? [selectedTeam] : [];
+
+          if (selectEl) {
+            selectEl.disabled = true;
+            selectEl.classList.add('opacity-60');
+          }
+
+          f.deliveryTeams = newTeams;
+          if (rawProjectFilesCache) {
+            rawProjectFilesCache.forEach(file => {
+              if (file.fileId === f.fileId || (f.originalFileId && file.originalFileId === f.originalFileId) || file.name === f.name) {
+                file.deliveryTeams = newTeams;
+              }
+            });
+          }
+
+          // Persistir en Apps Script manteniendo el responsable original del archivo
+          const ds = activeProject.dataSources || {};
+          const scriptUrl = ds.driveScriptUrl || DEFAULT_DRIVE_SCRIPT_URL;
+          const currentAccount = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null');
+          const keepChangedBy = (f.changedBy && f.changedBy !== 'UNASSIGNED') ? f.changedBy : (currentAccount ? (currentAccount.name || '') : '');
+          const keepChangedByEmail = (f.changedByEmail && f.changedByEmail !== 'unassigned@nora.cde') ? f.changedByEmail : (currentAccount ? (currentAccount.email || currentAccount.username || '') : '');
+
+          await fetch(scriptUrl, {
+            method: 'POST',
+            mode: 'cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'changeFileStatus',
+              fileId: f.fileId || f.originalFileId,
+              jsonId: f.jsonId || '',
+              filename: f.name,
+              newStatus: f.status || 'EN_PROGRESO',
+              project: activeProject.slug || slugify(activeProject.name),
+              folderId: (ds.driveFolderId && String(ds.driveFolderId).trim().length > 15) ? ds.driveFolderId.trim() : '',
+              driveFolderName: ds.driveFolderName || activeProject.name,
+              originalFileId: f.originalFileId || f.fileId,
+              type: f.type || '',
+              version: f.version || 'v1.0',
+              comments: selectedTeam ? `Equipo de tarea asignado a ${selectedTeam}` : 'Equipo de tarea sin asignar',
+              changedBy: keepChangedBy,
+              changedByEmail: keepChangedByEmail,
+              deliveryTeams: newTeams
+            })
+          }).catch(e => console.warn('Sync delivery team warning:', e));
+
+          refreshAuthorizedProjectFiles();
+        } catch (err) {
+          console.error(err);
+          alert('Error al actualizar el equipo de tarea: ' + err.message);
+          if (selectEl) {
+            selectEl.disabled = false;
+            selectEl.classList.remove('opacity-60');
+          }
         }
       };
 
@@ -4345,6 +4562,14 @@
 
         listEmpty.classList.add('hidden');
         filesTable.classList.remove('hidden');
+
+        const tablePrivs = getUserRolePrivileges();
+        const tablePreviewTeam = (tablePrivs.canConfigureVisibility && _visibilityPreviewTeam) ? _visibilityPreviewTeam : null;
+        const isAdminView = tablePrivs.canConfigureVisibility && !tablePreviewTeam;
+        const tableColspan = isAdminView ? 8 : 7;
+        const thEquipoTarea = document.getElementById('th-equipo-tarea');
+        if (thEquipoTarea) thEquipoTarea.classList.toggle('hidden', !isAdminView);
+        const { taskTeams: allSelectableTaskTeams } = getAllProjectTeams();
 
         const formatDate = (isoString) => {
           if (!isoString) return '--';
@@ -4662,20 +4887,7 @@
                   <span class="material-symbols-outlined text-[14px] text-indigo-500">history</span>
                 </button>
               </td>
-              <td class="py-3 px-4 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap">
-                ${f.status === 'EN_PROGRESO' ? `
-                  <div class="flex items-center gap-1.5">
-                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                      <span class="material-symbols-outlined text-[12px]">work</span> ${specialty}
-                    </span>
-                    ${canManage ? `
-                      <button type="button" onclick="window.changeFileDeliveryTeam('${fileDataStr}')" class="text-slate-400 hover:text-indigo-600 transition-colors p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800" title="Cambiar equipo responsable de este archivo en progreso">
-                        <span class="material-symbols-outlined text-[14px]">edit</span>
-                      </button>
-                    ` : ''}
-                  </div>
-                ` : specialty}
-              </td>
+              <td class="py-3 px-4 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap">${specialty}</td>
               <td class="py-3 px-4 whitespace-nowrap">${buildLifecycleStatusBadge(f)}</td>
               <td class="py-3 px-4 text-slate-500 dark:text-slate-400 whitespace-nowrap">${formatDate(f.lastUpdated)}</td>
               <td class="py-3 px-4 whitespace-nowrap">
@@ -4684,6 +4896,20 @@
                   ${f.changedByEmail ? `<span class="text-slate-400 dark:text-slate-500 text-[10px]">${f.changedByEmail}</span>` : ''}
                 </div>
               </td>
+              ${isAdminView ? (() => {
+                const assignedTeams = getFileDeliveryTeams(f);
+                const currentTeamVal = (assignedTeams && assignedTeams.length > 0 && normalizeTeamName(assignedTeams[0]) !== 'GENERAL') ? assignedTeams[0] : '';
+                const normCurrent = normalizeTeamName(currentTeamVal);
+                const hasExactOption = allSelectableTaskTeams.some(t => normalizeTeamName(t.name) === normCurrent);
+                return `
+                  <td class="py-3 px-4 whitespace-nowrap">
+                    <select onchange="window.updateFileDeliveryTeamSelect(this, '${fileDataStr}')" title="Cambiar Equipo de Tarea asignado" class="w-full min-w-[155px] max-w-[210px] text-[11px] font-bold py-1.5 px-2.5 rounded-lg border border-purple-200 dark:border-purple-800/70 bg-purple-50/70 dark:bg-purple-950/40 text-purple-900 dark:text-purple-200 hover:border-purple-400 focus:ring-2 focus:ring-purple-500 cursor-pointer transition-colors">
+                      <option value="" ${!currentTeamVal ? 'selected' : ''}>Sin asignar (General)</option>
+                      ${(!hasExactOption && currentTeamVal) ? `<option value="${escapeHtml(currentTeamVal)}" selected>${escapeHtml(currentTeamVal)}</option>` : ''}
+                      ${allSelectableTaskTeams.map(t => `<option value="${escapeHtml(t.name)}" ${normalizeTeamName(t.name) === normCurrent ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                    </select>
+                  </td>`;
+              })() : ''}
               <td class="py-3 px-4 text-right whitespace-nowrap">${actionButtons}</td>
             </tr>
           `;
@@ -4733,7 +4959,7 @@
             const rows = files.map(f => renderFileRow(f, `wip-group-${teamName.replace(/\s+/g, '-')}${collapsed ? ' hidden' : ''}`)).join('');
             return `
               <tr class="bg-amber-50/70 dark:bg-amber-950/40 border-y-2 border-amber-300 dark:border-amber-800">
-                <td colspan="7" class="p-0">
+                <td colspan="${tableColspan}" class="p-0">
                   <button type="button" data-wip-team-group-toggle="${teamName}" class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-amber-100/60 dark:hover:bg-amber-900/40 transition-colors cursor-pointer">
                     <span class="flex items-center gap-2.5 font-bold text-amber-950 dark:text-amber-100 text-xs uppercase tracking-wider">
                       <span class="material-symbols-outlined text-amber-600 dark:text-amber-400 text-base">${collapsed ? 'chevron_right' : 'expand_more'}</span>
@@ -4781,7 +5007,7 @@
             const rows = files.map(f => renderFileRow(f, `specialty-group-${specialty.replace(/\s+/g, '-')}${collapsed ? ' hidden' : ''}`)).join('');
             return `
               <tr class="bg-slate-50 dark:bg-slate-800/60 border-y border-slate-200 dark:border-slate-700">
-                <td colspan="7" class="p-0">
+                <td colspan="${tableColspan}" class="p-0">
                   <button type="button" data-specialty-group-toggle="${specialty}" class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
                     <span class="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200">
                       <span class="material-symbols-outlined text-blue-600 dark:text-blue-400">${collapsed ? 'chevron_right' : 'expand_more'}</span>
@@ -4832,7 +5058,7 @@
           const rows = files.map(f => renderFileRow(f, `model-group-${extension}${collapsed ? ' hidden' : ''}`)).join('');
           return `
             <tr class="bg-slate-50 dark:bg-slate-800/60 border-y border-slate-200 dark:border-slate-700">
-              <td colspan="7" class="p-0">
+              <td colspan="${tableColspan}" class="p-0">
                 <button type="button" data-model-group-toggle="${extension}" class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
                   <span class="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200">
                     <span class="material-symbols-outlined text-blue-600 dark:text-blue-400">${collapsed ? 'chevron_right' : 'expand_more'}</span>
