@@ -95,6 +95,51 @@
             transform: translateY(-5px);
             box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 10px 10px -5px rgba(0, 0, 0, 0.02);
         }
+
+        /* Presentación Interactiva Ecosistema nora */
+        .nora-slide {
+            display: none;
+            animation: noraSlideFade 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .nora-slide.is-active {
+            display: block;
+        }
+        @keyframes noraSlideFade {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .nora-tab-btn.is-active {
+            background-color: #111827;
+            color: #ffffff;
+            border-color: #111827;
+        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Modo Pantalla Completa para presentaciones con clientes */
+        #nora-presentation-deck:fullscreen {
+            background-color: #ffffff;
+            border-radius: 0;
+            border: none;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            overflow-y: auto;
+        }
+        #nora-presentation-deck:fullscreen .nora-slide-stage {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2.5rem 4rem;
+        }
+        #nora-presentation-deck:fullscreen .nora-slide {
+            width: 100%;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
     </style>
   <script src="nora-drive-store.js"></script>
 </head>
@@ -155,42 +200,543 @@
         </div>
     </section>
 
-    <!-- Productos / Features -->
+    <!-- Productos / Presentación Interactiva Ecosistema nora -->
     <section id="productos" class="py-24 bg-white border-t border-gray-200">
-        <div class="max-w-7xl mx-auto px-6 lg:px-8 text-center mb-16">
-            <h2 class="text-3xl font-medium tracking-tight text-gray-900">Ecosistema nora</h2>
-            <p class="mt-4 text-lg text-gray-500 font-light">Todo lo que necesitas para gestionar tus proyectos BIM.</p>
-        </div>
         <div class="max-w-7xl mx-auto px-6 lg:px-8">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-0 border border-gray-200 bg-gray-200">
+            <!-- Encabezado de Sección -->
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+                <div class="text-left">
+                    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gray-100 border border-gray-200 text-[11px] font-bold uppercase tracking-widest text-gray-700 mb-4">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        Presentación Interactiva · ISO 19650
+                    </div>
+                    <h2 class="text-3xl md:text-4xl font-semibold tracking-tight text-gray-900">Ecosistema nora BIM</h2>
+                    <p class="mt-3 text-base md:text-lg text-gray-500 font-light max-w-2xl">
+                        Descubre qué es nora CDE, cuáles son sus objetivos, sus mayores ventajas y por qué es la mejor alternativa para gestionar tus proyectos BIM.
+                    </p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button id="nora-deck-autoplay" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 transition cursor-pointer" title="Reproducción automática">
+                        <span id="nora-autoplay-icon" class="material-symbols-outlined text-[16px]">play_arrow</span>
+                        <span id="nora-autoplay-label">Auto</span>
+                    </button>
+                    <button id="nora-deck-fullscreen" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-black hover:bg-gray-800 text-white text-xs font-semibold transition shadow-sm cursor-pointer" title="Abrir en pantalla completa para presentar">
+                        <span id="nora-fs-icon" class="material-symbols-outlined text-[16px]">fullscreen</span>
+                        <span id="nora-fs-label">Presentar</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Escenario de Presentación -->
+            <div id="nora-presentation-deck" tabindex="0" class="rounded-3xl border border-gray-200 bg-white shadow-[0_24px_60px_-24px_rgba(0,0,0,0.12)] overflow-hidden focus:outline-none">
                 
-                <!-- Feature 1 -->
-                <div class="product-card flex flex-col items-center p-12 text-center">
-                    <h3 class="text-2xl font-bold text-gray-900 mb-2">Visor BIM</h3>
-                    <p class="text-sm text-gray-500 mb-12">Navegación 3D fluida y ligera en la nube.</p>
-                    <div class="w-48 h-48 bg-gray-100 rounded-xl flex items-center justify-center border border-gray-200">
-                        <span class="material-symbols-outlined text-6xl text-gray-300">view_in_ar</span>
+                <!-- Barra Superior de Capítulos -->
+                <div class="px-5 sm:px-8 py-4 bg-[#f9fafb] border-b border-gray-200 flex items-center justify-between gap-4">
+                    <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5" role="tablist" aria-label="Diapositivas de presentación nora BIM">
+                        <button type="button" data-slide-target="0" class="nora-tab-btn is-active whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold border border-gray-200 bg-white text-gray-600 hover:text-gray-900 transition cursor-pointer">01 · ¿Qué es nora?</button>
+                        <button type="button" data-slide-target="1" class="nora-tab-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold border border-gray-200 bg-white text-gray-600 hover:text-gray-900 transition cursor-pointer">02 · Ventajas Clave</button>
+                        <button type="button" data-slide-target="2" class="nora-tab-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold border border-gray-200 bg-white text-gray-600 hover:text-gray-900 transition cursor-pointer">03 · Flujo ISO 19650</button>
+                        <button type="button" data-slide-target="3" class="nora-tab-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold border border-gray-200 bg-white text-gray-600 hover:text-gray-900 transition cursor-pointer">04 · Ecosistema</button>
+                        <button type="button" data-slide-target="4" class="nora-tab-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold border border-gray-200 bg-white text-gray-600 hover:text-gray-900 transition cursor-pointer">05 · ¿Por qué elegir nora?</button>
+                        <button type="button" data-slide-target="5" class="nora-tab-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold border border-gray-200 bg-white text-gray-600 hover:text-gray-900 transition cursor-pointer">06 · Objetivos e Impacto</button>
+                    </div>
+                    <div class="flex items-center gap-3 shrink-0">
+                        <span id="nora-slide-counter-top" class="hidden lg:inline-block text-[11px] font-bold text-gray-400 tracking-wider">01 / 06</span>
+                        <button id="nora-deck-exit-fs" type="button" class="hidden items-center gap-1 px-3 py-1.5 rounded-full bg-black text-white text-[11px] font-semibold hover:bg-gray-800 transition cursor-pointer" title="Salir de pantalla completa">
+                            <span class="material-symbols-outlined text-[15px]">fullscreen_exit</span>
+                            <span>Salir</span>
+                        </button>
                     </div>
                 </div>
 
-                <!-- Feature 2 -->
-                <div class="product-card flex flex-col items-center p-12 text-center">
-                    <h3 class="text-2xl font-bold text-gray-900 mb-2">Gestión Documental</h3>
-                    <p class="text-sm text-gray-500 mb-12">El centro de la verdad de tu proyecto.</p>
-                    <div class="w-48 h-48 bg-gray-100 rounded-xl flex items-center justify-center border border-gray-200">
-                        <span class="material-symbols-outlined text-6xl text-gray-300">folder_open</span>
-                    </div>
+                <!-- Barra de Progreso -->
+                <div class="w-full h-[2px] bg-gray-100">
+                    <div id="nora-deck-progress" class="h-full bg-black transition-all duration-300" style="width: 16.66%;"></div>
                 </div>
 
-                <!-- Feature 3 -->
-                <div class="product-card flex flex-col items-center p-12 text-center">
-                    <h3 class="text-2xl font-bold text-gray-900 mb-2">Incidencias</h3>
-                    <p class="text-sm text-gray-500 mb-12">Colaboración y resolución en tiempo real.</p>
-                    <div class="w-48 h-48 bg-black rounded-3xl flex items-center justify-center shadow-lg">
-                        <img src="https://i.postimg.cc/SQ6JTZqj/LOGO-NORA-BLANCO.png" alt="Icono nora" class="w-24 h-auto opacity-80">
+                <!-- Contenido de Diapositivas -->
+                <div class="nora-slide-stage p-6 sm:p-10 lg:p-12 min-h-[540px] flex items-center">
+
+                    <!-- SLIDE 1: ¿QUÉ ES NORA BIM? -->
+                    <div class="nora-slide is-active w-full" data-slide="0">
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+                            <div class="lg:col-span-6 space-y-6">
+                                <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-gray-400">
+                                    <span class="material-symbols-outlined text-[16px] text-black">hub</span>
+                                    01 · Propósito y Visión
+                                </span>
+                                <h3 class="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900 leading-[1.15]">
+                                    El Entorno Común de Datos diseñado para democratizar el BIM.
+                                </h3>
+                                <p class="text-sm sm:text-base text-gray-600 leading-relaxed">
+                                    <strong class="text-gray-900">nora BIM (nora CDE)</strong> es una plataforma web colaborativa basada en la norma internacional <strong class="text-gray-900">ISO 19650</strong> que unifica modelos 3D, planos 2D (PDF y DWG), gestión documental, control de incidencias y analítica en un solo lugar.
+                                </p>
+                                <p class="text-sm text-gray-500 leading-relaxed">
+                                    Nuestro objetivo es eliminar la fricción entre diseño, coordinación, gerencia y obra: que cada participante trabaje siempre con la versión correcta, desde cualquier navegador, sin barreras de licenciamiento ni hardware costoso.
+                                </p>
+                                <div class="pt-2 flex flex-wrap gap-2">
+                                    <span class="px-3 py-1.5 rounded-xl bg-gray-100 text-gray-800 text-xs font-semibold">100% Web y Móvil (PWA)</span>
+                                    <span class="px-3 py-1.5 rounded-xl bg-gray-100 text-gray-800 text-xs font-semibold">Estándar ISO 19650</span>
+                                    <span class="px-3 py-1.5 rounded-xl bg-gray-100 text-gray-800 text-xs font-semibold">Arquitectura BYOS</span>
+                                </div>
+                            </div>
+
+                            <div class="lg:col-span-6 grid grid-cols-1 gap-4">
+                                <div class="p-6 rounded-2xl bg-[#f4f4f5] border border-gray-200/80 flex items-start gap-4">
+                                    <div class="w-11 h-11 rounded-xl bg-black text-white flex items-center justify-center shrink-0">
+                                        <span class="material-symbols-outlined text-[22px]">verified</span>
+                                    </div>
+                                    <div>
+                                        <h4 class="text-base font-bold text-gray-900">Una Única Fuente de Verdad</h4>
+                                        <p class="text-xs sm:text-sm text-gray-600 mt-1 leading-relaxed">Adiós a los planos desactualizados por WhatsApp o correos perdidos. Cada documento tiene estado, responsable, equipo e historial verificable.</p>
+                                    </div>
+                                </div>
+                                <div class="p-6 rounded-2xl bg-[#f4f4f5] border border-gray-200/80 flex items-start gap-4">
+                                    <div class="w-11 h-11 rounded-xl bg-black text-white flex items-center justify-center shrink-0">
+                                        <span class="material-symbols-outlined text-[22px]">groups</span>
+                                    </div>
+                                    <div>
+                                        <h4 class="text-base font-bold text-gray-900">Colaboración Sin Barreras de Costo</h4>
+                                        <p class="text-xs sm:text-sm text-gray-600 mt-1 leading-relaxed">Invita de forma <strong>gratuita e ilimitada</strong> a estructurales, arquitectos, contratistas, interventores y clientes a tus proyectos.</p>
+                                    </div>
+                                </div>
+                                <div class="p-6 rounded-2xl bg-black text-white flex items-start gap-4 shadow-lg">
+                                    <div class="w-11 h-11 rounded-xl bg-white text-black flex items-center justify-center shrink-0">
+                                        <span class="material-symbols-outlined text-[22px]">dns</span>
+                                    </div>
+                                    <div>
+                                        <h4 class="text-base font-bold text-white">Soberanía Absoluta de tu Información (BYOS)</h4>
+                                        <p class="text-xs sm:text-sm text-gray-300 mt-1 leading-relaxed">Tus modelos y planos se almacenan en <strong>tu propia infraestructura en la nube</strong> (Google Drive, SharePoint, AWS). Nunca pierdes el control ni la propiedad de tus datos.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
+
+                    <!-- SLIDE 2: MAYORES VENTAJAS -->
+                    <div class="nora-slide w-full" data-slide="1">
+                        <div class="space-y-8">
+                            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                                <div>
+                                    <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-gray-400">
+                                        <span class="material-symbols-outlined text-[16px] text-black">bolt</span>
+                                        02 · Diferenciadores Reales
+                                    </span>
+                                    <h3 class="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 mt-2">
+                                        Las 6 mayores ventajas que hacen único a nora BIM
+                                    </h3>
+                                </div>
+                                <p class="text-xs sm:text-sm text-gray-500 max-w-md">
+                                    Pensado desde la realidad de constructoras, consultores y gerencias de proyecto en Latinoamérica.
+                                </p>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                <div class="p-6 rounded-2xl bg-white border border-gray-200 hover:border-gray-900 transition-colors">
+                                    <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center mb-4">
+                                        <span class="material-symbols-outlined text-[20px]">savings</span>
+                                    </div>
+                                    <h4 class="text-sm font-bold text-gray-900">Pago por Proyecto, No por Usuario</h4>
+                                    <p class="text-xs text-gray-600 mt-2 leading-relaxed">Mientras otras plataformas cobran por cada licencia individual, en nora pagas una tarifa fija por proyecto con <strong>usuarios externos gratis e ilimitados</strong>.</p>
+                                </div>
+
+                                <div class="p-6 rounded-2xl bg-white border border-gray-200 hover:border-gray-900 transition-colors">
+                                    <div class="w-10 h-10 rounded-xl bg-gray-100 text-gray-900 border border-gray-200 flex items-center justify-center mb-4">
+                                        <span class="material-symbols-outlined text-[20px]">cloud_done</span>
+                                    </div>
+                                    <h4 class="text-sm font-bold text-gray-900">Tu Propia Nube (Zero Lock-in)</h4>
+                                    <p class="text-xs text-gray-600 mt-2 leading-relaxed">Con la arquitectura BYOS tus archivos viven siempre en tu nube corporativa. Sin secuestro de información ni migraciones traumáticas.</p>
+                                </div>
+
+                                <div class="p-6 rounded-2xl bg-white border border-gray-200 hover:border-gray-900 transition-colors">
+                                    <div class="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center mb-4">
+                                        <span class="material-symbols-outlined text-[20px]">view_in_ar</span>
+                                    </div>
+                                    <h4 class="text-sm font-bold text-gray-900">Visores 3D, PDF y DWG Ultraligeros</h4>
+                                    <p class="text-xs text-gray-600 mt-2 leading-relaxed">Abre modelos federados IFC/FRAG/RVT, planos PDF y archivos DWG/DXF directo en el navegador, incluso desde laptops estándar o tabletas en obra.</p>
+                                </div>
+
+                                <div class="p-6 rounded-2xl bg-white border border-gray-200 hover:border-gray-900 transition-colors">
+                                    <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center mb-4">
+                                        <span class="material-symbols-outlined text-[20px]">shield_lock</span>
+                                    </div>
+                                    <h4 class="text-sm font-bold text-gray-900">Seguridad ISO 19650 por Equipos</h4>
+                                    <p class="text-xs text-gray-600 mt-2 leading-relaxed">Cada equipo de entrega tiene su propio espacio <em>En Progreso</em> aislado. Matriz granular de permisos (Bloqueado, Ver, Descargar, Editar) por estado.</p>
+                                </div>
+
+                                <div class="p-6 rounded-2xl bg-white border border-gray-200 hover:border-gray-900 transition-colors">
+                                    <div class="w-10 h-10 rounded-xl bg-purple-50 text-purple-700 border border-purple-200 flex items-center justify-center mb-4">
+                                        <span class="material-symbols-outlined text-[20px]">assignment_late</span>
+                                    </div>
+                                    <h4 class="text-sm font-bold text-gray-900">Incidencias Ancladas a Vistas 2D y 3D</h4>
+                                    <p class="text-xs text-gray-600 mt-2 leading-relaxed">Reporta hallazgos con cámara 3D o anotaciones en planos PDF, asigna responsables, establece acuerdos, fechas límite y guarda todo el historial de chat.</p>
+                                </div>
+
+                                <div class="p-6 rounded-2xl bg-white border border-gray-200 hover:border-gray-900 transition-colors">
+                                    <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center justify-center mb-4">
+                                        <span class="material-symbols-outlined text-[20px]">bar_chart</span>
+                                    </div>
+                                    <h4 class="text-sm font-bold text-gray-900">Power BI 3D + Integración Revit + IA</h4>
+                                    <p class="text-xs text-gray-600 mt-2 leading-relaxed">Conecta tus modelos y cantidades a Power BI con objeto visual 3D, publica desde Revit y consulta tu modelo en lenguaje natural con <strong>nora AI Copilot</strong>.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SLIDE 3: FLUJO ISO 19650 -->
+                    <div class="nora-slide w-full" data-slide="2">
+                        <div class="space-y-8">
+                            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                                <div>
+                                    <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-gray-400">
+                                        <span class="material-symbols-outlined text-[16px] text-black">account_tree</span>
+                                        03 · Gobernanza de la Información
+                                    </span>
+                                    <h3 class="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 mt-2">
+                                        Cumplimiento nativo del ciclo de vida ISO 19650
+                                    </h3>
+                                </div>
+                                <p class="text-xs sm:text-sm text-gray-500 max-w-md">
+                                    Orden total desde el primer borrador de diseño hasta los planos aprobados para construcción en obra.
+                                </p>
+                            </div>
+
+                            <!-- Pipeline de 3 Estados -->
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-5 relative">
+                                <!-- Estado 1: En Progreso -->
+                                <div class="p-6 rounded-2xl bg-amber-50/60 border border-amber-200 flex flex-col justify-between">
+                                    <div>
+                                        <div class="flex items-center justify-between mb-4">
+                                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold uppercase tracking-wider">
+                                                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                                                1. En Progreso (WIP)
+                                            </span>
+                                            <span class="material-symbols-outlined text-amber-600">lock</span>
+                                        </div>
+                                        <h4 class="text-lg font-bold text-gray-900">Aislamiento por Equipo de Entrega</h4>
+                                        <p class="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed">
+                                            Cada disciplina (Arquitectura, Estructura, MEP) trabaja en su contenedor privado. Ningún otro equipo ve borradores no verificados.
+                                        </p>
+                                    </div>
+                                    <div class="mt-5 pt-4 border-t border-amber-200/70 text-[11px] font-semibold text-amber-900 flex items-center gap-2">
+                                        <span class="material-symbols-outlined text-[16px]">history_edu</span>
+                                        Versionado automático (v1.0 → v1.1 → v1.2)
+                                    </div>
+                                </div>
+
+                                <!-- Estado 2: Compartido -->
+                                <div class="p-6 rounded-2xl bg-blue-50/60 border border-blue-200 flex flex-col justify-between">
+                                    <div>
+                                        <div class="flex items-center justify-between mb-4">
+                                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold uppercase tracking-wider">
+                                                <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+                                                2. Compartido (Shared)
+                                            </span>
+                                            <span class="material-symbols-outlined text-blue-600">share</span>
+                                        </div>
+                                        <h4 class="text-lg font-bold text-gray-900">Coordinación Multidisciplinar</h4>
+                                        <p class="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed">
+                                            Cuando una disciplina valida su entrega, la promueve a Compartido para cruces federados 3D, revisión técnica y levantamiento de incidencias.
+                                        </p>
+                                    </div>
+                                    <div class="mt-5 pt-4 border-t border-blue-200/70 text-[11px] font-semibold text-blue-900 flex items-center gap-2">
+                                        <span class="material-symbols-outlined text-[16px]">rule</span>
+                                        Permisos configurables por equipo (Ver / Descargar)
+                                    </div>
+                                </div>
+
+                                <!-- Estado 3: Publicado -->
+                                <div class="p-6 rounded-2xl bg-emerald-50/60 border border-emerald-200 flex flex-col justify-between">
+                                    <div>
+                                        <div class="flex items-center justify-between mb-4">
+                                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold uppercase tracking-wider">
+                                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                                3. Publicado (Published)
+                                            </span>
+                                            <span class="material-symbols-outlined text-emerald-600">verified</span>
+                                        </div>
+                                        <h4 class="text-lg font-bold text-gray-900">Aprobado para Obra y Cliente</h4>
+                                        <p class="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed">
+                                            Información oficial lista para construcción y consulta segura por parte de los Equipos Receptores de Obra y la dirección del proyecto.
+                                        </p>
+                                    </div>
+                                    <div class="mt-5 pt-4 border-t border-emerald-200/70 text-[11px] font-semibold text-emerald-900 flex items-center gap-2">
+                                        <span class="material-symbols-outlined text-[16px]">engineering</span>
+                                        Cero errores de ejecución por versiones antiguas
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Roles ISO 19650 -->
+                            <div class="p-5 rounded-2xl bg-[#f4f4f5] border border-gray-200 grid grid-cols-2 lg:grid-cols-4 gap-4">
+                                <div class="flex items-center gap-3">
+                                    <span class="w-8 h-8 rounded-lg bg-black text-white text-xs font-black flex items-center justify-center shrink-0">A</span>
+                                    <div>
+                                        <p class="text-xs font-bold text-gray-900">Admin. Empresa / Proyecto</p>
+                                        <p class="text-[11px] text-gray-500">Gobernanza y control total</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-3">
+                                    <span class="w-8 h-8 rounded-lg bg-blue-600 text-white text-xs font-black flex items-center justify-center shrink-0">B</span>
+                                    <div>
+                                        <p class="text-xs font-bold text-gray-900">Equipos de Entrega</p>
+                                        <p class="text-[11px] text-gray-500">Líderes por disciplina</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-3">
+                                    <span class="w-8 h-8 rounded-lg bg-purple-600 text-white text-xs font-black flex items-center justify-center shrink-0">C</span>
+                                    <div>
+                                        <p class="text-xs font-bold text-gray-900">Equipos de Tarea</p>
+                                        <p class="text-[11px] text-gray-500">Modeladores y especialistas</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-3">
+                                    <span class="w-8 h-8 rounded-lg bg-amber-500 text-white text-xs font-black flex items-center justify-center shrink-0">R</span>
+                                    <div>
+                                        <p class="text-xs font-bold text-gray-900">Equipos Receptores</p>
+                                        <p class="text-[11px] text-gray-500">Obra, interventoría y AIM</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SLIDE 4: ECOSISTEMA DE MÓDULOS -->
+                    <div class="nora-slide w-full" data-slide="3">
+                        <div class="space-y-8">
+                            <div>
+                                <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-gray-400">
+                                    <span class="material-symbols-outlined text-[16px] text-black">apps</span>
+                                    04 · Módulos Integrados
+                                </span>
+                                <h3 class="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 mt-2">
+                                    Todo tu flujo BIM conectado en una sola plataforma
+                                </h3>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                <div class="product-card rounded-2xl p-6 flex items-start gap-5">
+                                    <div class="w-14 h-14 rounded-2xl bg-black text-white flex items-center justify-center shrink-0 shadow-md">
+                                        <span class="material-symbols-outlined text-3xl">view_in_ar</span>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <h4 class="text-lg font-bold text-gray-900">Visor BIM 3D</h4>
+                                            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">IFC · FRAG · RVT</span>
+                                        </div>
+                                        <p class="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed">
+                                            Navegación 3D fluida en la nube, federación de disciplinas, planos de corte, medición, inspector de propiedades, vistas guardadas compartibles y <strong>nora AI Copilot</strong>.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div class="product-card rounded-2xl p-6 flex items-start gap-5">
+                                    <div class="w-14 h-14 rounded-2xl bg-[#f4f4f5] text-gray-900 border border-gray-200 flex items-center justify-center shrink-0">
+                                        <span class="material-symbols-outlined text-3xl">architecture</span>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <h4 class="text-lg font-bold text-gray-900">Visores 2D: PDF y DWG</h4>
+                                            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">PDF · DWG · DXF</span>
+                                        </div>
+                                        <p class="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed">
+                                            Revisa planos con calibración de escala, cotas persistentes, nubes de revisión con comentarios, control de capas CAD, snaps de precisión y vistas 2D guardadas.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div class="product-card rounded-2xl p-6 flex items-start gap-5">
+                                    <div class="w-14 h-14 rounded-2xl bg-[#f4f4f5] text-gray-900 border border-gray-200 flex items-center justify-center shrink-0">
+                                        <span class="material-symbols-outlined text-3xl">forum</span>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <h4 class="text-lg font-bold text-gray-900">Gestión de Incidencias</h4>
+                                            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Tiempo Real</span>
+                                        </div>
+                                        <p class="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed">
+                                            Centraliza hallazgos y RFIs vinculados a vistas 3D y 2D, asigna responsables, colaboradores y revisores, gestiona acuerdos, vencimientos y chat auditable.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div class="product-card rounded-2xl p-6 flex items-start gap-5">
+                                    <div class="w-14 h-14 rounded-2xl bg-black text-white flex items-center justify-center shrink-0 shadow-md">
+                                        <span class="material-symbols-outlined text-3xl">monitoring</span>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <h4 class="text-lg font-bold text-gray-900">Gestión Documental y Power BI</h4>
+                                            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Datos + 3D</span>
+                                        </div>
+                                        <p class="text-xs sm:text-sm text-gray-600 mt-2 leading-relaxed">
+                                            Organigrama interactivo ISO 19650, carga manual o directa desde Revit, historial completo de versiones y conector nativo con <strong>Power BI</strong> para control de cantidades y avance.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SLIDE 5: ¿POR QUÉ NORA ES LA MEJOR OPCIÓN? (COMPARATIVA) -->
+                    <div class="nora-slide w-full" data-slide="4">
+                        <div class="space-y-6">
+                            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                                <div>
+                                    <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-gray-400">
+                                        <span class="material-symbols-outlined text-[16px] text-black">compare</span>
+                                        05 · Comparativa Directa
+                                    </span>
+                                    <h3 class="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 mt-2">
+                                        ¿Por qué nora BIM es la mejor opción?
+                                    </h3>
+                                </div>
+                                <p class="text-xs sm:text-sm text-gray-500 max-w-md">
+                                    Compara el modelo de nora CDE frente a las plataformas BIM tradicionales del mercado.
+                                </p>
+                            </div>
+
+                            <div class="overflow-x-auto rounded-2xl border border-gray-200">
+                                <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                                    <thead>
+                                        <tr class="border-b border-gray-200 bg-[#f9fafb]">
+                                            <th class="py-4 px-5 font-bold text-gray-500 uppercase text-[11px] tracking-wider w-1/4">Criterio</th>
+                                            <th class="py-4 px-5 font-bold bg-black text-white w-2/5">
+                                                <div class="flex items-center gap-2">
+                                                    <img src="https://i.postimg.cc/SQ6JTZqj/LOGO-NORA-BLANCO.png" alt="nora" class="h-4 w-auto">
+                                                    <span>nora CDE</span>
+                                                    <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white/15 text-emerald-300">Mejor opción</span>
+                                                </div>
+                                            </th>
+                                            <th class="py-4 px-5 font-bold text-gray-500 uppercase text-[11px] tracking-wider w-[35%]">Plataformas Tradicionales</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-200">
+                                        <tr>
+                                            <td class="py-3.5 px-5 font-semibold text-gray-900">Modelo de licenciamiento</td>
+                                            <td class="py-3.5 px-5 bg-gray-950 text-white font-medium">
+                                                <span class="inline-flex items-center gap-2"><span class="material-symbols-outlined text-emerald-400 text-[18px]">check_circle</span> Tarifa fija por proyecto + <strong>invitados ilimitados gratis</strong></span>
+                                            </td>
+                                            <td class="py-3.5 px-5 text-gray-500">Cobro elevado por cada usuario o licencia individual</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-3.5 px-5 font-semibold text-gray-900">Propiedad de tus archivos</td>
+                                            <td class="py-3.5 px-5 bg-gray-950 text-white font-medium">
+                                                <span class="inline-flex items-center gap-2"><span class="material-symbols-outlined text-emerald-400 text-[18px]">check_circle</span> <strong>BYOS:</strong> Almacenados en tu propia nube corporativa</span>
+                                            </td>
+                                            <td class="py-3.5 px-5 text-gray-500">Nube cerrada del fabricante (dependencia y lock-in)</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-3.5 px-5 font-semibold text-gray-900">Visores integrados</td>
+                                            <td class="py-3.5 px-5 bg-gray-950 text-white font-medium">
+                                                <span class="inline-flex items-center gap-2"><span class="material-symbols-outlined text-emerald-400 text-[18px]">check_circle</span> 3D (IFC/FRAG/RVT) + PDF + DWG + Power BI incluidos</span>
+                                            </td>
+                                            <td class="py-3.5 px-5 text-gray-500">Módulos separados o pagos adicionales por visor/analítica</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-3.5 px-5 font-semibold text-gray-900">Gobernanza ISO 19650</td>
+                                            <td class="py-3.5 px-5 bg-gray-950 text-white font-medium">
+                                                <span class="inline-flex items-center gap-2"><span class="material-symbols-outlined text-emerald-400 text-[18px]">check_circle</span> Nativa: WIP aislado por equipo, Compartido y Publicado</span>
+                                            </td>
+                                            <td class="py-3.5 px-5 text-gray-500">Requiere configuración manual compleja por proyecto</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-3.5 px-5 font-semibold text-gray-900">Adopción y soporte</td>
+                                            <td class="py-3.5 px-5 bg-gray-950 text-white font-medium">
+                                                <span class="inline-flex items-center gap-2"><span class="material-symbols-outlined text-emerald-400 text-[18px]">check_circle</span> Capacitación, acompañamiento ISO 19650 y auditorías</span>
+                                            </td>
+                                            <td class="py-3.5 px-5 text-gray-500">Consultoría externa costosa o soporte genérico</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SLIDE 6: OBJETIVOS, IMPACTO Y CIERRE -->
+                    <div class="nora-slide w-full" data-slide="5">
+                        <div class="rounded-3xl bg-[#0b0d12] text-white p-8 sm:p-10 lg:p-12 border border-gray-800 relative overflow-hidden">
+                            <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center relative z-10">
+                                <div class="lg:col-span-7 space-y-6">
+                                    <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-emerald-400">
+                                        <span class="material-symbols-outlined text-[16px]">flag</span>
+                                        06 · Objetivos e Impacto en tu Proyecto
+                                    </span>
+                                    <h3 class="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-tight">
+                                        Menos retrabajos en obra.<br/>Más control en cada decisión.
+                                    </h3>
+                                    <p class="text-sm sm:text-base text-gray-300 leading-relaxed max-w-xl">
+                                        El objetivo final de <strong class="text-white">nora BIM</strong> es que tu constructora, gerencia o firma de ingeniería adopte una metodología BIM real, rentable y auditable desde el día uno — sin sacrificar tu presupuesto ni ceder el control de tu información.
+                                    </p>
+                                    <div class="pt-2 flex flex-wrap items-center gap-4">
+                                        <a href="#precios" class="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white text-black hover:bg-gray-200 text-sm font-semibold transition">
+                                            Ver Planes y Precios
+                                            <span class="material-symbols-outlined text-[18px]">arrow_downward</span>
+                                        </a>
+                                        <a href="inse.html" class="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-white/25 text-white hover:bg-white/10 text-sm font-semibold transition">
+                                            Crear Cuenta Gratis
+                                            <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+                                        </a>
+                                    </div>
+                                </div>
+
+                                <div class="lg:col-span-5 grid grid-cols-2 gap-4">
+                                    <div class="p-5 rounded-2xl bg-white/5 border border-white/10">
+                                        <p class="text-3xl font-black text-white">$0</p>
+                                        <p class="text-xs font-semibold text-emerald-400 mt-1">Usuarios invitados</p>
+                                        <p class="text-[11px] text-gray-400 mt-1.5 leading-relaxed">Especialistas, contratistas y clientes colaboran sin costo.</p>
+                                    </div>
+                                    <div class="p-5 rounded-2xl bg-white/5 border border-white/10">
+                                        <p class="text-3xl font-black text-white">100%</p>
+                                        <p class="text-xs font-semibold text-blue-400 mt-1">Propiedad BYOS</p>
+                                        <p class="text-[11px] text-gray-400 mt-1.5 leading-relaxed">Tus archivos y modelos siempre viven en tu nube.</p>
+                                    </div>
+                                    <div class="p-5 rounded-2xl bg-white/5 border border-white/10">
+                                        <p class="text-3xl font-black text-white">ISO</p>
+                                        <p class="text-xs font-semibold text-amber-400 mt-1">Estándar 19650</p>
+                                        <p class="text-[11px] text-gray-400 mt-1.5 leading-relaxed">Flujos claros, trazabilidad total y cero confusión de versiones.</p>
+                                    </div>
+                                    <div class="p-5 rounded-2xl bg-white/5 border border-white/10">
+                                        <p class="text-3xl font-black text-white">3D+2D</p>
+                                        <p class="text-xs font-semibold text-purple-400 mt-1">Todo en navegador</p>
+                                        <p class="text-[11px] text-gray-400 mt-1.5 leading-relaxed">IFC, FRAG, PDF, DWG, Incidencias y Power BI integrados.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                 </div>
 
+                <!-- Barra Inferior de Controles de Presentación -->
+                <div class="px-5 sm:px-8 py-4 bg-[#f9fafb] border-t border-gray-200 flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center gap-3">
+                        <span id="nora-slide-counter-bottom" class="text-xs font-bold text-gray-900">Diapositiva 01 de 06</span>
+                        <span class="hidden sm:inline-block text-[11px] text-gray-400">· Usa las flechas ← → para avanzar</span>
+                    </div>
+
+                    <!-- Indicadores de puntos -->
+                    <div class="flex items-center gap-2" id="nora-slide-dots">
+                        <button type="button" data-slide-dot="0" aria-label="Ir a diapositiva 1" class="w-6 h-2 rounded-full bg-black transition-all cursor-pointer"></button>
+                        <button type="button" data-slide-dot="1" aria-label="Ir a diapositiva 2" class="w-2 h-2 rounded-full bg-gray-300 hover:bg-gray-500 transition-all cursor-pointer"></button>
+                        <button type="button" data-slide-dot="2" aria-label="Ir a diapositiva 3" class="w-2 h-2 rounded-full bg-gray-300 hover:bg-gray-500 transition-all cursor-pointer"></button>
+                        <button type="button" data-slide-dot="3" aria-label="Ir a diapositiva 4" class="w-2 h-2 rounded-full bg-gray-300 hover:bg-gray-500 transition-all cursor-pointer"></button>
+                        <button type="button" data-slide-dot="4" aria-label="Ir a diapositiva 5" class="w-2 h-2 rounded-full bg-gray-300 hover:bg-gray-500 transition-all cursor-pointer"></button>
+                        <button type="button" data-slide-dot="5" aria-label="Ir a diapositiva 6" class="w-2 h-2 rounded-full bg-gray-300 hover:bg-gray-500 transition-all cursor-pointer"></button>
+                    </div>
+
+                    <!-- Botones Anterior / Siguiente -->
+                    <div class="flex items-center gap-2">
+                        <button id="nora-slide-prev" type="button" class="inline-flex items-center gap-1 px-4 py-2 rounded-full border border-gray-300 bg-white hover:bg-gray-100 text-xs font-semibold text-gray-800 transition cursor-pointer">
+                            <span class="material-symbols-outlined text-[16px]">arrow_back</span>
+                            Anterior
+                        </button>
+                        <button id="nora-slide-next" type="button" class="inline-flex items-center gap-1 px-4 py-2 rounded-full bg-black hover:bg-gray-800 text-white text-xs font-semibold transition cursor-pointer">
+                            <span id="nora-slide-next-label">Siguiente</span>
+                            <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
     </section>
@@ -509,6 +1055,176 @@
                     updatePricingUI();
                 });
             }
+        });
+    </script>
+
+
+    <!-- Script de Presentación Interactiva Ecosistema nora -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const deck = document.getElementById('nora-presentation-deck');
+            if (!deck) return;
+
+            const slides = Array.from(deck.querySelectorAll('.nora-slide'));
+            const tabs = Array.from(deck.querySelectorAll('[data-slide-target]'));
+            const dots = Array.from(deck.querySelectorAll('[data-slide-dot]'));
+            const prevBtn = document.getElementById('nora-slide-prev');
+            const nextBtn = document.getElementById('nora-slide-next');
+            const nextLabel = document.getElementById('nora-slide-next-label');
+            const counterTop = document.getElementById('nora-slide-counter-top');
+            const counterBottom = document.getElementById('nora-slide-counter-bottom');
+            const progressEl = document.getElementById('nora-deck-progress');
+            const fullscreenBtn = document.getElementById('nora-deck-fullscreen');
+            const exitFsBtn = document.getElementById('nora-deck-exit-fs');
+            const fsIcon = document.getElementById('nora-fs-icon');
+            const fsLabel = document.getElementById('nora-fs-label');
+            const autoplayBtn = document.getElementById('nora-deck-autoplay');
+            const autoplayIcon = document.getElementById('nora-autoplay-icon');
+            const autoplayLabel = document.getElementById('nora-autoplay-label');
+
+            const total = slides.length;
+            let current = 0;
+            let autoplayTimer = null;
+
+            function formatNum(n) {
+                return String(n).padStart(2, '0');
+            }
+
+            function goToSlide(index) {
+                current = (index + total) % total;
+
+                slides.forEach((s, i) => {
+                    s.classList.toggle('is-active', i === current);
+                });
+
+                tabs.forEach((t, i) => {
+                    const active = i === current;
+                    t.classList.toggle('is-active', active);
+                    t.setAttribute('aria-selected', active ? 'true' : 'false');
+                    if (active && t.scrollIntoView) {
+                        t.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+                    }
+                });
+
+                dots.forEach((d, i) => {
+                    if (i === current) {
+                        d.className = 'w-6 h-2 rounded-full bg-black transition-all cursor-pointer';
+                    } else {
+                        d.className = 'w-2 h-2 rounded-full bg-gray-300 hover:bg-gray-500 transition-all cursor-pointer';
+                    }
+                });
+
+                const pct = ((current + 1) / total) * 100;
+                if (progressEl) progressEl.style.width = pct + '%';
+                if (counterTop) counterTop.textContent = formatNum(current + 1) + ' / ' + formatNum(total);
+                if (counterBottom) counterBottom.textContent = 'Diapositiva ' + formatNum(current + 1) + ' de ' + formatNum(total);
+                if (nextLabel) nextLabel.textContent = current === total - 1 ? 'Reiniciar' : 'Siguiente';
+
+                // Recalcular margen inferior del reveal footer si cambió la altura
+                window.dispatchEvent(new Event('resize'));
+            }
+
+            function stopAutoplay() {
+                if (autoplayTimer) {
+                    clearInterval(autoplayTimer);
+                    autoplayTimer = null;
+                }
+                if (autoplayIcon) autoplayIcon.textContent = 'play_arrow';
+                if (autoplayLabel) autoplayLabel.textContent = 'Auto';
+            }
+
+            function toggleAutoplay() {
+                if (autoplayTimer) {
+                    stopAutoplay();
+                } else {
+                    if (autoplayIcon) autoplayIcon.textContent = 'pause';
+                    if (autoplayLabel) autoplayLabel.textContent = 'Pausar';
+                    autoplayTimer = setInterval(() => goToSlide(current + 1), 8000);
+                }
+            }
+
+            tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    stopAutoplay();
+                    goToSlide(parseInt(tab.dataset.slideTarget, 10));
+                });
+            });
+
+            dots.forEach(dot => {
+                dot.addEventListener('click', () => {
+                    stopAutoplay();
+                    goToSlide(parseInt(dot.dataset.slideDot, 10));
+                });
+            });
+
+            if (prevBtn) prevBtn.addEventListener('click', () => { stopAutoplay(); goToSlide(current - 1); });
+            if (nextBtn) nextBtn.addEventListener('click', () => { stopAutoplay(); goToSlide(current + 1); });
+            if (autoplayBtn) autoplayBtn.addEventListener('click', toggleAutoplay);
+
+            // Soporte de teclado (Flechas izquierda / derecha)
+            document.addEventListener('keydown', (e) => {
+                const isFs = document.fullscreenElement === deck;
+                const isFocused = deck.contains(document.activeElement);
+                if (!isFs && !isFocused) return;
+                if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+                    e.preventDefault();
+                    stopAutoplay();
+                    goToSlide(current + 1);
+                } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+                    e.preventDefault();
+                    stopAutoplay();
+                    goToSlide(current - 1);
+                }
+            });
+
+            // Soporte táctil swipe en móviles
+            let touchStartX = 0;
+            deck.addEventListener('touchstart', (e) => {
+                touchStartX = e.changedTouches[0].screenX;
+            }, { passive: true });
+            deck.addEventListener('touchend', (e) => {
+                const deltaX = e.changedTouches[0].screenX - touchStartX;
+                if (Math.abs(deltaX) > 55) {
+                    stopAutoplay();
+                    goToSlide(deltaX < 0 ? current + 1 : current - 1);
+                }
+            }, { passive: true });
+
+            // Modo Presentación Pantalla Completa
+            if (fullscreenBtn) {
+                fullscreenBtn.addEventListener('click', async () => {
+                    try {
+                        if (document.fullscreenElement === deck) {
+                            await document.exitFullscreen();
+                        } else if (deck.requestFullscreen) {
+                            await deck.requestFullscreen();
+                        }
+                    } catch (err) {
+                        console.warn('No se pudo activar pantalla completa:', err);
+                    }
+                });
+            }
+
+            if (exitFsBtn) {
+                exitFsBtn.addEventListener('click', async () => {
+                    try {
+                        if (document.fullscreenElement) await document.exitFullscreen();
+                    } catch (err) {}
+                });
+            }
+
+            document.addEventListener('fullscreenchange', () => {
+                const isFs = document.fullscreenElement === deck;
+                if (fsIcon) fsIcon.textContent = isFs ? 'fullscreen_exit' : 'fullscreen';
+                if (fsLabel) fsLabel.textContent = isFs ? 'Salir' : 'Presentar';
+                if (exitFsBtn) {
+                    exitFsBtn.classList.toggle('hidden', !isFs);
+                    exitFsBtn.classList.toggle('inline-flex', isFs);
+                }
+                if (isFs) deck.focus();
+            });
+
+            goToSlide(0);
         });
     </script>
 
