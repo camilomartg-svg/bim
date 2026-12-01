@@ -13,7 +13,8 @@ interface EmpresaItem {
   members?: Array<{ email?: string; username?: string; name?: string }>;
 }
 
-export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser }) => {
+export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, theme: _theme }) => {
+  void _theme;
   const [user, setUser] = useState<any>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [repModalOpen, setRepModalOpen] = useState(false);
@@ -163,12 +164,12 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser })
   const userInitial = (userName.trim()[0] || 'U').toUpperCase();
 
   return (
-    <div id="auth-container" ref={containerRef} className="relative flex items-center shrink-0">
+    <div id="auth-container" ref={containerRef} className="relative flex items-center shrink-0 overflow-visible z-[100]">
       {/* User Chip Button */}
       <div
         id="nora-header-user-btn"
         onClick={() => setDropdownOpen(prev => !prev)}
-        className="flex items-center gap-2 bg-[var(--bg-white)] hover:bg-[var(--bg-light-gray)] border border-[var(--border-color)] rounded-full py-1 px-2.5 shadow-sm hover:shadow transition-all cursor-pointer select-none"
+        className="flex items-center gap-2 bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-full py-1 px-2.5 shadow-sm hover:shadow transition-all cursor-pointer select-none"
         title={`${userName} (${userEmail})`}
       >
         {/* Avatar circle */}
@@ -178,79 +179,89 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser })
 
         {/* User name & company */}
         <div className="flex flex-col text-left justify-center leading-none">
-          <span className="text-[11px] font-bold text-[var(--text-black)] leading-tight truncate max-w-[110px] sm:max-w-[140px]">
+          <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight truncate max-w-[110px] sm:max-w-[140px]">
             {userName}
           </span>
-          <span className="text-[9px] font-bold text-[var(--text-med-gray)] flex items-center gap-1 truncate max-w-[110px] sm:max-w-[140px] mt-0.5">
+          <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1 truncate max-w-[110px] sm:max-w-[140px] mt-0.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
             <span id="nora-header-rep-badge" className="truncate">{currentRep || 'Representación'}</span>
           </span>
         </div>
 
-        <span className="material-symbols-outlined text-[15px] text-[var(--text-med-gray)] ml-0.5">
+        <span className="material-symbols-outlined text-[15px] text-slate-400 ml-0.5">
           {dropdownOpen ? 'expand_less' : 'expand_more'}
         </span>
       </div>
 
       {/* Dropdown Menu */}
       {dropdownOpen && (
-        <div
-          id="nora-header-dropdown-menu"
-          className="absolute right-0 top-full mt-2 w-72 bg-[var(--bg-white)] border border-[var(--border-color)] rounded-2xl shadow-2xl p-3 z-[9999] animate-in fade-in zoom-in-95 duration-150 text-left select-none"
-          style={{ zIndex: 99999 }}
-        >
-          {/* Header section */}
-          <div className="px-2.5 py-2 border-b border-[var(--border-color)]">
-            <p className="text-[9px] font-black uppercase tracking-wider text-[var(--text-med-gray)]">Sesión Activa</p>
-            <p className="text-xs font-bold text-[var(--text-black)] truncate mt-0.5">{userName}</p>
-            <p className="text-[10px] text-[var(--text-med-gray)] truncate">{userEmail}</p>
-          </div>
-
-          {/* Empresa Representada */}
-          <div className="p-2.5 my-2 bg-[var(--bg-light-gray)] rounded-xl border border-[var(--border-color)] space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[9px] font-black uppercase tracking-wider text-[var(--text-med-gray)]">En este proyecto:</span>
-              {userCompanies.length > 1 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDropdownOpen(false);
-                    setSelectedRepInModal(currentRep);
-                    setRepModalOpen(true);
-                  }}
-                  className="text-[9px] font-bold text-[#0ea5e9] hover:underline"
-                >
-                  Cambiar
-                </button>
-              )}
+        <>
+          <div
+            className="fixed inset-0 z-[99998]"
+            onClick={(e) => {
+              e.stopPropagation();
+              setDropdownOpen(false);
+            }}
+          />
+          <div
+            id="nora-header-dropdown-menu"
+            className="absolute right-0 top-full mt-2 w-72 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-3 z-[99999] animate-in fade-in zoom-in-95 duration-150 text-left select-none"
+            style={{ zIndex: 999999 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header section */}
+            <div className="px-2.5 py-2 border-b border-slate-200 dark:border-slate-800">
+              <p className="text-[9px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Sesión Activa</p>
+              <p className="text-xs font-bold text-slate-900 dark:text-white truncate mt-0.5">{userName}</p>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{userEmail}</p>
             </div>
-            <p className="text-xs font-extrabold text-[var(--text-black)] flex items-center gap-1.5 truncate">
-              <span className="material-symbols-outlined text-[14px] text-emerald-500 shrink-0">domain</span>
-              <span id="nora-dropdown-rep-badge" className="truncate">{currentRep || 'Sin definir'}</span>
-            </p>
-          </div>
 
-          {/* Links and Actions */}
-          <div className="pt-1 flex flex-col gap-1">
-            <a
-              href={perfilUrl}
-              className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-[var(--text-black)] hover:bg-[var(--bg-light-gray)] transition-colors"
-            >
-              <span className="material-symbols-outlined text-[16px] text-[var(--text-med-gray)]">badge</span>
-              <span>Mi Perfil de Usuario</span>
-            </a>
-            <button
-              id="nora-btn-logout"
-              type="button"
-              onClick={handleLogout}
-              className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors text-left w-full"
-            >
-              <span className="material-symbols-outlined text-[16px]">logout</span>
-              <span>Cerrar sesión</span>
-            </button>
+            {/* Empresa Representada */}
+            <div className="p-2.5 my-2 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">En este proyecto:</span>
+                {userCompanies.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDropdownOpen(false);
+                      setSelectedRepInModal(currentRep);
+                      setRepModalOpen(true);
+                    }}
+                    className="text-[9px] font-bold text-[#0ea5e9] hover:underline"
+                  >
+                    Cambiar
+                  </button>
+                )}
+              </div>
+              <p className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
+                <span className="material-symbols-outlined text-[14px] text-emerald-500 shrink-0">domain</span>
+                <span id="nora-dropdown-rep-badge" className="truncate">{currentRep || 'Sin definir'}</span>
+              </p>
+            </div>
+
+            {/* Links and Actions */}
+            <div className="pt-1 flex flex-col gap-1">
+              <a
+                href={perfilUrl}
+                className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[16px] text-slate-400">badge</span>
+                <span>Mi Perfil de Usuario</span>
+              </a>
+              <button
+                id="nora-btn-logout"
+                type="button"
+                onClick={handleLogout}
+                className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors text-left w-full cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]">logout</span>
+                <span>Cerrar sesión</span>
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {/* Representation Change Modal */}

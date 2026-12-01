@@ -478,7 +478,7 @@ const App: React.FC = () => {
       </div>
 
       <div className="flex-1 flex flex-col min-w-0 h-full relative">
-        <header className="h-[60px] bg-white dark:bg-black border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between z-30 shadow-sm gap-2 overflow-hidden">
+        <header className="h-[60px] bg-white dark:bg-black border-b border-slate-200 dark:border-slate-800 px-3 flex items-center justify-between z-[100] shadow-sm gap-2 overflow-visible relative">
           <div className="flex items-center gap-2 shrink-0">
             {!isSidebarOpen && (
               <button 

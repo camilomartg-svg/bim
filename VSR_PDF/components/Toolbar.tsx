@@ -87,7 +87,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           e.stopPropagation();
         }
       }}
-      className="h-[60px] bg-[var(--bg-white)] border-b border-[var(--border-color)] px-4 flex items-center justify-between z-30 shadow-[0_2px_4px_rgba(0,0,0,0.05)] transition-colors duration-200 overflow-x-auto no-scrollbar whitespace-nowrap gap-3 w-full touch-pan-x shrink-0 select-none"
+      className="h-[60px] bg-[var(--bg-white)] border-b border-[var(--border-color)] px-4 flex items-center justify-between z-[100] shadow-[0_2px_4px_rgba(0,0,0,0.05)] transition-colors duration-200 overflow-visible whitespace-nowrap gap-3 w-full shrink-0 select-none relative"
     >
       {/* Left brand / navigation */}
       <div className="flex items-center gap-2 shrink-0">
@@ -353,7 +353,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <div className="w-[1px] h-6 bg-[var(--border-color)] mx-1 shrink-0"></div>
 
           {/* User Tag / Profile */}
-          <UserHeader currentUser={currentUser} theme={theme} />
+          <div className="relative overflow-visible z-[100]">
+            <UserHeader currentUser={currentUser} theme={theme} />
+          </div>
         </div>
       </div>
     </header>
