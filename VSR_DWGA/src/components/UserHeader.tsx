@@ -13,8 +13,8 @@ interface EmpresaItem {
   members?: Array<{ email?: string; username?: string; name?: string }>;
 }
 
-export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, theme: _theme }) => {
-  void _theme;
+export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, theme = 'light' }) => {
+  const isDark = theme === 'dark';
   const [user, setUser] = useState<any>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [repModalOpen, setRepModalOpen] = useState(false);
@@ -150,7 +150,11 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, t
       <div id="auth-container" className="flex items-center shrink-0">
         <a
           href="https://norabim.com/inse.html"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-white)] hover:bg-[var(--bg-light-gray)] text-[var(--text-black)] text-xs font-bold transition shadow-sm"
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold transition shadow-sm ${
+            isDark
+              ? 'bg-[#111827] hover:bg-slate-800 border-slate-700 text-white'
+              : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-900'
+          }`}
         >
           <span className="material-symbols-outlined text-[15px] text-[#0ea5e9]">login</span>
           <span className="hidden sm:inline">Iniciar Sesión</span>
@@ -169,26 +173,42 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, t
       <div
         id="nora-header-user-btn"
         onClick={() => setDropdownOpen(prev => !prev)}
-        className="flex items-center gap-2 bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-full py-1 px-2.5 shadow-sm hover:shadow transition-all cursor-pointer select-none"
+        className={`flex items-center gap-2 border rounded-full py-1 px-2.5 shadow-sm hover:shadow transition-all cursor-pointer select-none ${
+          isDark
+            ? 'bg-[#111827] hover:bg-slate-800 border-slate-700 text-white'
+            : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-900'
+        }`}
         title={`${userName} (${userEmail})`}
       >
         {/* Avatar circle */}
-        <div className="w-6 h-6 rounded-full bg-[#111827] text-white dark:bg-white dark:text-[#111827] flex items-center justify-center text-[10px] font-black uppercase shadow-inner shrink-0">
+        <div
+          className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black uppercase shadow-inner shrink-0 ${
+            isDark ? 'bg-white text-[#111827]' : 'bg-[#111827] text-white'
+          }`}
+        >
           {userInitial}
         </div>
 
         {/* User name & company */}
         <div className="flex flex-col text-left justify-center leading-none">
-          <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight truncate max-w-[110px] sm:max-w-[140px]">
+          <span
+            className={`text-[11px] font-bold leading-tight truncate max-w-[110px] sm:max-w-[140px] ${
+              isDark ? 'text-white' : 'text-slate-900'
+            }`}
+          >
             {userName}
           </span>
-          <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1 truncate max-w-[110px] sm:max-w-[140px] mt-0.5">
+          <span
+            className={`text-[9px] font-bold flex items-center gap-1 truncate max-w-[110px] sm:max-w-[140px] mt-0.5 ${
+              isDark ? 'text-slate-400' : 'text-slate-500'
+            }`}
+          >
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
             <span id="nora-header-rep-badge" className="truncate">{currentRep || 'Representación'}</span>
           </span>
         </div>
 
-        <span className="material-symbols-outlined text-[15px] text-slate-400 ml-0.5">
+        <span className={`material-symbols-outlined text-[15px] ml-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
           {dropdownOpen ? 'expand_less' : 'expand_more'}
         </span>
       </div>
@@ -205,21 +225,31 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, t
           />
           <div
             id="nora-header-dropdown-menu"
-            className="absolute right-0 top-full mt-2 w-72 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-3 z-[99999] animate-in fade-in zoom-in-95 duration-150 text-left select-none"
+            className={`absolute right-0 top-full mt-2 w-72 border rounded-2xl shadow-2xl p-3 z-[99999] animate-in fade-in zoom-in-95 duration-150 text-left select-none ${
+              isDark
+                ? 'bg-[#111827] border-slate-700 text-white'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
             style={{ zIndex: 999999 }}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header section */}
-            <div className="px-2.5 py-2 border-b border-slate-200 dark:border-slate-800">
-              <p className="text-[9px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Sesión Activa</p>
-              <p className="text-xs font-bold text-slate-900 dark:text-white truncate mt-0.5">{userName}</p>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{userEmail}</p>
+            <div className={`px-2.5 py-2 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+              <p className={`text-[9px] font-black uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Sesión Activa</p>
+              <p className={`text-xs font-bold truncate mt-0.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>{userName}</p>
+              <p className={`text-[10px] truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{userEmail}</p>
             </div>
 
             {/* Empresa Representada */}
-            <div className="p-2.5 my-2 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
+            <div
+              className={`p-2.5 my-2 rounded-xl border space-y-1 ${
+                isDark
+                  ? 'bg-slate-800/60 border-slate-800'
+                  : 'bg-slate-50 border-slate-200'
+              }`}
+            >
               <div className="flex items-center justify-between">
-                <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">En este proyecto:</span>
+                <span className={`text-[9px] font-black uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>En este proyecto:</span>
                 {userCompanies.length > 1 && (
                   <button
                     type="button"
@@ -235,7 +265,7 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, t
                   </button>
                 )}
               </div>
-              <p className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
+              <p className={`text-xs font-extrabold flex items-center gap-1.5 truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
                 <span className="material-symbols-outlined text-[14px] text-emerald-500 shrink-0">domain</span>
                 <span id="nora-dropdown-rep-badge" className="truncate">{currentRep || 'Sin definir'}</span>
               </p>
@@ -245,7 +275,11 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, t
             <div className="pt-1 flex flex-col gap-1">
               <a
                 href={perfilUrl}
-                className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                  isDark
+                    ? 'text-slate-200 hover:bg-slate-800'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
               >
                 <span className="material-symbols-outlined text-[16px] text-slate-400">badge</span>
                 <span>Mi Perfil de Usuario</span>
@@ -254,7 +288,9 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, t
                 id="nora-btn-logout"
                 type="button"
                 onClick={handleLogout}
-                className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors text-left w-full cursor-pointer"
+                className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-rose-600 transition-colors text-left w-full cursor-pointer ${
+                  isDark ? 'hover:bg-rose-950/30' : 'hover:bg-rose-50'
+                }`}
               >
                 <span className="material-symbols-outlined text-[16px]">logout</span>
                 <span>Cerrar sesión</span>
@@ -271,7 +307,11 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, t
           onClick={() => setRepModalOpen(false)}
         >
           <div
-            className="relative w-full max-w-md bg-[var(--bg-white)] rounded-3xl shadow-2xl border border-[var(--border-color)] p-6 space-y-5 animate-in zoom-in-95 duration-200 text-left"
+            className={`relative w-full max-w-md rounded-3xl shadow-2xl border p-6 space-y-5 animate-in zoom-in-95 duration-200 text-left ${
+              isDark
+                ? 'bg-[#111827] border-slate-700 text-white'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-3">
@@ -279,8 +319,8 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, t
                 <span className="material-symbols-outlined text-2xl">domain</span>
               </div>
               <div>
-                <h3 className="text-base font-black text-[var(--text-black)] leading-tight">¿Qué Empresa Representas?</h3>
-                <p className="text-xs text-[var(--text-med-gray)]">Selecciona con qué empresa interactúas en este proyecto:</p>
+                <h3 className={`text-base font-black leading-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>¿Qué Empresa Representas?</h3>
+                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Selecciona con qué empresa interactúas en este proyecto:</p>
               </div>
             </div>
 
@@ -293,12 +333,18 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, t
                     onClick={() => setSelectedRepInModal(comp.name)}
                     className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
                       isSelected
-                        ? 'border-[#0ea5e9] bg-[#0ea5e9]/10 text-[var(--text-black)]'
-                        : 'border-[var(--border-color)] hover:border-[var(--text-med-gray)] text-[var(--text-black)]'
+                        ? `border-[#0ea5e9] bg-[#0ea5e9]/10 ${isDark ? 'text-white' : 'text-slate-900'}`
+                        : isDark
+                          ? 'border-slate-700 hover:border-slate-500 text-white'
+                          : 'border-slate-200 hover:border-slate-400 text-slate-900'
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-[var(--bg-light-gray)] flex items-center justify-center text-xs font-bold uppercase text-[var(--text-med-gray)]">
+                      <div
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-bold uppercase ${
+                          isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
                         {(comp.code || comp.name.substring(0, 2)).toUpperCase()}
                       </div>
                       <span className="text-xs font-bold">{comp.name}</span>
@@ -309,18 +355,20 @@ export const UserHeader: React.FC<UserHeaderProps> = ({ currentUser: propUser, t
                       value={comp.name}
                       checked={isSelected}
                       onChange={() => setSelectedRepInModal(comp.name)}
-                      className="w-4 h-4 text-[#0ea5e9] border-[var(--border-color)] focus:ring-[#0ea5e9]"
+                      className="w-4 h-4 text-[#0ea5e9] border-slate-300 focus:ring-[#0ea5e9]"
                     />
                   </label>
                 );
               })}
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-color)]">
+            <div className={`flex items-center justify-end gap-2 pt-2 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
               <button
                 type="button"
                 onClick={() => setRepModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-[var(--text-med-gray)] hover:bg-[var(--bg-light-gray)] transition-colors"
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+                  isDark ? 'text-slate-300 hover:bg-slate-800' : 'text-slate-600 hover:bg-slate-100'
+                }`}
               >
                 Cancelar
               </button>
