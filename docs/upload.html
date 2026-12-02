@@ -63,6 +63,7 @@
   <script src="nora-file-cache.js"></script>
   <script src="nora-drive-store.js"></script>
   <script src="wompi-integration.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body class="bg-slate-50 text-text-light dark:bg-slate-950 dark:text-text-dark min-h-screen flex flex-col transition-colors duration-300">
   <div id="page-shell" class="flex-1 flex flex-col">
@@ -4754,7 +4755,14 @@
 
 
           const canManage = isUserAuthorizedForFile(f, 'manage');
+          const isSuperAdminUser = getUserRolePrivileges().isSuperAdmin;
           const openButton = getOpenViewerButtonHtml(f);
+
+          const excelExportButton = (isModel && isSuperAdminUser) ? `
+                <button onclick="window.exportModelElementsExcel(this, '${fileDataStr}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold text-[10px] uppercase tracking-wider hover:bg-emerald-100 dark:hover:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800/40 transition-colors whitespace-nowrap" title="Descargar Excel de elementos del modelo (Solo Superadministrador)">
+                  <span class="material-symbols-outlined text-[13px] text-emerald-600 dark:text-emerald-400">table_view</span> Excel
+                </button>
+          ` : '';
 
           // Botón de descarga del archivo original desde Google Drive
           const downloadFileId = f.fileId || '';
@@ -4786,6 +4794,7 @@
                   <span class="material-symbols-outlined text-[13px] text-amber-600 dark:text-amber-400">bar_chart</span> Power BI
                 </button>
                 ` : ''}
+                ${excelExportButton}
                 ${canManage ? `
                 <button onclick="window.promoteFile(this, '${fileDataStr}', 'COMPARTIDO')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg ${f.hasCompartido ? 'bg-blue-700 hover:bg-blue-800 ring-2 ring-blue-400 dark:ring-blue-500' : 'bg-blue-600 hover:bg-blue-700'} text-white font-bold text-[10px] uppercase tracking-wider shadow-sm transition-all whitespace-nowrap" title="${f.hasCompartido ? 'Ya enviado a Compartido. Clic para volver a enviar o sincronizar.' : 'Pasar a Compartido'}">
                   <span class="material-symbols-outlined text-[13px]">${f.hasCompartido ? 'check_circle' : 'share'}</span> ${f.hasCompartido ? '✓ COMPARTIDO' : 'COMPARTIDO'}
@@ -4816,6 +4825,7 @@
                   <span class="material-symbols-outlined text-[13px] text-amber-600 dark:text-amber-400">bar_chart</span> Power BI
                 </button>
                 ` : ''}
+                ${excelExportButton}
                 ${canManage ? `
                 <button onclick="window.demoteFile(this, '${fileDataStr}', 'COMPARTIDO')" class="inline-flex items-center justify-center p-1.5 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-800/40 transition-colors shadow-sm" title="Retirar de Compartido">
                   <span class="material-symbols-outlined text-[16px]">undo</span>
@@ -4846,6 +4856,7 @@
                   <span class="material-symbols-outlined text-[13px] text-amber-600 dark:text-amber-400">bar_chart</span> Power BI
                 </button>
                 ` : ''}
+                ${excelExportButton}
                 <span class="inline-flex items-center gap-1 text-green-600 dark:text-green-400 font-bold text-[10px] uppercase tracking-wider mr-1">
                   <span class="material-symbols-outlined text-[14px]">verified</span> PUBLICADO
                 </span>
@@ -5291,6 +5302,522 @@
 
       window.openPowerBIHubModal = () => {
         window.openPowerBIConnectorModal(null);
+      };
+
+      // =========================================================================
+      // EXPORTAR EXCEL DE ELEMENTOS DEL MODELO (EXCLUSIVO SUPERADMINISTRADOR)
+      // =========================================================================
+      const EXCEL_ELEMENT_HEADERS = [
+        'Id Elemento',
+        'Elemento',
+        'Tipos',
+        'Clasificacion/familia',
+        'Material',
+        'Agregados',
+        'Long',
+        'Area',
+        'Volumen',
+        'Cantidad en Demanda',
+        'Nombre del Json',
+        'Nombre del Proyecto',
+        'ID Proyecto',
+        'Nombre de la compañia',
+        'ID Compañia'
+      ];
+
+      function jsonpDriveFetch(urlObj, timeoutMs = 45000) {
+        return new Promise((resolve, reject) => {
+          const cb = '__nora_excel_jsonp_' + Date.now() + '_' + Math.floor(Math.random() * 1e9);
+          urlObj.searchParams.set('callback', cb);
+          const script = document.createElement('script');
+          let finished = false;
+          const cleanup = () => {
+            if (finished) return;
+            finished = true;
+            try { delete window[cb]; } catch (_) { window[cb] = undefined; }
+            if (script.parentNode) script.parentNode.removeChild(script);
+          };
+          const timer = window.setTimeout(() => {
+            cleanup();
+            reject(new Error('Tiempo de espera agotado descargando JSON desde Drive.'));
+          }, timeoutMs);
+          window[cb] = (data) => {
+            window.clearTimeout(timer);
+            cleanup();
+            resolve(data);
+          };
+          script.onerror = () => {
+            window.clearTimeout(timer);
+            cleanup();
+            reject(new Error('No se pudo cargar la respuesta JSONP desde Drive.'));
+          };
+          script.src = urlObj.toString();
+          document.head.appendChild(script);
+        });
+      }
+
+      async function fetchModelJsonTextFromDrive(jsonId, scriptUrl) {
+        const cacheKey = `3d:drive:json:${jsonId}`;
+        const fileCache = window.NoraFileCache;
+        if (fileCache && typeof fileCache.getBuffer === 'function') {
+          try {
+            const cachedBuf = await fileCache.getBuffer(cacheKey);
+            if (cachedBuf && cachedBuf.byteLength > 2) {
+              return new TextDecoder('utf-8').decode(new Uint8Array(cachedBuf));
+            }
+          } catch (_) {}
+        }
+
+        let text = '';
+
+        // 1. Intento directo vía Google Drive CDN
+        const directUrls = [
+          `https://drive.usercontent.google.com/download?id=${encodeURIComponent(jsonId)}&export=download`,
+          `https://drive.google.com/uc?export=download&id=${encodeURIComponent(jsonId)}`
+        ];
+        for (const u of directUrls) {
+          try {
+            const res = await fetch(u, { mode: 'cors' });
+            if (res.ok) {
+              const txt = await res.text();
+              if (txt && (txt.trim().startsWith('{') || txt.trim().startsWith('['))) {
+                text = txt;
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+
+        // 2. Fallback: Apps Script JSONP action=text
+        if (!text) {
+          try {
+            const textUrl = new URL(scriptUrl);
+            textUrl.searchParams.set('action', 'text');
+            textUrl.searchParams.set('id', jsonId);
+            const data = await jsonpDriveFetch(textUrl, 45000);
+            if (data && typeof data.text === 'string' && data.text.trim()) {
+              text = data.text;
+            } else if (data && typeof data === 'object' && !data.error && !data.status) {
+              text = JSON.stringify(data);
+            }
+          } catch (_) {}
+        }
+
+        // 3. Fallback para JSON grandes: Apps Script JSONP action=chunk
+        if (!text) {
+          let limit = 2 * 1024 * 1024;
+          let offset = 0;
+          let total = null;
+          const parts = [];
+          for (;;) {
+            const chunkUrl = new URL(scriptUrl);
+            chunkUrl.searchParams.set('action', 'chunk');
+            chunkUrl.searchParams.set('id', jsonId);
+            chunkUrl.searchParams.set('offset', String(offset));
+            chunkUrl.searchParams.set('limit', String(limit));
+            const payload = await jsonpDriveFetch(chunkUrl, 45000);
+            const b64 = String(payload?.data || '').replace(/[\r\n\s]/g, '').replace(/-/g, '+').replace(/_/g, '/');
+            const bin = b64 ? atob(b64) : '';
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            parts.push(bytes);
+            if (typeof payload?.total === 'number' && Number.isFinite(payload.total)) total = payload.total;
+            offset = typeof payload?.nextOffset === 'number' && Number.isFinite(payload.nextOffset)
+              ? payload.nextOffset
+              : offset + bytes.byteLength;
+            if (payload?.done || bytes.byteLength === 0 || (total !== null && offset >= total)) break;
+          }
+          const finalTotal = total ?? parts.reduce((acc, p) => acc + p.byteLength, 0);
+          const merged = new Uint8Array(finalTotal);
+          let pos = 0;
+          for (const p of parts) {
+            merged.set(p, pos);
+            pos += p.byteLength;
+          }
+          text = new TextDecoder('utf-8').decode(merged);
+        }
+
+        if (text && fileCache && typeof fileCache.set === 'function') {
+          try {
+            const enc = new TextEncoder().encode(text);
+            fileCache.set(cacheKey, enc.buffer.slice(enc.byteOffset, enc.byteOffset + enc.byteLength), {
+              name: `${jsonId}.json`,
+              kind: 'json',
+              mimeType: 'application/json',
+              projectId: activeProject?.slug || ''
+            }).catch(() => {});
+          } catch (_) {}
+        }
+
+        return text;
+      }
+
+      function buildModelElementExcelRows(parsedJson, contextMeta) {
+        const unwrap = (val) => {
+          let cur = val;
+          let guard = 0;
+          while (cur && typeof cur === 'object' && !Array.isArray(cur) && 'value' in cur && guard < 4) {
+            cur = cur.value;
+            guard++;
+          }
+          if (cur === null || cur === undefined) return '';
+          if (Array.isArray(cur)) {
+            return cur.map(v => unwrap(v)).filter(v => v !== '' && v !== null && v !== undefined).join(', ');
+          }
+          if (typeof cur === 'object') return '';
+          return cur;
+        };
+
+        const normKey = (k) => String(k || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-zA-Z0-9]+/g, ' ')
+          .trim()
+          .toLowerCase();
+
+        const parseNumeric = (val) => {
+          if (val === null || val === undefined || val === '') return '';
+          if (typeof val === 'number') return Number.isFinite(val) ? Number(val.toFixed(4)) : '';
+          let s = String(val).trim();
+          if (!s) return '';
+          // Quitar unidades comunes al final (m, m2, m², m3, m³, mm, cm, ft, etc.)
+          s = s.replace(/\s*(?:m³|m²|m3|m2|mm|cm|ft|in|und|m|u)\.?\s*$/i, '').trim();
+          // Normalizar separador decimal si viene con coma
+          if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(s)) {
+            s = s.replace(/\./g, '').replace(',', '.');
+          } else if (/^-?\d+,\d+$/.test(s)) {
+            s = s.replace(',', '.');
+          }
+          const match = s.match(/-?\d+(?:\.\d+)?/);
+          if (!match) return '';
+          const n = parseFloat(match[0]);
+          return Number.isFinite(n) ? Number(n.toFixed(4)) : '';
+        };
+
+        const NON_ELEMENT_IFC_PREFIXES = [
+          'IFCREL', 'IFCPROPERTY', 'IFCQUANTITY', 'IFCELEMENTQUANTITY',
+          'IFCPERSON', 'IFCORGANIZATION', 'IFCOWNERHISTORY', 'IFCAPPLICATION',
+          'IFCAXIS2PLACEMENT', 'IFCCARTESIANPOINT', 'IFCDIRECTION', 'IFCLOCALPLACEMENT',
+          'IFCSHAPEREPRESENTATION', 'IFCPRODUCTDEFINITIONSHAPE', 'IFCGEOMETRICREPRESENTATION',
+          'IFCUNITASSIGNMENT', 'IFCSIUNIT', 'IFCCONVERSIONBASEDUNIT', 'IFCDERIVEDUNIT',
+          'IFCDIMENSIONALEXPONENTS', 'IFCMATERIAL', 'IFCCOLOUR', 'IFCSTYLEDITEM',
+          'IFCSURFACESTYLE', 'IFCPRESENTATION', 'IFCPOSTALADDRESS', 'IFCTELECOMADDRESS',
+          'IFCMAPCONVERSION', 'IFCPROJECTEDCRS', 'IFCEXTRUDEDAREASOLID', 'IFCPOLYLINE',
+          'IFCRECTANGLEPROFILEDEF', 'IFCCIRCLEPROFILEDEF', 'IFCARBITRARYCLOSEDPROFILEDEF',
+          'IFCTRIANGULATEDFACESET', 'IFCPOLYGONALFACESET', 'IFCFACETEDBREP'
+        ];
+        const NON_ELEMENT_IFC_EXACT = new Set([
+          'IFCPROJECT', 'IFCSITE', 'IFCBUILDING', 'IFCBUILDINGSTOREY',
+          'IFCSPACE', 'IFCGROUP', 'IFCSYSTEM', 'IFCZONE', 'IFCCLASSIFICATION',
+          'IFCCLASSIFICATIONREFERENCE', 'IFCGRID', 'IFCGRIDAXIS', 'IFCOPENINGELEMENT'
+        ]);
+
+        const isNonPhysicalIfc = (ifcType) => {
+          const upper = String(ifcType || '').trim().toUpperCase();
+          if (!upper) return false;
+          if (NON_ELEMENT_IFC_EXACT.has(upper)) return true;
+          if (upper.endsWith('TYPE') && upper.startsWith('IFC')) return true;
+          return NON_ELEMENT_IFC_PREFIXES.some(p => upper.startsWith(p));
+        };
+
+        // Extraer lista de registros origen (diccionario por expressID o arreglo)
+        let rawEntries = [];
+        if (Array.isArray(parsedJson)) {
+          rawEntries = parsedJson.map((item, idx) => [String(item?.expressID ?? item?.id ?? (idx + 1)), item]);
+        } else if (parsedJson && typeof parsedJson === 'object') {
+          if (Array.isArray(parsedJson.elements)) {
+            rawEntries = parsedJson.elements.map((item, idx) => [String(item?.expressID ?? item?.id ?? (idx + 1)), item]);
+          } else if (Array.isArray(parsedJson.items)) {
+            rawEntries = parsedJson.items.map((item, idx) => [String(item?.expressID ?? item?.id ?? (idx + 1)), item]);
+          } else {
+            rawEntries = Object.entries(parsedJson).filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v));
+          }
+        }
+
+        // Filtrar entidades puramente geométricas/relacionales (con fallback si el JSON no trae ifcType de instancias)
+        const physicalEntries = rawEntries.filter(([, elem]) => {
+          const t = unwrap(elem.ifcType || elem.type || elem._category || '');
+          return !isNonPhysicalIfc(t);
+        });
+        const targetEntries = physicalEntries.length > 0 ? physicalEntries : rawEntries;
+
+        const rows = [];
+        for (const [key, elem] of targetEntries) {
+          if (!elem || typeof elem !== 'object') continue;
+
+          // Construir mapa normalizado con propiedades de nivel superior + psets/PropertySets/Quantities anidados
+          const propMap = new Map();
+          const addProp = (k, rawVal) => {
+            const nk = normKey(k);
+            if (!nk) return;
+            const u = unwrap(rawVal);
+            if (u === '' || u === null || u === undefined) return;
+            if (!propMap.has(nk)) {
+              propMap.set(nk, u);
+            }
+          };
+
+          for (const [k, v] of Object.entries(elem)) {
+            if (k === 'psets' || k === 'PropertySets' || k === 'propertySets' || k === 'Quantities' || k === 'quantities' || k === 'Qsets' || k === 'attributes' || k === 'properties') {
+              continue;
+            }
+            addProp(k, v);
+          }
+
+          const nestedContainers = [elem.psets, elem.PropertySets, elem.propertySets, elem.Quantities, elem.quantities, elem.Qsets, elem.attributes, elem.properties];
+          for (const container of nestedContainers) {
+            if (!container || typeof container !== 'object') continue;
+            if (Array.isArray(container)) {
+              for (const group of container) {
+                if (!group || typeof group !== 'object') continue;
+                const inner = group.HasProperties || group.Quantities || group.properties || group;
+                if (Array.isArray(inner)) {
+                  for (const propObj of inner) {
+                    if (propObj && typeof propObj === 'object') {
+                      const pName = unwrap(propObj.Name || propObj.name || '');
+                      const pVal = propObj.NominalValue ?? propObj.LengthValue ?? propObj.AreaValue ?? propObj.VolumeValue ?? propObj.CountValue ?? propObj.WeightValue ?? propObj.value ?? propObj.Value;
+                      if (pName) addProp(pName, pVal);
+                    }
+                  }
+                } else if (inner && typeof inner === 'object') {
+                  for (const [pk, pv] of Object.entries(inner)) addProp(pk, pv);
+                }
+              }
+            } else {
+              for (const [groupKey, groupVal] of Object.entries(container)) {
+                if (groupVal && typeof groupVal === 'object' && !Array.isArray(groupVal) && !('value' in groupVal)) {
+                  for (const [pk, pv] of Object.entries(groupVal)) {
+                    addProp(pk, pv);
+                  }
+                } else {
+                  addProp(groupKey, groupVal);
+                }
+              }
+            }
+          }
+
+          const getFirst = (...candidates) => {
+            for (const c of candidates) {
+              const v = propMap.get(normKey(c));
+              if (v !== undefined && v !== null && String(v).trim() !== '') {
+                return v;
+              }
+            }
+            return '';
+          };
+
+          const rawName = String(getFirst('Name', 'name', 'Nombre', 'Elemento', 'Element') || '').trim();
+          const rawObjectType = String(getFirst('ObjectType', 'Object Type', 'Family and Type', 'Familia y tipo') || '').trim();
+          const rawIfcType = String(getFirst('ifcType', 'IfcType', 'type', 'Category', 'Categoria', 'Categoría') || '').trim();
+
+          // Revit suele formatear Name como "Familia:Tipo:ElementId" y ObjectType como "Familia:Tipo"
+          const nameParts = rawName ? rawName.split(':').map(s => s.trim()).filter(Boolean) : [];
+          const objTypeParts = rawObjectType ? rawObjectType.split(':').map(s => s.trim()).filter(Boolean) : [];
+
+          const idElemento = String(
+            getFirst('expressID', 'ExpressID', 'Id Elemento', 'ElementId', 'Tag', 'tag', 'id', 'Id', 'GlobalId') || key || ''
+          ).trim();
+
+          const elemento = String(
+            getFirst('NOMBRE INTEGRADO', 'Nombre Integrado', 'Elemento', 'Element', 'Name', 'name', 'Nombre') ||
+            rawObjectType ||
+            rawIfcType ||
+            ''
+          ).trim();
+
+          const tipos = String(
+            getFirst('Tipos', 'Tipo', 'Type', 'Type Name', 'Nombre de tipo', 'NOMBRE DE TIPO', 'ObjectType', 'Family and Type', 'Familia y tipo', 'PredefinedType') ||
+            (objTypeParts.length >= 2 ? objTypeParts[1] : (nameParts.length >= 2 ? nameParts[1] : '')) ||
+            rawIfcType ||
+            ''
+          ).trim();
+
+          const clasificacionFamilia = String(
+            getFirst('CLASIFICACIÓN', 'CLASIFICACION', 'Clasificación', 'Clasificacion', 'Classification', 'Familia', 'Family', 'FAMILIA', 'Clasificacion/familia', 'Categoría', 'Categoria', 'Category') ||
+            (objTypeParts.length >= 1 ? objTypeParts[0] : (nameParts.length >= 1 ? nameParts[0] : '')) ||
+            rawIfcType ||
+            ''
+          ).trim();
+
+          const material = String(
+            getFirst('MATERIAL INTEGRADO', 'Material Integrado', 'Material estructural', 'Structural Material', 'Material', 'MATERIAL', 'Materials', 'Materiales', 'Acabado', 'Finish') || ''
+          ).trim();
+
+          const longVal = parseNumeric(
+            getFirst('LONGITUD INTEGRADO', 'Longitud Integrado', 'Long', 'Longitud', 'Length', 'NetLength', 'GrossLength', 'Largo', 'Longitud de corte', 'Cut Length', 'Perimeter', 'Perímetro', 'Perimetro')
+          );
+
+          const areaVal = parseNumeric(
+            getFirst('AREA INTEGRADO', 'ÁREA INTEGRADO', 'Area Integrado', 'Área Integrado', 'Area', 'Área', 'AREA', 'NetArea', 'GrossArea', 'NetSideArea', 'GrossSideArea', 'NetFootprintArea', 'GrossFootprintArea', 'SurfaceArea', 'Área de superficie', 'CrossSectionArea')
+          );
+
+          const volumenVal = parseNumeric(
+            getFirst('VOLUMEN INTEGRADO', 'Volumen Integrado', 'Volumen', 'Volume', 'VOLUMEN', 'NetVolume', 'GrossVolume')
+          );
+
+          const rawDemanda = parseNumeric(
+            getFirst('Cantidad en Demanda', 'CANTIDAD EN DEMANDA', 'Demanda', 'Cantidad', 'Count', 'Quantity', 'Unidades')
+          );
+          const cantidadDemanda = rawDemanda !== '' ? rawDemanda : 1;
+
+          rows.push({
+            'Id Elemento': idElemento,
+            'Elemento': elemento,
+            'Tipos': tipos,
+            'Clasificacion/familia': clasificacionFamilia,
+            'Material': material,
+            'Agregados': '',
+            'Long': longVal,
+            'Area': areaVal,
+            'Volumen': volumenVal,
+            'Cantidad en Demanda': cantidadDemanda,
+            'Nombre del Json': contextMeta.jsonName,
+            'Nombre del Proyecto': contextMeta.projectName,
+            'ID Proyecto': contextMeta.projectId,
+            'Nombre de la compañia': contextMeta.companyName,
+            'ID Compañia': contextMeta.companyId
+          });
+        }
+
+        return rows;
+      }
+
+      window.exportModelElementsExcel = async (btn, encodedData) => {
+        if (!getUserRolePrivileges().isSuperAdmin) {
+          alert('Esta función está disponible únicamente para el Superadministrador.');
+          return;
+        }
+
+        let f;
+        try {
+          f = typeof encodedData === 'object' ? encodedData : JSON.parse(decodeURIComponent(encodedData));
+        } catch (e) {
+          console.error('[Excel Export] Error parseando datos del archivo:', e);
+          return;
+        }
+        if (!f || !activeProject) return;
+
+        const pool = Array.isArray(rawProjectFilesCache) ? rawProjectFilesCache : [];
+        const fileName = String(f.name || 'modelo');
+        const baseName = fileName.replace(/\.(rvt|ifc|frag|json)$/i, '').trim();
+        const baseLower = baseName.toLowerCase();
+
+        // Resolver JSON ID y nombre exacto del archivo JSON
+        let jsonId = '';
+        let jsonName = '';
+        if (fileName.toLowerCase().endsWith('.json')) {
+          jsonId = f.fileId || '';
+          jsonName = fileName;
+        } else {
+          jsonId = f.jsonId || f.pairedFragJsonId || f.driveJsonId || '';
+          const matchedJson = pool.find(x => {
+            if (!x || !String(x.name || '').toLowerCase().endsWith('.json')) return false;
+            if (jsonId && x.fileId === jsonId) return true;
+            const xBase = String(x.name || '').replace(/\.json$/i, '').trim().toLowerCase();
+            return xBase === baseLower;
+          });
+          if (matchedJson) {
+            if (!jsonId) jsonId = matchedJson.fileId || '';
+            jsonName = matchedJson.name || '';
+          }
+          if (!jsonName) {
+            jsonName = `${baseName}.json`;
+          }
+        }
+
+        if (!jsonId) {
+          alert(`El modelo "${fileName}" no tiene un archivo .json de propiedades vinculado en Google Drive.`);
+          return;
+        }
+
+        const origHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+          btn.disabled = true;
+          btn.innerHTML = `<span class="inline-block w-3 h-3 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin"></span> Excel...`;
+        }
+
+        try {
+          const ds = activeProject.dataSources || {};
+          const scriptUrl = ds.driveScriptUrl || DEFAULT_DRIVE_SCRIPT_URL;
+          addLog(`[EXCEL] Descargando propiedades JSON (${jsonName}) para "${fileName}"...`);
+
+          const rawText = await fetchModelJsonTextFromDrive(jsonId, scriptUrl);
+          if (!rawText || !rawText.trim()) {
+            throw new Error('El archivo JSON del modelo está vacío o no se pudo descargar.');
+          }
+
+          let parsed = JSON.parse(rawText);
+          if (parsed && typeof parsed === 'object' && typeof parsed.text === 'string') {
+            parsed = JSON.parse(parsed.text);
+          }
+
+          const contextMeta = {
+            jsonName: jsonName,
+            projectName: activeProject.name || ds.driveFolderName || '',
+            projectId: activeProject.id || activeProject.slug || slugify(activeProject.name || ''),
+            companyName: (currentCompany && (currentCompany.name || currentCompany.nombre)) || companyId || '',
+            companyId: (currentCompany && currentCompany.id) || companyId || ''
+          };
+
+          const rows = buildModelElementExcelRows(parsed, contextMeta);
+          if (!rows.length) {
+            throw new Error('No se encontraron elementos válidos dentro del archivo JSON del modelo.');
+          }
+
+          const safeFileBase = baseName.replace(/[^a-zA-Z0-9._-]+/g, '_');
+          if (window.XLSX && window.XLSX.utils) {
+            const ws = window.XLSX.utils.json_to_sheet(rows, { header: EXCEL_ELEMENT_HEADERS });
+            ws['!cols'] = [
+              { wch: 14 }, // Id Elemento
+              { wch: 36 }, // Elemento
+              { wch: 30 }, // Tipos
+              { wch: 28 }, // Clasificacion/familia
+              { wch: 24 }, // Material
+              { wch: 16 }, // Agregados (vacío)
+              { wch: 12 }, // Long
+              { wch: 12 }, // Area
+              { wch: 12 }, // Volumen
+              { wch: 20 }, // Cantidad en Demanda
+              { wch: 36 }, // Nombre del Json
+              { wch: 28 }, // Nombre del Proyecto
+              { wch: 28 }, // ID Proyecto
+              { wch: 26 }, // Nombre de la compañia
+              { wch: 26 }  // ID Compañia
+            ];
+            const wb = window.XLSX.utils.book_new();
+            window.XLSX.utils.book_append_sheet(wb, ws, 'Elementos');
+            window.XLSX.writeFile(wb, `${safeFileBase}_elementos.xlsx`);
+          } else {
+            // Fallback CSV UTF-8 con BOM si SheetJS no pudo cargar
+            const csvEscape = (v) => {
+              const s = String(v ?? '');
+              return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+            };
+            const csvLines = [
+              EXCEL_ELEMENT_HEADERS.map(csvEscape).join(','),
+              ...rows.map(r => EXCEL_ELEMENT_HEADERS.map(h => csvEscape(r[h])).join(','))
+            ];
+            const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${safeFileBase}_elementos.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+          }
+
+          addLog(`[EXCEL] ✓ Exportados ${rows.length} elementos de "${fileName}" (${jsonName}).`);
+        } catch (err) {
+          console.error('[Excel Export] Error:', err);
+          alert(`No se pudo generar el Excel del modelo: ${err.message || err}`);
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+          }
+        }
       };
 
       const pbiModelSelectEl = document.getElementById('pbi-model-select');

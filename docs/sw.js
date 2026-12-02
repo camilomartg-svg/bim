@@ -175,9 +175,10 @@ function isImmutableHashedAsset(urlStr) {
     if (/\/assets\/.+-[A-Za-z0-9_-]{6,}\.(js|mjs|css|wasm|woff2?|ttf|png|jpg|jpeg|webp|svg)$/i.test(u.pathname)) {
       return true;
     }
-    // External versioned CDN fonts / libs (pdf.js, font-awesome, google fonts)
+    // External versioned CDN fonts / libs (pdf.js, font-awesome, google fonts, sheetjs)
     if (
       u.hostname === 'cdnjs.cloudflare.com' ||
+      u.hostname === 'cdn.sheetjs.com' ||
       u.hostname === 'fonts.gstatic.com' ||
       u.hostname === 'fonts.googleapis.com'
     ) {
