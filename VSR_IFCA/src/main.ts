@@ -17,7 +17,17 @@ import { NoraAIWidget, NoraAIAction } from './nora-ai-widget';
 import { IncidenciasPanel } from './incidencias-panel';
 import './status-charts-module';
 import { AnnotationManager, AnnotationType, AnnotationData } from './annotations/annotation-manager';
-import { parseAndNormalizeModelJson } from './json-worker-processor';
+import {
+    parseAndNormalizeModelJson,
+    compressTextGzip,
+    decompressBufferToText,
+    serializeCompactModelIndex,
+    deserializeCompactModelIndex,
+    indexModelForWorkerSearch,
+    searchElementsInWorker,
+    CompactModelCacheEntry,
+    WorkerSearchHit
+} from './json-worker-processor';
 import {
     COMMERCIAL_SHEET_PRESETS,
     extractModularWallPieces,
@@ -1510,7 +1520,7 @@ ifcLoader.setup({
     }
 };
 
-// Keep Fragments engine in sync with camera for culling/LOD + Dynamic GPU Resolution Scaling
+// Keep Fragments engine in sync with camera + On-Demand Idle Sleep + Dynamic GPU Scaling + Modo Rendimiento
 const getVisibleFederatedModelCount = (): number => {
     try {
         const unique = new Set<any>();
@@ -1523,13 +1533,40 @@ const getVisibleFederatedModelCount = (): number => {
     }
 };
 
+let _perfModeEnabled = (() => {
+    try { return localStorage.getItem('vsr_ifca_perf_mode') === '1'; } catch { return false; }
+})();
 let _cameraRestDebounce: number | null = null;
+let _idleSleepTimer: number | null = null;
 let _isCameraMovingForPerf = false;
 let _savedPostprodState: boolean | null = null;
+let _hiddenMicroMeshesDuringDrag: THREE.Object3D[] = [];
+
+const requestOnDemandRender = (wakeMs = 650) => {
+    const rendererAny = world.renderer as any;
+    if (!rendererAny) return;
+    if (rendererAny.mode !== OBC.RendererMode.AUTO) {
+        rendererAny.mode = OBC.RendererMode.AUTO;
+    }
+    rendererAny.needsUpdate = true;
+
+    if (_idleSleepTimer !== null) {
+        window.clearTimeout(_idleSleepTimer);
+    }
+    _idleSleepTimer = window.setTimeout(() => {
+        _idleSleepTimer = null;
+        if (!_isCameraMovingForPerf && rendererAny) {
+            rendererAny.mode = OBC.RendererMode.MANUAL;
+            rendererAny.needsUpdate = false;
+        }
+    }, wakeMs);
+};
+(window as any).requestOnDemandRender = requestOnDemandRender;
 
 const getRestingPixelRatio = () => {
     const dpr = window.devicePixelRatio || 1;
     const count = getVisibleFederatedModelCount();
+    if (_perfModeEnabled) return Math.min(dpr, 0.85);
     if (count >= 3) return Math.min(dpr, 1.0);
     if (count === 2) return Math.min(dpr, 1.25);
     return Math.min(dpr, 1.5);
@@ -1538,8 +1575,35 @@ const getRestingPixelRatio = () => {
 const getMovingPixelRatio = () => {
     const dpr = window.devicePixelRatio || 1;
     const count = getVisibleFederatedModelCount();
+    if (_perfModeEnabled) return Math.min(dpr, 0.65);
     if (count >= 2) return Math.min(dpr, 0.75);
     return Math.min(dpr, 1.0);
+};
+
+const setMicroMeshesHiddenForDrag = (hide: boolean) => {
+    if (hide) {
+        if (_hiddenMicroMeshesDuringDrag.length > 0) return;
+        const uniqueModels = new Set<any>();
+        for (const m of loadedModels.values()) {
+            if (m && m.object && m.object.visible !== false) uniqueModels.add(m);
+        }
+        uniqueModels.forEach((m) => {
+            m.object.traverse((child: any) => {
+                if (child.isMesh && child.visible && child.geometry) {
+                    const bs = child.geometry.boundingSphere;
+                    if (bs && bs.radius > 0 && bs.radius < 0.12) {
+                        child.visible = false;
+                        _hiddenMicroMeshesDuringDrag.push(child);
+                    }
+                }
+            });
+        });
+    } else if (_hiddenMicroMeshesDuringDrag.length > 0) {
+        for (let i = 0; i < _hiddenMicroMeshesDuringDrag.length; i++) {
+            _hiddenMicroMeshesDuringDrag[i].visible = true;
+        }
+        _hiddenMicroMeshesDuringDrag = [];
+    }
 };
 
 const applyAdaptiveGpuQuality = (isMoving = false) => {
@@ -1552,7 +1616,10 @@ const applyAdaptiveGpuQuality = (isMoving = false) => {
     const postprod = (world.renderer as any)?.postproduction;
     if (postprod && typeof postprod.enabled === 'boolean') {
         const count = getVisibleFederatedModelCount();
-        if (isMoving && count >= 2) {
+        if (_perfModeEnabled) {
+            if (_savedPostprodState === null) _savedPostprodState = postprod.enabled;
+            if (postprod.enabled) postprod.enabled = false;
+        } else if (isMoving && count >= 2) {
             if (_savedPostprodState === null) _savedPostprodState = postprod.enabled;
             if (postprod.enabled) postprod.enabled = false;
         } else if (!isMoving && _savedPostprodState !== null) {
@@ -1560,6 +1627,12 @@ const applyAdaptiveGpuQuality = (isMoving = false) => {
             _savedPostprodState = null;
         }
     }
+    if (_perfModeEnabled && getVisibleFederatedModelCount() >= 2) {
+        setMicroMeshesHiddenForDrag(isMoving);
+    } else if (!isMoving) {
+        setMicroMeshesHiddenForDrag(false);
+    }
+    requestOnDemandRender(isMoving ? 1000 : 500);
 };
 
 const scheduleFragmentsUpdate = (delayMs = 120) => {
@@ -1571,6 +1644,7 @@ const scheduleFragmentsUpdate = (delayMs = 120) => {
         _isCameraMovingForPerf = false;
         applyAdaptiveGpuQuality(false);
         fragments.core.update(true);
+        requestOnDemandRender(450);
     }, delayMs);
 };
 
@@ -1583,11 +1657,46 @@ world.camera.controls.addEventListener('controlstart', () => {
         _isCameraMovingForPerf = true;
         applyAdaptiveGpuQuality(true);
     }
+    requestOnDemandRender(1200);
+});
+
+world.camera.controls.addEventListener('update', () => {
+    requestOnDemandRender(700);
 });
 
 world.camera.controls.addEventListener('rest', () => {
-    scheduleFragmentsUpdate(120);
+    scheduleFragmentsUpdate(_perfModeEnabled ? 180 : 120);
 });
+
+// Despertar render bajo demanda ante cualquier interacción real de UI/canvas (0% GPU en reposo)
+['pointerdown', 'pointerup', 'wheel', 'click', 'keydown'].forEach((evName) => {
+    window.addEventListener(evName, () => requestOnDemandRender(650), { passive: true, capture: true });
+});
+window.addEventListener('resize', () => requestOnDemandRender(700), { passive: true });
+requestOnDemandRender(1500);
+
+function initPerformanceModeToggle() {
+    const btn = document.getElementById('perf-mode-toggle');
+    if (!btn) return;
+    const syncBtn = () => {
+        btn.classList.toggle('active', _perfModeEnabled);
+        btn.style.color = _perfModeEnabled ? '#10b981' : '';
+        btn.title = _perfModeEnabled
+            ? 'Modo Rendimiento ACTIVO (GPU optimizada y micro-geometría reducida al orbitar)'
+            : 'Activar Modo Rendimiento (ideal para 3+ modelos pesados)';
+    };
+    syncBtn();
+    btn.addEventListener('click', () => {
+        _perfModeEnabled = !_perfModeEnabled;
+        try { localStorage.setItem('vsr_ifca_perf_mode', _perfModeEnabled ? '1' : '0'); } catch (_) {}
+        syncBtn();
+        applyAdaptiveGpuQuality(false);
+        fragments.core.update(true);
+        logToScreen(_perfModeEnabled
+            ? '⚡ Modo Rendimiento ACTIVADO (GPU optimizada para modelos federados)'
+            : 'Modo visual estándar restaurado');
+    });
+}
 
 // --- Helper Functions ---
 // Master list of specialties, search patterns and 3-letter classification codes
@@ -2380,10 +2489,13 @@ const fetchDriveTextDirect = async (id: string): Promise<string | null> => {
         try {
             const res = await fetch(u, { mode: 'cors' });
             if (res.ok) {
-                const txt = await res.text();
-                if (txt && txt.length > 0) {
-                    console.log(`[Drive CDN] Descarga de texto directa exitosa (${txt.length} caracteres)`);
-                    return txt;
+                const buf = await res.arrayBuffer();
+                if (buf && buf.byteLength > 0) {
+                    const txt = await decompressBufferToText(buf);
+                    if (txt && txt.length > 0) {
+                        console.log(`[Drive CDN] Descarga JSON directa exitosa (${(buf.byteLength / 1024).toFixed(0)} KB -> ${txt.length} chars)`);
+                        return txt;
+                    }
                 }
             }
         } catch (_) {}
@@ -2484,9 +2596,9 @@ const loadDriveJsonProps = async (jsonId: string): Promise<any | null> => {
     const cached = await loadFromIndexedDB(dbKey);
     if (cached && cached.byteLength > 0) {
         try {
-            const text = new TextDecoder().decode(new Uint8Array(cached));
+            const text = await decompressBufferToText(cached);
             const res = await parseAndNormalizeModelJson(text);
-            console.log(`[JsonWorker] Caché JSON procesado en ${res.durationMs}ms (${res.totalKeys} claves, worker=${res.usedWorker})`);
+            console.log(`[JsonWorker] Caché JSON (GZIP/UTF-8) procesado en ${res.durationMs}ms (${res.totalKeys} claves, worker=${res.usedWorker})`);
             return res.properties;
         } catch {
             return null;
@@ -2495,10 +2607,10 @@ const loadDriveJsonProps = async (jsonId: string): Promise<any | null> => {
     const text = await fetchDriveText(jsonId);
     if (!text) return null;
     try {
-        // Guardar en caché 21 días en paralelo sin bloquear el parseo del Worker
-        const encoded = new TextEncoder().encode(text);
-        const buffer = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
-        saveToIndexedDB(dbKey, buffer).catch(() => {});
+        // Comprimir con GZIP nativo (~85-92% menos espacio) antes de guardar en caché de 21 días en segundo plano
+        compressTextGzip(text)
+            .then((gzBuf) => saveToIndexedDB(dbKey, gzBuf))
+            .catch(() => {});
 
         const res = await parseAndNormalizeModelJson(text);
         console.log(`[JsonWorker] Drive JSON procesado en ${res.durationMs}ms (${res.totalKeys} claves, worker=${res.usedWorker})`);
@@ -2506,6 +2618,58 @@ const loadDriveJsonProps = async (jsonId: string): Promise<any | null> => {
     } catch {
         return null;
     }
+};
+
+// --- Compact Pre-Resolved Model Index Cache (21-day GZIP IndexedDB -> < 25ms 2nd open) ---
+const loadCachedModelIndex = async (cacheKey: string): Promise<Map<number, CompactModelCacheEntry> | null> => {
+    if (!cacheKey) return null;
+    try {
+        const buf = await loadFromIndexedDB(cacheKey);
+        if (!buf || buf.byteLength < 10) return null;
+        const text = await decompressBufferToText(buf);
+        const snap = JSON.parse(text);
+        const map = deserializeCompactModelIndex(snap);
+        return map.size > 0 ? map : null;
+    } catch (err) {
+        console.warn('[CompactIndex] Cache read error:', err);
+        return null;
+    }
+};
+
+const saveCachedModelIndex = async (cacheKey: string, entries: Map<number, CompactModelCacheEntry>) => {
+    if (!cacheKey || !entries || entries.size === 0) return;
+    try {
+        const snap = serializeCompactModelIndex(entries);
+        const gzBuf = await compressTextGzip(JSON.stringify(snap));
+        await saveToIndexedDB(cacheKey, gzBuf);
+        console.log(`[CompactIndex] Índice pre-clasificado guardado (${entries.size} elem, ${(gzBuf.byteLength / 1024).toFixed(1)} KB GZIP, vigencia 21 días).`);
+    } catch (err) {
+        console.warn('[CompactIndex] Cache write error:', err);
+    }
+};
+
+let _classificationUiTimer: number | null = null;
+const scheduleClassificationUIUpdate = (delayMs = 80) => {
+    if (_classificationUiTimer !== null) window.clearTimeout(_classificationUiTimer);
+    _classificationUiTimer = window.setTimeout(() => {
+        _classificationUiTimer = null;
+        updateClassificationUI().catch(() => {});
+    }, delayMs);
+};
+
+const setBackgroundIndexingStatus = (text: string | null) => {
+    let badge = document.getElementById('nora-bg-indexing-pill');
+    if (!text) {
+        if (badge) badge.remove();
+        return;
+    }
+    if (!badge) {
+        badge = document.createElement('div');
+        badge.id = 'nora-bg-indexing-pill';
+        badge.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:9999;background:rgba(15,23,42,0.92);color:#e2e8f0;border:1px solid rgba(56,189,248,0.45);padding:7px 12px;border-radius:10px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,0.35);pointer-events:none;backdrop-filter:blur(6px);';
+        document.body.appendChild(badge);
+    }
+    badge.innerHTML = `<span style="width:10px;height:10px;border:2px solid #38bdf8;border-top-color:transparent;border-radius:50%;display:inline-block;animation:spin 0.8s linear infinite;"></span><span>${text}</span>`;
 };
 
 const yieldToMain = () => new Promise<void>(resolve => {
@@ -2685,7 +2849,19 @@ const attachExternalPropertiesToLocalIds = async (model: any, externalProperties
 
 // --- Model Loading Logic ---
 
-async function loadModel(url: string, path: string, options?: { propertiesUrl?: string; propertiesJson?: any | null; sourceUrl?: string }) {
+async function loadModel(
+    url: string,
+    path: string,
+    options?: {
+        propertiesUrl?: string;
+        propertiesJson?: any | null;
+        sourceUrl?: string;
+        deferProperties?: boolean;
+        propertiesPromise?: Promise<any | null>;
+        cachedIndexPromise?: Promise<Map<number, CompactModelCacheEntry> | null>;
+        indexCacheKey?: string;
+    }
+) {
     resetFilters();
     const urlParams = new URLSearchParams(window.location.search);
     const isEmbedMode = urlParams.get('embed') === 'true' || window !== window.parent;
@@ -2911,8 +3087,75 @@ async function loadModel(url: string, path: string, options?: { propertiesUrl?: 
         // Generar bordes para snapping
         ensureModelEdges(model);
 
-        // Debug: Check properties structure deeply
         const modelAny = model as any;
+        if (options?.indexCacheKey) {
+            modelAny._indexCacheKey = options.indexCacheKey;
+        }
+
+        // Registrar inmediatamente en fragments.list antes de hidratar propiedades
+        if (!fragments.list.has(model.uuid)) {
+            try { fragments.list.set(model.uuid, model); } catch (_) {}
+        }
+
+        // MODO "3D PRIMERO" (No bloqueante): mostrar el modelo 3D de inmediato y cargar propiedades/clasificación en segundo plano
+        if (options?.deferProperties) {
+            applyAdaptiveGpuQuality(false);
+            if (getVisibleFederatedModelCount() <= 1) {
+                const bbox = new THREE.Box3();
+                if ((model as any).box && !(model as any).box.isEmpty()) {
+                    bbox.copy((model as any).box);
+                } else {
+                    bbox.setFromObject(model.object);
+                }
+                const sphere = new THREE.Sphere();
+                bbox.getBoundingSphere(sphere);
+                if (sphere.radius > 0.1) {
+                    world.camera.controls.fitToSphere(sphere, true);
+                }
+            }
+
+            const modelDisplayName = String((model as any).name || path.split('/').pop() || 'Modelo');
+            const bgHydration = (async () => {
+                setBackgroundIndexingStatus(`Indexando ${modelDisplayName}...`);
+                try {
+                    let hydratedFromCache = false;
+                    if (options.cachedIndexPromise) {
+                        const cachedMap = await options.cachedIndexPromise.catch(() => null);
+                        if (cachedMap && cachedMap.size > 0) {
+                            await hydrateModelFromCachedIndex(model, cachedMap);
+                            hydratedFromCache = true;
+                        }
+                    }
+
+                    const jsonProps = options.propertiesPromise
+                        ? await options.propertiesPromise.catch(() => null)
+                        : (options.propertiesJson || null);
+
+                    if (jsonProps && typeof jsonProps === 'object' && Object.keys(jsonProps).length > 0) {
+                        const mapped = await attachExternalPropertiesToLocalIds(model, jsonProps);
+                        modelAny.properties = mapped.properties;
+                        if (!hydratedFromCache) {
+                            await classifyModel(model);
+                            scheduleClassificationUIUpdate(40);
+                        }
+                    } else if (!hydratedFromCache) {
+                        // Fallback si no hay JSON externo
+                        await classifyModel(model);
+                        scheduleClassificationUIUpdate(40);
+                    }
+                } catch (bgErr) {
+                    console.warn('[3D-First] Error hidratando propiedades en segundo plano:', bgErr);
+                } finally {
+                    setBackgroundIndexingStatus(null);
+                    requestOnDemandRender();
+                }
+            })();
+            modelAny._hydrationPromise = bgHydration;
+            logToScreen(`⚡ Modelo 3D listo (${checkedMeshes} mallas). Propiedades hidratándose en segundo plano.`);
+            return model;
+        }
+
+        // Debug: Check properties structure deeply
         let hasProps = modelAny.properties && Object.keys(modelAny.properties).length > 0;
 
         // Check data safely (Map or Object)
@@ -7876,10 +8119,13 @@ async function selectModel(path: string) {
 async function loadDriveModel(m: RemoteModelItem) {
     if (!m.driveFragId) throw new Error('Modelo Drive sin driveFragId');
 
-    logToScreen(`[Drive] Cargando en paralelo FRAG + JSON: ${m.name}`);
+    logToScreen(`[Drive] Cargando 3D primero (FRAG + índice caché + JSON en paralelo): ${m.name}`);
 
-    // Descarga en paralelo del modelo 3D (.frag) y sus propiedades (.json procesado en Web Worker)
+    const idxCacheKey = m.driveJsonId ? `drive:idx:v2:${m.driveFragId}:${m.driveJsonId}` : `drive:idx:v2:${m.driveFragId}`;
+
+    // Descargar FRAG, leer índice pre-clasificado (21d) y descargar/parsear JSON en paralelo
     const fragPromise = loadDriveFragBuffer(m.driveFragId);
+    const cachedIndexPromise = loadCachedModelIndex(idxCacheKey);
     const jsonPromise: Promise<any | null> = m.driveJsonId
         ? loadDriveJsonProps(String(m.driveJsonId)).catch((e) => {
             console.error('[Drive] Error cargando JSON:', e);
@@ -7887,12 +8133,19 @@ async function loadDriveModel(m: RemoteModelItem) {
         })
         : Promise.resolve(null);
 
-    const [buffer, props] = await Promise.all([fragPromise, jsonPromise]);
+    // Esperar SOLO la geometría 3D (.frag) para renderizar al instante sin esperar al JSON
+    const buffer = await fragPromise;
     const blobUrl = URL.createObjectURL(new Blob([buffer], { type: 'application/octet-stream' }));
 
     const sourceUrl = `drive://${encodeURIComponent(m.driveFragId)}${m.driveJsonId ? `?jsonId=${encodeURIComponent(String(m.driveJsonId))}` : ''}`;
     try {
-        await loadModel(blobUrl, m.path, { propertiesJson: props, sourceUrl });
+        await loadModel(blobUrl, m.path, {
+            sourceUrl,
+            deferProperties: true,
+            propertiesPromise: jsonPromise,
+            cachedIndexPromise,
+            indexCacheKey: idxCacheKey
+        });
     } finally {
         try { URL.revokeObjectURL(blobUrl); } catch (_) {}
     }
@@ -7976,14 +8229,133 @@ async function toggleModel(m: RemoteModelItem, baseUrl: string, liElement?: HTML
     }
 }
 
+function initInstantElementSearch() {
+    const input = document.getElementById('element-instant-search') as HTMLInputElement | null;
+    const clearBtn = document.getElementById('element-search-clear') as HTMLButtonElement | null;
+    const resultsBox = document.getElementById('element-search-results') as HTMLDivElement | null;
+    if (!input || !resultsBox) return;
+
+    let searchTimer: number | null = null;
+    let lastQueryId = 0;
+    let latestHits: WorkerSearchHit[] = [];
+
+    const esc = (s: string) => String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const closeResults = () => {
+        resultsBox.style.display = 'none';
+        resultsBox.innerHTML = '';
+        if (clearBtn) clearBtn.style.display = input.value ? 'block' : 'none';
+    };
+
+    const runSearch = async () => {
+        const q = input.value.trim();
+        if (clearBtn) clearBtn.style.display = q ? 'block' : 'none';
+        if (q.length < 2) {
+            closeResults();
+            return;
+        }
+        const qId = ++lastQueryId;
+        const res = await searchElementsInWorker(q, { limit: 60 });
+        if (qId !== lastQueryId) return; // stale response
+
+        latestHits = res.hits;
+        resultsBox.style.display = 'block';
+
+        if (res.hits.length === 0) {
+            resultsBox.innerHTML = `<div style="padding:10px;text-align:center;font-size:11px;color:#94a3b8;">Sin resultados para "${esc(q)}" (${res.durationMs} ms)</div>`;
+            return;
+        }
+
+        const headerHtml = `
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-bottom:1px solid var(--border-color,#e2e8f0);background:var(--bg-light-gray,#f8fafc);position:sticky;top:0;z-index:2;">
+                <span style="font-size:10px;font-weight:700;color:#64748b;">⚡ ${res.totalMatches} elem. (${res.durationMs} ms)</span>
+                <button type="button" id="btn-search-isolate-all" style="padding:2px 7px;border-radius:4px;border:1px solid #0284c7;background:#0284c7;color:#fff;font-size:10px;font-weight:700;cursor:pointer;">Aislar (${res.hits.length})</button>
+            </div>
+        `;
+
+        const rowsHtml = res.hits.map((h, idx) => {
+            const idBadge = h.idTipo ? `ID Tipo: ${esc(h.idTipo)}` : (h.tag ? `Tag: ${esc(h.tag)}` : `#${h.localId}`);
+            const sub = [h.classification, h.level, h.material].filter(v => v && v !== 'SIN CLASIFICAR' && v !== 'SIN NIVEL' && v !== 'SIN MATERIAL').join(' · ');
+            return `
+                <div class="nora-search-hit" data-hit-idx="${idx}" style="padding:6px 8px;border-bottom:1px solid var(--border-color,#f1f5f9);cursor:pointer;transition:background 0.12s;"
+                     onmouseenter="this.style.background='rgba(2,132,199,0.08)'" onmouseleave="this.style.background='transparent'">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                        <span style="font-size:11px;font-weight:700;color:var(--text-black,#0f172a);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(h.name)}</span>
+                        <span style="font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;background:rgba(16,185,129,0.14);color:#059669;white-space:nowrap;flex-shrink:0;">${idBadge}</span>
+                    </div>
+                    ${sub ? `<div style="font-size:10px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px;">${esc(sub)}</div>` : ''}
+                </div>
+            `;
+        }).join('');
+
+        resultsBox.innerHTML = headerHtml + rowsHtml;
+
+        const isolateBtn = resultsBox.querySelector('#btn-search-isolate-all');
+        isolateBtn?.addEventListener('click', async () => {
+            if (!latestHits.length) return;
+            const map: Record<string, Set<number>> = {};
+            for (const h of latestHits) {
+                if (!map[h.modelUUID]) map[h.modelUUID] = new Set<number>();
+                map[h.modelUUID].add(h.localId);
+            }
+            try {
+                await hider.isolate(map as any);
+                highlighter.highlightByID('select', map as any, true, true);
+                requestOnDemandRender(1000);
+            } catch (e) {
+                console.warn('[Search] Isolate error:', e);
+            }
+        });
+
+        resultsBox.querySelectorAll('.nora-search-hit').forEach((el) => {
+            el.addEventListener('click', () => {
+                const idx = Number((el as HTMLElement).dataset.hitIdx);
+                const hit = latestHits[idx];
+                if (!hit) return;
+                const selMap: Record<string, Set<number>> = { [hit.modelUUID]: new Set([hit.localId]) };
+                try {
+                    highlighter.highlightByID('select', selMap as any, true, true);
+                    requestOnDemandRender(1000);
+                } catch (e) {
+                    console.warn('[Search] Select hit error:', e);
+                }
+            });
+        });
+    };
+
+    input.addEventListener('input', () => {
+        if (searchTimer !== null) window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(runSearch, 60);
+    });
+
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            input.value = '';
+            closeResults();
+        }
+    });
+
+    clearBtn?.addEventListener('click', () => {
+        input.value = '';
+        closeResults();
+        input.focus();
+    });
+}
+
 logToScreen('Inicializando motor 3D...');
 try { initSidebar(); } catch (e) { console.warn('initSidebar error:', e); }
 try { initSidebarTabs(); } catch (e) { console.warn('initSidebarTabs error:', e); }
 try { initNavigationControls(); } catch (e) { console.warn('initNavigationControls error:', e); }
 try { initClassificationControls(); } catch (e) { console.warn('initClassificationControls error:', e); }
+try { initInstantElementSearch(); } catch (e) { console.warn('initInstantElementSearch error:', e); }
 try { initTheme(); } catch (e) { console.warn('initTheme error:', e); }
 try { initProjectionToggle(); } catch (e) { console.warn('initProjectionToggle error:', e); }
 try { initGridToggle(); } catch (e) { console.warn('initGridToggle error:', e); }
+try { initPerformanceModeToggle(); } catch (e) { console.warn('initPerformanceModeToggle error:', e); }
 try { initMultiSelectToggle(); } catch (e) { console.warn('initMultiSelectToggle error:', e); }
 try { initClipperTool(); } catch (e) { console.warn('initClipperTool error:', e); }
 try { initFitModelTool(); } catch (e) { console.warn('initFitModelTool error:', e); }
@@ -14193,6 +14565,10 @@ async function classifyModel(model: any) {
                 : (getValGlobal(propEntry, 'NÚMERO DE PILOTE', 'NUMERO DE PILOTE', 'PILOTE', 'Pilote', 'pilote') || ''))
             : '';
 
+        const idTipoVal = propEntry
+            ? (extractRaw(propEntry['ID de tipo'] ?? propEntry['Id de tipo'] ?? propEntry['ID_DE_TIPO'] ?? propEntry['Type ID'] ?? propEntry['TypeId']) || '')
+            : '';
+
         modelCache.set(id, {
             level: lvl ?? 'SIN NIVEL',
             material: mat ?? 'SIN MATERIAL',
@@ -14205,15 +14581,39 @@ async function classifyModel(model: any) {
             detail: det ?? '-',
             category: cat ?? (cls || 'Elemento'),
             pilote: piloteVal,
+            subproyecto: integratedSubById.get(id) ?? '',
             isModular: (integratedModularById.get(id) || (propEntry ? checkIsModular(propEntry) : false) || false),
             isEjecutado: (integratedEjecutadoById.get(id) || (propEntry ? checkIsEjecutado(propEntry) : false) || false),
             tag: propTag,
-            guid: propGuid
-        });
+            guid: propGuid,
+            idTipo: idTipoVal
+        } as any);
         if (++cachedCount % 2500 === 0) await yieldToMain();
     }
     modelElementData.set(modelUUID, modelCache);
     invalidateElementsCache();
+
+    // Indexar en el buscador invertido del Web Worker (< 5ms por consulta)
+    const searchItems = Array.from(modelCache.entries()).map(([localId, item]: [number, any]) => ({
+        localId,
+        name: item.name,
+        nombreIntegrado: item.nombreIntegrado,
+        classification: item.classification,
+        level: item.level,
+        material: item.material,
+        category: item.category,
+        detail: item.detail,
+        pilote: item.pilote,
+        tag: item.tag,
+        guid: item.guid,
+        idTipo: item.idTipo
+    }));
+    indexModelForWorkerSearch(modelUUID, model.name || modelUUID, searchItems).catch(() => {});
+
+    // Persistir índice compacto pre-clasificado en IndexedDB (GZIP, 21 días -> < 25ms en 2da apertura)
+    if (model._indexCacheKey && modelCache.size > 0) {
+        saveCachedModelIndex(model._indexCacheKey, modelCache as unknown as Map<number, CompactModelCacheEntry>).catch(() => {});
+    }
 
     logToScreen(`✓ Clasificado: ${allIds.size} elem | CLASIF:${integratedClassById.size} NIVEL:${integratedLevelById.size} MAT:${integratedMaterialById.size} NOMBRE:${integratedNameById.size} SUB:${integratedSubById.size}`);
     // Pre-fetching 3D bounds done on demand
@@ -14224,6 +14624,55 @@ async function classifyModel(model: any) {
         } catch (err) {
             console.error('Error refreshing quantities UI:', err);
         }
+    }
+}
+
+async function hydrateModelFromCachedIndex(model: any, cachedMap: Map<number, CompactModelCacheEntry>) {
+    const t0 = performance.now();
+    const modelUUID = model.uuid;
+    clearModelFromIndex(modelUUID);
+
+    let count = 0;
+    const searchItems: Array<any> = [];
+    for (const [id, item] of cachedMap) {
+        addToIndex('CLASIFICACIÓN', modelUUID, normalizeValue(item.classification || 'SIN CLASIFICAR'), id);
+        addToIndex('NIVEL INTEGRADO', modelUUID, normalizeValue(item.level || 'Sin Nivel'), id);
+        addToIndex('MATERIAL INTEGRADO', modelUUID, normalizeValue(item.material || 'Sin Material'), id);
+        addToIndex('NOMBRE INTEGRADO', modelUUID, normalizeValue(item.nombreIntegrado === 'SIN NOMBRE INTEGRADO' ? '' : (item.nombreIntegrado || '')), id);
+        addToIndex('SUBPROYECTOS INTEGRADO', modelUUID, normalizeValue(item.subproyecto || ''), id);
+        searchItems.push({
+            localId: id,
+            name: item.name,
+            nombreIntegrado: item.nombreIntegrado,
+            classification: item.classification,
+            level: item.level,
+            material: item.material,
+            category: item.category,
+            detail: item.detail,
+            pilote: item.pilote,
+            tag: item.tag,
+            guid: item.guid,
+            idTipo: item.idTipo
+        });
+        if (++count % 4000 === 0) await yieldToMain();
+    }
+
+    classifier.list.clear();
+    classifier.list.set(
+        integratedClassificationField,
+        buildClassifierMap(integratedClassificationField, integratedClassificationOrder) as any
+    );
+
+    modelElementData.set(modelUUID, cachedMap as any);
+    invalidateElementsCache();
+    indexModelForWorkerSearch(modelUUID, model.name || modelUUID, searchItems).catch(() => {});
+
+    const dt = Math.round(performance.now() - t0);
+    logToScreen(`⚡ Índice pre-clasificado restaurado desde caché 21d en ${dt}ms (${cachedMap.size} elem)`);
+
+    scheduleClassificationUIUpdate(40);
+    if (typeof (window as any).refreshQuantitiesUI === 'function') {
+        try { (window as any).refreshQuantitiesUI(); } catch (_) {}
     }
 }
 

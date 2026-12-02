@@ -155,6 +155,18 @@
                     <h3><span class="material-symbols-outlined">sell</span> Clasificación</h3>
                 </div>
 
+                <!-- Instant Multi-Model Inverted-Index Search (< 5ms in Web Worker) -->
+                <div id="element-search-box" style="padding: 8px 10px 4px 10px; border-bottom: 1px solid var(--border-color, #e5e7eb);">
+                    <div style="position: relative; display: flex; align-items: center;">
+                        <span class="material-symbols-outlined" style="position: absolute; left: 8px; font-size: 15px; color: #94a3b8; pointer-events: none;">bolt</span>
+                        <input id="element-instant-search" type="text" placeholder="Buscar ID de tipo, Tag, nombre, nivel..." autocomplete="off"
+                            style="width: 100%; padding: 6px 26px 6px 26px; border-radius: 6px; border: 1px solid var(--border-color, #cbd5e1); background: var(--bg-light-gray, #f8fafc); color: var(--text-black, #111827); font-size: 11px; outline: none;" />
+                        <button id="element-search-clear" type="button" title="Limpiar búsqueda"
+                            style="display: none; position: absolute; right: 5px; background: none; border: none; color: #94a3b8; cursor: pointer; padding: 2px; font-size: 14px; line-height: 1;">✕</button>
+                    </div>
+                    <div id="element-search-results" style="display: none; margin-top: 6px; max-height: 260px; overflow-y: auto; border: 1px solid var(--border-color, #e2e8f0); border-radius: 6px; background: var(--bg-white, #ffffff);"></div>
+                </div>
+
                 <div class="sidebar-content" id="classification-controls">
                     <div class="classification-controls">
                         <select id="classification-field" class="classification-select"
@@ -460,6 +472,11 @@
                 <button id="grid-toggle" class="projection-toggle-btn active" title="Mostrar/Ocultar Rejilla">
                     <span class="material-symbols-outlined">grid_on</span>
                     <span>Rejilla</span>
+                </button>
+
+                <button id="perf-mode-toggle" class="projection-toggle-btn" title="Modo Rendimiento: reduce carga GPU y postprocesado para mover múltiples modelos pesados">
+                    <span class="material-symbols-outlined">bolt</span>
+                    <span>Turbo</span>
                 </button>
 
                 <button id="multiselect-toggle" class="projection-toggle-btn" title="Activar/Desactivar Selección Múltiple (Ctrl)">

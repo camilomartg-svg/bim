@@ -5356,6 +5356,33 @@
         });
       }
 
+      async function decodeBufferMaybeGzip(buf) {
+        const bytes = new Uint8Array(buf);
+        if (bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream !== 'undefined') {
+          const ds = new DecompressionStream('gzip');
+          const writer = ds.writable.getWriter();
+          writer.write(bytes);
+          writer.close();
+          const plain = await new Response(ds.readable).arrayBuffer();
+          return new TextDecoder('utf-8').decode(new Uint8Array(plain));
+        }
+        return new TextDecoder('utf-8').decode(bytes);
+      }
+
+      async function encodeTextGzipOrRaw(text) {
+        const raw = new TextEncoder().encode(text);
+        if (typeof CompressionStream !== 'undefined') {
+          try {
+            const cs = new CompressionStream('gzip');
+            const writer = cs.writable.getWriter();
+            writer.write(raw);
+            writer.close();
+            return await new Response(cs.readable).arrayBuffer();
+          } catch (_) {}
+        }
+        return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+      }
+
       async function fetchModelJsonTextFromDrive(jsonId, scriptUrl) {
         const cacheKey = `3d:drive:json:${jsonId}`;
         const fileCache = window.NoraFileCache;
@@ -5363,14 +5390,14 @@
           try {
             const cachedBuf = await fileCache.getBuffer(cacheKey);
             if (cachedBuf && cachedBuf.byteLength > 2) {
-              return new TextDecoder('utf-8').decode(new Uint8Array(cachedBuf));
+              return await decodeBufferMaybeGzip(cachedBuf);
             }
           } catch (_) {}
         }
 
         let text = '';
 
-        // 1. Intento directo vía Google Drive CDN
+        // 1. Intento directo vía Google Drive CDN (soporta JSON plano y GZIP transparente)
         const directUrls = [
           `https://drive.usercontent.google.com/download?id=${encodeURIComponent(jsonId)}&export=download`,
           `https://drive.google.com/uc?export=download&id=${encodeURIComponent(jsonId)}`
@@ -5379,7 +5406,8 @@
           try {
             const res = await fetch(u, { mode: 'cors' });
             if (res.ok) {
-              const txt = await res.text();
+              const buf = await res.arrayBuffer();
+              const txt = await decodeBufferMaybeGzip(buf);
               if (txt && (txt.trim().startsWith('{') || txt.trim().startsWith('['))) {
                 text = txt;
                 break;
@@ -5439,12 +5467,13 @@
 
         if (text && fileCache && typeof fileCache.set === 'function') {
           try {
-            const enc = new TextEncoder().encode(text);
-            fileCache.set(cacheKey, enc.buffer.slice(enc.byteOffset, enc.byteOffset + enc.byteLength), {
-              name: `${jsonId}.json`,
-              kind: 'json',
-              mimeType: 'application/json',
-              projectId: activeProject?.slug || ''
+            encodeTextGzipOrRaw(text).then((gzBuf) => {
+              fileCache.set(cacheKey, gzBuf, {
+                name: `${jsonId}.json`,
+                kind: 'json',
+                mimeType: 'application/gzip',
+                projectId: activeProject?.slug || ''
+              }).catch(() => {});
             }).catch(() => {});
           } catch (_) {}
         }
