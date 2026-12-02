@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react'
-import type { Calibration, Tool, DimensionItem, AreaItem, SnapSettings } from '../types'
+import React, { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from 'react'
+import type { Calibration, Tool, DimensionItem, AreaItem, SnapSettings, DwgViewState } from '../types'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js'
@@ -8,6 +8,12 @@ import { LibreDwg, Dwg_File_Type } from '@mlightcad/libredwg-web'
 
 import { useLayers } from '../hooks/useLayers'
 
+export interface DwgRendererHandle {
+  captureViewState: () => Omit<DwgViewState, 'drawingName' | 'filename' | 'fileId' | 'folder'> | null
+  captureSnapshot: () => string | null
+  applyViewState: (state: Partial<DwgViewState>) => void
+}
+
 interface Props {
   file: File | null
   tool: Tool
@@ -15,13 +21,15 @@ interface Props {
   showZoomSlider?: boolean
   calibration: Calibration | null
   onCalibrationComplete: (c: Calibration) => void
+  onRestoreCalibration?: (c: Calibration | null) => void
+  onDrawingReady?: () => void
   snapSettings: SnapSettings
   isDarkMode: boolean
 }
 
-const DwgRenderer: React.FC<Props> = ({
-  file, tool, showGrid, showZoomSlider = false, calibration, onCalibrationComplete, snapSettings, isDarkMode
-}) => {
+const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
+  file, tool, showGrid, showZoomSlider = false, calibration, onCalibrationComplete, onRestoreCalibration, onDrawingReady, snapSettings, isDarkMode
+}, ref) => {
   const containerRef = useRef<HTMLDivElement>(null)
   const controlsTargetRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -44,7 +52,9 @@ const DwgRenderer: React.FC<Props> = ({
   const [zoomLevel, setZoomLevel] = useState<number>(1)
   const [, setCamVersion] = useState<number>(0)
   
-  const { layers, layerVisibility, toggleLayer, showAll, hideAll } = useLayers(entityRoot, file)
+  const { layers, layerVisibility, setLayerVisibility, toggleLayer, showAll, hideAll } = useLayers(entityRoot, file)
+  const onDrawingReadyRef = useRef(onDrawingReady)
+  useEffect(() => { onDrawingReadyRef.current = onDrawingReady }, [onDrawingReady])
   
   const [showLayers, setShowLayers] = useState(false)
   const [layerSearch, setLayerSearch] = useState('')
@@ -115,7 +125,7 @@ const DwgRenderer: React.FC<Props> = ({
     controls.update()
   }, [entityRoot, camera, controls, renderer])
 
-  const handleLayoutChange = (layoutName: string) => {
+  const handleLayoutChange = (layoutName: string, skipFit = false) => {
     setActiveLayout(layoutName)
     if (!entityRoot) return
 
@@ -150,9 +160,120 @@ const DwgRenderer: React.FC<Props> = ({
 
     setTimeout(() => {
       extractSnapPoints(entityRoot)
-      fitToVisible()
+      if (!skipFit) fitToVisible()
     }, 40)
   }
+
+  useImperativeHandle(ref, () => ({
+    captureViewState: () => {
+      if (!camera || !controls) return null
+      return {
+        layout: activeLayout || 'Modelo',
+        cameraPosition: [camera.position.x, camera.position.y, camera.position.z],
+        controlsTarget: [controls.target.x, controls.target.y, controls.target.z],
+        zoom: camera.zoom,
+        frustumHeight: Math.abs(camera.top - camera.bottom) || 100,
+        layerVisibility: { ...layerVisibility },
+        dimensions: dimensions.map(d => ({ ...d })),
+        areas: areas.map(a => ({ ...a, pts: a.pts.map(p => ({ ...p })) })),
+        calibration: calibration ? { ...calibration } : null
+      }
+    },
+    captureSnapshot: () => {
+      if (!renderer || !canvasRef.current) return null
+      try {
+        renderer.render(scene, camera)
+        const src = canvasRef.current
+        const thumbW = 480
+        const thumbH = 270
+        const off = document.createElement('canvas')
+        off.width = thumbW
+        off.height = thumbH
+        const ctx = off.getContext('2d')
+        if (!ctx) return src.toDataURL('image/jpeg', 0.72)
+        ctx.fillStyle = isDarkMode ? '#181718' : '#ffffff'
+        ctx.fillRect(0, 0, thumbW, thumbH)
+        const srcAspect = src.width / Math.max(1, src.height)
+        const dstAspect = thumbW / thumbH
+        let drawW = thumbW
+        let drawH = thumbH
+        let drawX = 0
+        let drawY = 0
+        if (srcAspect > dstAspect) {
+          drawH = thumbW / srcAspect
+          drawY = (thumbH - drawH) / 2
+        } else {
+          drawW = thumbH * srcAspect
+          drawX = (thumbW - drawW) / 2
+        }
+        ctx.drawImage(src, drawX, drawY, drawW, drawH)
+        return off.toDataURL('image/jpeg', 0.72)
+      } catch (err) {
+        console.warn('[VSR_DWGA] Error capturando miniatura:', err)
+        return null
+      }
+    },
+    applyViewState: (state: Partial<DwgViewState>) => {
+      if (!camera || !controls || !renderer) return
+
+      if (state.layout && state.layout !== activeLayout && availableLayouts.includes(state.layout)) {
+        handleLayoutChange(state.layout, true)
+      }
+
+      if (state.layerVisibility && typeof state.layerVisibility === 'object') {
+        setLayerVisibility(prev => ({ ...prev, ...state.layerVisibility }))
+      }
+
+      if (Array.isArray(state.dimensions)) {
+        setDimensions(state.dimensions.map(d => ({ ...d })))
+      }
+      if (Array.isArray(state.areas)) {
+        setAreas(state.areas.map(a => ({ ...a, pts: (a.pts || []).map(p => ({ ...p })) })))
+      }
+      if (state.calibration !== undefined && onRestoreCalibration) {
+        onRestoreCalibration(state.calibration || null)
+      }
+
+      const applyCam = () => {
+        const w = renderer.domElement.clientWidth || containerRef.current?.clientWidth || 800
+        const h = renderer.domElement.clientHeight || containerRef.current?.clientHeight || 600
+        const aspect = w / Math.max(1, h)
+
+        if (typeof state.frustumHeight === 'number' && state.frustumHeight > 0) {
+          const halfH = state.frustumHeight / 2
+          const halfW = halfH * aspect
+          camera.left = -halfW
+          camera.right = halfW
+          camera.top = halfH
+          camera.bottom = -halfH
+        }
+
+        if (Array.isArray(state.cameraPosition) && state.cameraPosition.length === 3) {
+          camera.position.set(state.cameraPosition[0], state.cameraPosition[1], state.cameraPosition[2])
+        }
+
+        if (Array.isArray(state.controlsTarget) && state.controlsTarget.length === 3) {
+          controls.target.set(state.controlsTarget[0], state.controlsTarget[1], state.controlsTarget[2])
+        }
+
+        if (typeof state.zoom === 'number' && state.zoom > 0) {
+          camera.zoom = state.zoom
+          if (controls.object instanceof THREE.OrthographicCamera) {
+            controls.object.zoom = state.zoom
+          }
+          setZoomLevel(state.zoom)
+        }
+
+        camera.updateProjectionMatrix()
+        controls.update()
+        setCamVersion(v => v + 1)
+      }
+
+      applyCam()
+      // Re-apply once after layout/damping settles
+      setTimeout(applyCam, 80)
+    }
+  }), [camera, controls, renderer, scene, activeLayout, availableLayouts, layerVisibility, dimensions, areas, calibration, isDarkMode, setLayerVisibility, onRestoreCalibration])
 
   const extractSnapPoints = (root: THREE.Object3D) => {
     root.updateMatrixWorld(true)
@@ -274,7 +395,8 @@ const DwgRenderer: React.FC<Props> = ({
       // Use setTimeout to ensure renderer/controls are ready and layout is computed
       setTimeout(() => {
          fitToVisible()
-      }, 100)
+         onDrawingReadyRef.current?.()
+      }, 120)
     }
   }, [entityRoot, fitToVisible])
 
@@ -317,7 +439,7 @@ const DwgRenderer: React.FC<Props> = ({
 
   useEffect(() => {
     if (!canvasRef.current || renderer) return
-    const r = new THREE.WebGLRenderer({ canvas: canvasRef.current, antialias: true })
+    const r = new THREE.WebGLRenderer({ canvas: canvasRef.current, antialias: true, preserveDrawingBuffer: true })
     r.localClippingEnabled = true
     r.setPixelRatio(window.devicePixelRatio)
     r.setSize(containerRef.current?.clientWidth || 800, containerRef.current?.clientHeight || 600)
@@ -2432,6 +2554,8 @@ const DwgRenderer: React.FC<Props> = ({
       )}
     </div>
   )
-}
+})
+
+DwgRenderer.displayName = 'DwgRenderer'
 
 export default DwgRenderer

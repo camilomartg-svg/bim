@@ -1,8 +1,11 @@
-import React, { useState, useCallback, Component, ErrorInfo } from 'react'
-import { Calibration, Tool, SnapSettings } from './types'
-import DwgRenderer from './components/DwgRenderer'
+import React, { useState, useCallback, useRef, useEffect, Component, ErrorInfo } from 'react'
+import { Calibration, Tool, SnapSettings, DwgViewpointData, DwgViewState } from './types'
+import DwgRenderer, { DwgRendererHandle } from './components/DwgRenderer'
 import { loadSecurityContext, isUserAuthorizedForFile } from './securityUtils'
 import { UserHeader } from './components/UserHeader'
+import DwgViewpointsPanel from './components/DwgViewpointsPanel'
+import SaveDwgViewModal, { ProjectMember } from './components/SaveDwgViewModal'
+import ShareDwgViewModal from './components/ShareDwgViewModal'
 
 // Error Boundary Component
 class ErrorBoundary extends Component<{ children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
@@ -51,6 +54,7 @@ interface RepoFile {
 
 const DRIVE_MODELS_FOLDER_ID = '1aWUNnLgjWBkA6wdCM99XMY9SU7eSDP-H';
 const DRIVE_MODELS_API_URL = 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+const VIEWPOINTS_API_URL = 'https://script.google.com/macros/s/AKfycbyg9Bs9N1HnjHBpfqRaiB0HNDy5uS4QR6LqIPSZELLcoGR5Gvw64MUTBcqJlpsMK0w/exec';
 
 const jsonpRequest = async <T,>(url: URL, timeoutMs = 30000): Promise<T> => {
   return await new Promise<T>((resolve, reject) => {
@@ -179,6 +183,65 @@ const App: React.FC = () => {
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({})
   const [isDarkMode, setIsDarkMode] = useState(true)
 
+  // Viewpoints & Right Panel State
+  const rendererRef = useRef<DwgRendererHandle | null>(null)
+  const pendingViewStateRef = useRef<Partial<DwgViewState> | null>(null)
+  const [isViewpointsOpen, setIsViewpointsOpen] = useState(true)
+  const [rightPanelWidth, setRightPanelWidth] = useState(() => {
+    const saved = localStorage.getItem('vsr_dwga_right_panel_width');
+    return saved ? Math.min(Math.max(parseInt(saved, 10), 280), 560) : 340;
+  })
+  const [isResizingRight, setIsResizingRight] = useState(false)
+  const [savedViewpoints, setSavedViewpoints] = useState<DwgViewpointData[]>([])
+  const [activeViewpointId, setActiveViewpointId] = useState<string | null>(null)
+  const [isLoadingViewpoints, setIsLoadingViewpoints] = useState(false)
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false)
+  const [pendingPreviewImage, setPendingPreviewImage] = useState<string | null>(null)
+  const [pendingLayoutName, setPendingLayoutName] = useState<string>('Modelo')
+  const [pendingMeasureCount, setPendingMeasureCount] = useState<number>(0)
+  const [shareModalViewpoint, setShareModalViewpoint] = useState<DwgViewpointData | null>(null)
+  const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([])
+  const [currentUser, setCurrentUser] = useState<any>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null')
+    } catch {
+      return null
+    }
+  })
+
+  const currentProjectId = React.useMemo(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('project') || params.get('driveFolderName') || 'general'
+  }, [])
+
+  // Right Panel Resizing Logic
+  const startResizingRight = useCallback((e: React.MouseEvent | React.TouchEvent) => {
+    e.preventDefault();
+    setIsResizingRight(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isResizingRight) return;
+    const handleMove = (e: MouseEvent | TouchEvent) => {
+      const clientX = 'touches' in e ? e.touches[0]?.clientX : e.clientX;
+      if (typeof clientX !== 'number') return;
+      const newWidth = Math.min(Math.max(window.innerWidth - clientX, 280), 560);
+      setRightPanelWidth(newWidth);
+      localStorage.setItem('vsr_dwga_right_panel_width', String(newWidth));
+    };
+    const handleUp = () => setIsResizingRight(false);
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleUp);
+    window.addEventListener('touchmove', handleMove);
+    window.addEventListener('touchend', handleUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMove);
+      window.removeEventListener('mouseup', handleUp);
+      window.removeEventListener('touchmove', handleMove);
+      window.removeEventListener('touchend', handleUp);
+    };
+  }, [isResizingRight]);
+
   // Sidebar Resizing Logic
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const saved = localStorage.getItem('vsr_dwga_sidebar_width');
@@ -268,6 +331,43 @@ const App: React.FC = () => {
       let secCtx: any = null
       try {
         secCtx = await loadSecurityContext(project, companyId)
+        if (secCtx?.currentUser) setCurrentUser(secCtx.currentUser)
+
+        // Extract project members for sharing viewpoints
+        const memberMap = new Map<string, ProjectMember>()
+        const addMember = (email: string, name?: string, role?: string) => {
+          const clean = String(email || '').trim().toLowerCase()
+          if (!clean || !clean.includes('@')) return
+          if (!memberMap.has(clean)) {
+            memberMap.set(clean, { email: clean, name: name || clean.split('@')[0], role })
+          }
+        }
+        const ap = secCtx?.activeProject
+        if (ap) {
+          (ap.members || []).forEach((m: any) => {
+            if (typeof m === 'string') addMember(m)
+            else if (m?.email) addMember(m.email, m.name, m.role)
+          })
+          ;(ap.iso19650?.projectAdmins || []).forEach((e: string) => addMember(e, undefined, 'Admin Proyecto'))
+          ;(ap.iso19650?.deliveryTeams || []).forEach((dt: any) => {
+            if (dt.leadEmail) addMember(dt.leadEmail, undefined, dt.name)
+            ;(dt.members || []).forEach((e: string) => addMember(e, undefined, dt.name))
+            ;(dt.taskTeams || []).forEach((tt: any) => {
+              ;(tt.members || []).forEach((e: string) => addMember(e, undefined, tt.name))
+            })
+          })
+          ;(ap.iso19650?.receiverTeams || []).forEach((rt: any) => {
+            if (rt.leadEmail) addMember(rt.leadEmail, undefined, rt.name)
+            ;(rt.members || []).forEach((e: string) => addMember(e, undefined, rt.name))
+          })
+        }
+        ;(secCtx?.currentCompany?.members || []).forEach((m: any) => {
+          if (m?.email && memberMap.has(String(m.email).trim().toLowerCase())) {
+            const cur = memberMap.get(String(m.email).trim().toLowerCase())!
+            if (m.name) cur.name = m.name
+          }
+        })
+        setProjectMembers(Array.from(memberMap.values()))
       } catch (se) {
         console.warn('Error loading security context:', se)
       }
@@ -395,6 +495,271 @@ const App: React.FC = () => {
     setCalibration(c)
     setActiveTool('measure')
   }, [])
+
+  // --- Viewpoints Management (Cloud + LocalStorage) ---
+  const loadCloudViewpoints = useCallback(async () => {
+    setIsLoadingViewpoints(true)
+    const loaded: DwgViewpointData[] = []
+
+    // 1. Load from Cloud API
+    try {
+      const userEmail = currentUser?.email || currentUser?.username || currentUser?.userAccount || ''
+      const userQuery = userEmail ? `&userId=${encodeURIComponent(userEmail)}` : ''
+      const response = await fetch(`${VIEWPOINTS_API_URL}?action=list${userQuery}&t=${Date.now()}`)
+      if (response.ok) {
+        const cloudData = await response.json()
+        if (Array.isArray(cloudData)) {
+          for (const item of cloudData) {
+            const isDwgCandidate =
+              item.type === '2d_dwg' ||
+              item.category === '2D_DWG' ||
+              String(item.id || '').startsWith('vp_dwg_') ||
+              (item.file && String(item.file).toLowerCase().includes('dwg'))
+            if (isDwgCandidate && item.file) {
+              try {
+                const sep = String(item.file).includes('?') ? '&' : '?'
+                const fileRes = await fetch(`${item.file}${sep}t=${Date.now()}`)
+                if (fileRes.ok) {
+                  const fullVp: DwgViewpointData = await fileRes.json()
+                  if (fullVp && (fullVp.type === '2d_dwg' || fullVp.dwgState)) {
+                    if (!fullVp.projectId || fullVp.projectId === currentProjectId) {
+                      loaded.push(fullVp)
+                    }
+                  }
+                }
+              } catch {}
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[VSR_DWGA] Error cargando vistas desde la nube:', err)
+    }
+
+    // 2. Merge LocalStorage viewpoints for this project
+    try {
+      const localRaw = localStorage.getItem(`nora_dwg_viewpoints_${currentProjectId}`)
+      if (localRaw) {
+        const localList: DwgViewpointData[] = JSON.parse(localRaw)
+        if (Array.isArray(localList)) {
+          const cloudIds = new Set(loaded.map(v => v.id))
+          localList.forEach(lvp => {
+            if (lvp && lvp.id && !cloudIds.has(lvp.id)) {
+              loaded.push(lvp)
+            }
+          })
+        }
+      }
+    } catch (err) {
+      console.warn('[VSR_DWGA] Error cargando vistas locales:', err)
+    }
+
+    loaded.sort((a, b) => (b.date || 0) - (a.date || 0))
+    setSavedViewpoints(loaded)
+    setIsLoadingViewpoints(false)
+  }, [currentUser, currentProjectId])
+
+  useEffect(() => {
+    loadCloudViewpoints()
+  }, [loadCloudViewpoints])
+
+  const handleOpenSaveModal = useCallback(() => {
+    if (!file || !rendererRef.current) return
+    const snap = rendererRef.current.captureSnapshot()
+    const st = rendererRef.current.captureViewState()
+    setPendingPreviewImage(snap)
+    setPendingLayoutName(st?.layout || 'Modelo')
+    setPendingMeasureCount((st?.dimensions?.length || 0) + (st?.areas?.length || 0))
+    setIsSaveModalOpen(true)
+  }, [file])
+
+  const handleSaveViewpoint = useCallback(async (meta: {
+    title: string
+    description: string
+    category: string
+    sharedWith: string[]
+  }) => {
+    const captured = rendererRef.current?.captureViewState()
+    if (!captured) return
+    const thumbnail = pendingPreviewImage || rendererRef.current?.captureSnapshot() || undefined
+    const id = `vp_dwg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    const userEmail = currentUser?.email || currentUser?.username || currentUser?.userAccount || 'usuario@norabim.com'
+
+    const newVp: DwgViewpointData = {
+      id,
+      userId: userEmail,
+      projectId: currentProjectId,
+      title: meta.title,
+      description: meta.description,
+      category: meta.category || 'General',
+      tags: ['2D', 'DWG', meta.category || 'General'],
+      date: Date.now(),
+      type: '2d_dwg',
+      previewImage: thumbnail,
+      sharedWith: meta.sharedWith,
+      sharedAccess: meta.sharedWith.map(email => ({ userId: email, permission: 'view' })),
+      status: meta.sharedWith.length > 0 ? 'COMPARTIDO' : 'EN_PROGRESO',
+      camera: {
+        position: captured.cameraPosition,
+        target: captured.controlsTarget,
+        projection: 'Orthographic'
+      },
+      dwgState: {
+        drawingName: selectedRepoFile?.name || file?.name || 'Plano',
+        filename: selectedRepoFile?.filename || file?.name,
+        fileId: selectedRepoFile?.fileId,
+        folder: selectedRepoFile?.folder,
+        ...captured
+      }
+    }
+
+    const updated = [newVp, ...savedViewpoints.filter(v => v.id !== id)]
+    setSavedViewpoints(updated)
+    setActiveViewpointId(id)
+    setIsViewpointsOpen(true)
+    try {
+      localStorage.setItem(`nora_dwg_viewpoints_${currentProjectId}`, JSON.stringify(updated))
+    } catch {}
+
+    try {
+      await fetch(VIEWPOINTS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'save',
+          data: newVp,
+          requesterUserId: userEmail
+        })
+      })
+    } catch (e) {
+      console.warn('[VSR_DWGA] Error guardando vista en la nube:', e)
+    }
+  }, [pendingPreviewImage, currentUser, currentProjectId, selectedRepoFile, file, savedViewpoints])
+
+  const handleApplyViewpoint = useCallback(async (vp: DwgViewpointData) => {
+    setActiveViewpointId(vp.id)
+    const st = vp.dwgState
+    if (!st) return
+
+    const norm = (s?: string) => (s || '').replace(/\.(dwg|dxf)$/i, '').trim().toLowerCase()
+    const currentNorm = norm(selectedRepoFile?.name || file?.name)
+    const targetNorm = norm(st.drawingName || st.filename)
+
+    const isSameFile = Boolean(
+      file && (
+        (st.fileId && selectedRepoFile?.fileId && st.fileId === selectedRepoFile.fileId) ||
+        (targetNorm && currentNorm && targetNorm === currentNorm)
+      )
+    )
+
+    if (isSameFile && rendererRef.current) {
+      rendererRef.current.applyViewState(st)
+      return
+    }
+
+    // Need to switch drawing first, then apply view state once loaded
+    const match = repoFiles.find(rf => {
+      if (st.fileId && rf.fileId && rf.fileId === st.fileId) return true
+      const rfName = norm(rf.name)
+      const rfFile = norm(rf.filename)
+      return Boolean(targetNorm && (rfName === targetNorm || rfFile === targetNorm))
+    })
+
+    if (match) {
+      pendingViewStateRef.current = st
+      if (match.folder) {
+        setCollapsedFolders(prev => ({ ...prev, [match.folder!]: false }))
+      }
+      await selectRepoFile(match)
+    } else if (rendererRef.current) {
+      rendererRef.current.applyViewState(st)
+    }
+  }, [file, selectedRepoFile, repoFiles])
+
+  const handleDrawingReady = useCallback(() => {
+    if (pendingViewStateRef.current && rendererRef.current) {
+      const pending = pendingViewStateRef.current
+      pendingViewStateRef.current = null
+      rendererRef.current.applyViewState(pending)
+    }
+  }, [])
+
+  const handleDeleteViewpoint = useCallback(async (id: string) => {
+    const updated = savedViewpoints.filter(v => v.id !== id)
+    setSavedViewpoints(updated)
+    if (activeViewpointId === id) setActiveViewpointId(null)
+    try {
+      localStorage.setItem(`nora_dwg_viewpoints_${currentProjectId}`, JSON.stringify(updated))
+      await fetch(VIEWPOINTS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'delete', id })
+      })
+    } catch (e) {
+      console.warn('[VSR_DWGA] Error eliminando vista:', e)
+    }
+  }, [savedViewpoints, activeViewpointId, currentProjectId])
+
+  const handleSaveShare = useCallback(async (viewpointId: string, sharedEmails: string[]) => {
+    const vp = savedViewpoints.find(v => v.id === viewpointId)
+    if (!vp) return
+    const userEmail = currentUser?.email || currentUser?.username || currentUser?.userAccount || ''
+    const updatedVp: DwgViewpointData = {
+      ...vp,
+      sharedWith: sharedEmails,
+      sharedAccess: sharedEmails.map(email => ({ userId: email, permission: 'view' })),
+      status: sharedEmails.length > 0 ? 'COMPARTIDO' : 'EN_PROGRESO'
+    }
+    const updatedList = savedViewpoints.map(v => v.id === viewpointId ? updatedVp : v)
+    setSavedViewpoints(updatedList)
+    try {
+      localStorage.setItem(`nora_dwg_viewpoints_${currentProjectId}`, JSON.stringify(updatedList))
+      await fetch(VIEWPOINTS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'save',
+          data: updatedVp,
+          requesterUserId: userEmail
+        })
+      })
+    } catch (e) {
+      console.warn('[VSR_DWGA] Error compartiendo vista:', e)
+    }
+  }, [savedViewpoints, currentUser, currentProjectId])
+
+  // Auto-load viewpoint from URL (?viewpointId=...) or pending localStorage
+  useEffect(() => {
+    if (repoFiles.length === 0 || (window as any)._autoLoadedDwgViewpoint) return
+    try {
+      const rawPending = localStorage.getItem('nora_pending_dwg_viewpoint')
+      if (rawPending) {
+        const pendingVp = JSON.parse(rawPending)
+        localStorage.removeItem('nora_pending_dwg_viewpoint')
+        if (pendingVp && pendingVp.dwgState) {
+          (window as any)._autoLoadedDwgViewpoint = true
+          ;(window as any)._autoLoadedFile = true
+          setIsViewpointsOpen(true)
+          handleApplyViewpoint(pendingVp)
+          return
+        }
+      }
+    } catch {}
+
+    if (savedViewpoints.length > 0) {
+      const params = new URLSearchParams(window.location.search)
+      const targetVpId = params.get('viewpointId') || params.get('viewId') || params.get('vista')
+      if (targetVpId) {
+        const matchVp = savedViewpoints.find(v => v.id === targetVpId || v.title.toLowerCase() === targetVpId.toLowerCase())
+        if (matchVp) {
+          (window as any)._autoLoadedDwgViewpoint = true
+          ;(window as any)._autoLoadedFile = true
+          setIsViewpointsOpen(true)
+          handleApplyViewpoint(matchVp)
+        }
+      }
+    }
+  }, [repoFiles, savedViewpoints, handleApplyViewpoint])
 
   return (
     <div className={`flex h-screen w-full ${isDarkMode ? 'dark' : ''} bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden select-none ${isResizing ? 'cursor-col-resize select-none' : ''}`}>
@@ -603,65 +968,141 @@ const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleOpenSaveModal}
+              disabled={!file}
+              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1.5 text-[11px] font-bold shadow-sm"
+              title={file ? 'Guardar vista actual' : 'Selecciona primero un plano'}
+            >
+              <i className="fa-solid fa-camera text-xs text-sky-500"></i>
+              <span className="hidden lg:inline">Guardar Vista</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsViewpointsOpen(prev => !prev)}
+              className={`h-8 px-2.5 rounded-lg transition flex items-center gap-1.5 text-[11px] font-bold shadow-sm border ${
+                isViewpointsOpen
+                  ? 'bg-sky-600 border-sky-600 text-white hover:bg-sky-700'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title="Mostrar u ocultar panel de vistas"
+            >
+              <i className="fa-solid fa-bookmark text-xs"></i>
+              <span>Vistas</span>
+              {savedViewpoints.length > 0 && (
+                <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold leading-none ${
+                  isViewpointsOpen ? 'bg-white/25 text-white' : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                }`}>
+                  {savedViewpoints.length}
+                </span>
+              )}
+            </button>
+
             <UserHeader theme={isDarkMode ? 'dark' : 'light'} />
           </div>
         </header>
 
-        {/* Modal removed */}
+        {/* Main Workspace + Right Viewpoints Panel */}
+        <div className="flex-1 flex min-h-0 min-w-0 relative overflow-hidden">
+          <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
+            {isDownloading ? (
+              <div className="flex-1 flex flex-col items-center justify-center bg-slate-900 m-8 rounded-3xl border border-slate-800">
+                <div className="w-16 h-16 border-4 border-nora-500/30 border-t-nora-500 animate-spin rounded-full mb-6"></div>
+                <span className="text-nora-500 font-mono text-sm tracking-widest uppercase animate-pulse">Descargando archivo...</span>
+              </div>
+            ) : downloadError ? (
+              <div className="flex-1 flex flex-col items-center justify-center bg-slate-900 border-2 border-red-900/50 m-8 rounded-3xl">
+                <div className="text-center space-y-4 max-w-sm p-8">
+                  <div className="w-20 h-20 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-6 border border-red-500/20">
+                    <i className="fa-solid fa-triangle-exclamation text-3xl text-red-500"></i>
+                  </div>
+                  <h3 className="text-xl font-bold text-red-400 uppercase tracking-tight">Error de Carga</h3>
+                  <p className="text-slate-400 text-sm">{downloadError}</p>
+                  <button 
+                    onClick={() => setDownloadError(null)}
+                    className="inline-block cursor-pointer bg-slate-800 hover:bg-slate-700 text-white px-8 py-3 rounded-xl font-bold transition-all border border-slate-700"
+                  >
+                    Volver
+                  </button>
+                </div>
+              </div>
+            ) : !file ? (
+              <div className="flex-1 flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-900 border-2 border-dashed border-slate-200 dark:border-slate-800 m-8 rounded-3xl">
+                <div className="text-center space-y-4 max-w-sm p-8">
+                  <div className="w-20 h-20 bg-nora-500/10 rounded-full flex items-center justify-center mx-auto mb-6 border border-nora-500/20">
+                    <i className="fa-regular fa-folder-open text-3xl text-nora-500 animate-pulse"></i>
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white uppercase tracking-tight">Seleccionar Plano</h3>
+                  <p className="text-slate-500 dark:text-slate-400 text-sm">Explore la galería lateral para seleccionar y visualizar un plano del sistema.</p>
+                  {!isSidebarOpen && (
+                    <button 
+                      onClick={() => setIsSidebarOpen(true)}
+                      className="inline-block cursor-pointer bg-nora-600 hover:bg-nora-500 text-white px-8 py-3 rounded-xl font-bold transition-all transform hover:scale-105 active:scale-95 shadow-lg shadow-nora-500/20"
+                    >
+                      Abrir Galería
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <ErrorBoundary>
+                <DwgRenderer
+                  ref={rendererRef}
+                  file={file}
+                  tool={activeTool}
+                  showGrid={showGrid}
+                  showZoomSlider={showZoomSlider}
+                  calibration={calibration}
+                  onCalibrationComplete={onCalibrationComplete}
+                  onRestoreCalibration={setCalibration}
+                  onDrawingReady={handleDrawingReady}
+                  snapSettings={snapSettings}
+                  isDarkMode={isDarkMode}
+                />
+              </ErrorBoundary>
+            )}
+          </div>
 
-        {isDownloading ? (
-          <div className="flex-1 flex flex-col items-center justify-center bg-slate-900 m-8 rounded-3xl border border-slate-800">
-            <div className="w-16 h-16 border-4 border-nora-500/30 border-t-nora-500 animate-spin rounded-full mb-6"></div>
-            <span className="text-nora-500 font-mono text-sm tracking-widest uppercase animate-pulse">Descargando archivo...</span>
-          </div>
-        ) : downloadError ? (
-          <div className="flex-1 flex flex-col items-center justify-center bg-slate-900 border-2 border-red-900/50 m-8 rounded-3xl">
-            <div className="text-center space-y-4 max-w-sm p-8">
-              <div className="w-20 h-20 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-6 border border-red-500/20">
-                <i className="fa-solid fa-triangle-exclamation text-3xl text-red-500"></i>
-              </div>
-              <h3 className="text-xl font-bold text-red-400 uppercase tracking-tight">Error de Carga</h3>
-              <p className="text-slate-400 text-sm">{downloadError}</p>
-              <button 
-                onClick={() => setDownloadError(null)}
-                className="inline-block cursor-pointer bg-slate-800 hover:bg-slate-700 text-white px-8 py-3 rounded-xl font-bold transition-all border border-slate-700"
-              >
-                Volver
-              </button>
-            </div>
-          </div>
-        ) : !file ? (
-          <div className="flex-1 flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-900 border-2 border-dashed border-slate-200 dark:border-slate-800 m-8 rounded-3xl">
-            <div className="text-center space-y-4 max-w-sm p-8">
-              <div className="w-20 h-20 bg-nora-500/10 rounded-full flex items-center justify-center mx-auto mb-6 border border-nora-500/20">
-                <i className="fa-regular fa-folder-open text-3xl text-nora-500 animate-pulse"></i>
-              </div>
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white uppercase tracking-tight">Seleccionar Plano</h3>
-              <p className="text-slate-500 dark:text-slate-400 text-sm">Explore la galería lateral para seleccionar y visualizar un plano del sistema.</p>
-              {!isSidebarOpen && (
-                <button 
-                  onClick={() => setIsSidebarOpen(true)}
-                  className="inline-block cursor-pointer bg-nora-600 hover:bg-nora-500 text-white px-8 py-3 rounded-xl font-bold transition-all transform hover:scale-105 active:scale-95 shadow-lg shadow-nora-500/20"
-                >
-                  Abrir Galería
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <ErrorBoundary>
-            <DwgRenderer 
-              file={file}
-              tool={activeTool}
-              showGrid={showGrid}
-              showZoomSlider={showZoomSlider}
-              calibration={calibration}
-              onCalibrationComplete={onCalibrationComplete}
-              snapSettings={snapSettings}
-              isDarkMode={isDarkMode}
-            />
-          </ErrorBoundary>
-        )}
+          <DwgViewpointsPanel
+            isOpen={isViewpointsOpen}
+            onClose={() => setIsViewpointsOpen(false)}
+            viewpoints={savedViewpoints}
+            activeViewpointId={activeViewpointId}
+            onApplyViewpoint={handleApplyViewpoint}
+            onDeleteViewpoint={handleDeleteViewpoint}
+            onShareViewpoint={(vp) => setShareModalViewpoint(vp)}
+            onOpenSaveModal={handleOpenSaveModal}
+            currentUser={currentUser}
+            isLoading={isLoadingViewpoints}
+            onRefresh={loadCloudViewpoints}
+            hasActiveDrawing={Boolean(file)}
+            width={rightPanelWidth}
+            onStartResizing={startResizingRight}
+            isResizing={isResizingRight}
+          />
+        </div>
+
+        {/* Modals */}
+        <SaveDwgViewModal
+          isOpen={isSaveModalOpen}
+          onClose={() => setIsSaveModalOpen(false)}
+          previewImage={pendingPreviewImage}
+          drawingName={selectedRepoFile?.name || file?.name || 'Plano'}
+          layoutName={pendingLayoutName}
+          measureCount={pendingMeasureCount}
+          projectMembers={projectMembers}
+          onSave={handleSaveViewpoint}
+        />
+
+        <ShareDwgViewModal
+          isOpen={Boolean(shareModalViewpoint)}
+          onClose={() => setShareModalViewpoint(null)}
+          viewpoint={shareModalViewpoint}
+          projectMembers={projectMembers}
+          onSaveShare={handleSaveShare}
+        />
       </div>
     </div>
   )

@@ -24,3 +24,41 @@ export interface SnapSettings {
   enableMidpoint: boolean;
   thresholdPx: number;
 }
+
+export interface DwgViewState {
+  drawingName: string;
+  filename?: string;
+  fileId?: string;
+  folder?: string;
+  layout: string;
+  cameraPosition: [number, number, number];
+  controlsTarget: [number, number, number];
+  zoom: number;
+  frustumHeight: number;
+  layerVisibility?: Record<string, boolean>;
+  dimensions?: DimensionItem[];
+  areas?: AreaItem[];
+  calibration?: Calibration | null;
+}
+
+export interface DwgViewpointData {
+  id: string;
+  userId: string;
+  projectId?: string;
+  title: string;
+  description?: string;
+  category: string;
+  tags?: string[];
+  date: number;
+  type: '2d_dwg';
+  previewImage?: string;
+  sharedWith?: string[];
+  sharedAccess?: Array<{ userId: string; permission: 'view' | 'edit' }>;
+  status?: 'EN_PROGRESO' | 'COMPARTIDO' | 'PUBLICADO';
+  camera?: {
+    position: [number, number, number];
+    target: [number, number, number];
+    projection: 'Orthographic';
+  };
+  dwgState: DwgViewState;
+}
