@@ -552,19 +552,42 @@ export const App: React.FC = () => {
     }
   }, [drawings, expandedFolders]);
 
-  // Auto-load if fileId or file is present in URL
+  // Auto-load pending 2D PDF viewpoint from Incidencias or 3D viewer, or fileId/file from URL
   useEffect(() => {
     if (drawings.length > 0) {
+      // 1. Priority: pending 2D PDF viewpoint stored by Incidencias or another viewer
+      if (!(window as any)._autoLoadedViewpoint) {
+        try {
+          const rawPending = localStorage.getItem('nora_pending_pdf_viewpoint');
+          if (rawPending) {
+            const pendingVp = JSON.parse(rawPending);
+            localStorage.removeItem('nora_pending_pdf_viewpoint');
+            if (pendingVp && (pendingVp.type === '2d_pdf' || pendingVp.pdfState)) {
+              (window as any)._autoLoadedViewpoint = true;
+              (window as any)._autoLoadedDrawing = true;
+              handleApplyViewpoint(pendingVp, true);
+              return;
+            }
+          }
+        } catch (e) {
+          console.warn('[VSR_PDFA] Error loading pending PDF viewpoint:', e);
+        }
+      }
+
       const params = new URLSearchParams(window.location.search);
       const autoLoadFileId = params.get('fileId');
       const autoLoadFilename = params.get('file');
 
       if ((autoLoadFileId || autoLoadFilename) && !(window as any)._autoLoadedDrawing) {
         (window as any)._autoLoadedDrawing = true;
-        const matchingItem = drawings.find((d) =>
-          (autoLoadFileId && d.fileId === autoLoadFileId) ||
-          (autoLoadFilename && (d.name === autoLoadFilename || d.filename === autoLoadFilename))
-        );
+        const normTarget = (autoLoadFilename || '').replace(/\.pdf$/i, '').trim().toLowerCase();
+        const matchingItem = drawings.find((d) => {
+          if (autoLoadFileId && d.fileId === autoLoadFileId) return true;
+          if (!normTarget) return false;
+          const normName = (d.name || '').replace(/\.pdf$/i, '').trim().toLowerCase();
+          const normFile = (d.filename || '').replace(/\.pdf$/i, '').trim().toLowerCase();
+          return normName === normTarget || normFile === normTarget;
+        });
 
         if (matchingItem) {
           handleSelectDrawing(matchingItem);
@@ -691,8 +714,8 @@ export const App: React.FC = () => {
     }
 
     // 1. If different drawing, load drawing first
-    const isDifferentDrawing = vp.pdfState?.drawingName && 
-      (!file || !file.name.startsWith(vp.pdfState.drawingName));
+    const isDifferentDrawing = (vp.pdfState?.drawingName || vp.pdfState?.fileId || vp.pdfState?.filename) &&
+      (!file || (vp.pdfState?.drawingName && !file.name.startsWith(vp.pdfState.drawingName)));
 
     if (isDifferentDrawing) {
       // Find matching drawing item
@@ -709,6 +732,8 @@ export const App: React.FC = () => {
       });
 
       if (match) {
+        const specialty = cleanSpecialty(match.folder, match.name || match.filename);
+        setExpandedFolders(prev => ({ ...prev, [specialty]: true }));
         await handleSelectDrawing(match, false);
       }
     }

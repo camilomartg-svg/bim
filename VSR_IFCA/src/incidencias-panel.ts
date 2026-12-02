@@ -1694,12 +1694,20 @@ export class IncidenciasPanel {
     const directPlayable = cachedBlob || (isPlayableDirectly(att.url) ? att.url : '');
 
     let previewContent = '';
+    let is2DPdfView = false;
     if (isBimView) {
+      const vp = (att as any).viewpointData;
+      is2DPdfView = vp?.type === '2d_pdf' || !!vp?.pdfState || String(vp?.id || '').startsWith('vp_2d_') || (att.name || '').toLowerCase().includes('vista 2d');
+      const badgeText = is2DPdfView ? 'VISTA 2D PDF' : 'VISTA 3D BIM';
+      const badgeStyle = is2DPdfView ? 'background: #0284c7; color: #ffffff;' : '';
+      const iconName = is2DPdfView ? 'picture_as_pdf' : 'view_in_ar';
+      const iconColor = is2DPdfView ? '#0284c7' : '#f59e0b';
+      const tooltip = is2DPdfView ? 'Clic para abrir vista 2D en el Visor PDF' : 'Clic para restaurar vista en el modelo';
       previewContent = `
-        <div class="nora-att-bim-thumb" data-att-id="${escapeHtml(att.id)}" title="Clic para restaurar vista en el modelo">
-          ${att.url ? `<img src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" class="nora-att-img" />` : `<span class="material-symbols-outlined" style="font-size: 32px; color: #f59e0b;">view_in_ar</span>`}
+        <div class="nora-att-bim-thumb" data-att-id="${escapeHtml(att.id)}" title="${tooltip}">
+          ${att.url ? `<img src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" class="nora-att-img" />` : `<span class="material-symbols-outlined" style="font-size: 32px; color: ${iconColor};">${iconName}</span>`}
           <div class="nora-att-bim-overlay">
-            <span class="nora-att-bim-tag">VISTA 3D BIM</span>
+            <span class="nora-att-bim-tag" style="${badgeStyle}">${badgeText}</span>
           </div>
         </div>
       `;
@@ -1761,9 +1769,9 @@ export class IncidenciasPanel {
               <span>Subiendo</span>
             </span>
           ` : isBimView ? `
-            <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" title="Aplicar vista en el modelo 3D">
-              <span class="material-symbols-outlined" style="font-size: 14px;">visibility</span>
-              <span>Ver 3D</span>
+            <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" style="${is2DPdfView ? 'background: #0284c7; border-color: #0284c7; color: #ffffff;' : ''}" title="${is2DPdfView ? 'Abrir vista 2D en Visor PDF' : 'Aplicar vista en el modelo 3D'}">
+              <span class="material-symbols-outlined" style="font-size: 14px;">${is2DPdfView ? 'picture_as_pdf' : 'visibility'}</span>
+              <span>${is2DPdfView ? 'Ver PDF' : 'Ver 3D'}</span>
             </button>
           ` : isAudio ? `
             <span class="nora-att-audio-chip" title="Reproducción directa en visor">
@@ -1872,16 +1880,23 @@ export class IncidenciasPanel {
                   `;
                 }
                 if (att.category === 'bim_view' || (att as any).viewpointData) {
+                  const vp = (att as any).viewpointData;
+                  const is2D = vp?.type === '2d_pdf' || !!vp?.pdfState || String(vp?.id || '').startsWith('vp_2d_') || (att.name || '').toLowerCase().includes('vista 2d');
+                  const tagText = is2D ? 'VISTA 2D PDF' : 'VISTA 3D BIM';
+                  const btnText = is2D ? 'Ver PDF' : 'Ver 3D';
+                  const iconName = is2D ? 'picture_as_pdf' : 'view_in_ar';
+                  const iconColor = is2D ? '#0284c7' : '#f59e0b';
+                  const tagBg = is2D ? '#0284c7' : '#d97706';
                   return `
                     <div class="nora-bim-view-msg-wrap">
                       <div class="nora-bim-view-card" data-att-id="${escapeHtml(att.id)}">
-                        ${att.url ? `<img src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" class="nora-bim-view-thumb" />` : `<span class="material-symbols-outlined" style="font-size: 28px; color: #f59e0b;">view_in_ar</span>`}
+                        ${att.url ? `<img src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" class="nora-bim-view-thumb" />` : `<span class="material-symbols-outlined" style="font-size: 28px; color: ${iconColor};">${iconName}</span>`}
                         <div class="nora-bim-view-info">
-                          <span class="nora-bim-view-tag">VISTA 3D BIM</span>
+                          <span class="nora-bim-view-tag" style="background: ${tagBg};">${tagText}</span>
                           <span class="nora-bim-view-title">${escapeHtml(att.name)}</span>
-                          <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" title="Ver en 3D">
-                            <span class="material-symbols-outlined" style="font-size: 13px;">visibility</span>
-                            <span>Ver 3D</span>
+                          <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" style="${is2D ? 'background: #0284c7; border-color: #0284c7; color: #ffffff;' : ''}" title="${is2D ? 'Abrir en Visor PDF' : 'Ver en 3D'}">
+                            <span class="material-symbols-outlined" style="font-size: 13px;">${is2D ? 'picture_as_pdf' : 'visibility'}</span>
+                            <span>${btnText}</span>
                           </button>
                         </div>
                       </div>
@@ -2298,9 +2313,30 @@ export class IncidenciasPanel {
           ...(this.selectedIssue.comments || []).flatMap(c => c.attachments || [])
         ];
         const att = allAtts.find(a => a.id === attId);
-        if (att && (att as any).viewpointData) {
-          this.options.onRestoreViewpoint?.((att as any).viewpointData);
-          this.showToast('👁️ Vista 3D restaurada en el modelo');
+        if (att && ((att as any).viewpointData || att.category === 'bim_view')) {
+          const vp = (att as any).viewpointData || att;
+          const is2D = vp?.type === '2d_pdf' || !!vp?.pdfState || String(vp?.id || '').startsWith('vp_2d_') || (att.name || '').toLowerCase().includes('vista 2d');
+          if (is2D) {
+            try {
+              localStorage.setItem('nora_pending_pdf_viewpoint', JSON.stringify(vp));
+              localStorage.removeItem('nora_pending_viewpoint');
+            } catch {}
+            const curParams = new URLSearchParams(window.location.search);
+            const targetParams = new URLSearchParams();
+            ['empresa', 'project', 'driveFolderName', 'driveFolderId', 'driveScriptUrl'].forEach(k => {
+              const v = curParams.get(k);
+              if (v) targetParams.set(k, v);
+            });
+            if (vp?.id) targetParams.set('viewpointId', String(vp.id));
+            if (vp?.pdfState?.fileId) targetParams.set('fileId', String(vp.pdfState.fileId));
+            const pdfFile = vp?.pdfState?.filename || vp?.pdfState?.drawingName || '';
+            if (pdfFile) targetParams.set('file', String(pdfFile));
+            window.open(`../VSR_PDFA/?${targetParams.toString()}`, '_blank', 'noopener,noreferrer');
+            this.showToast('📄 Abriendo vista 2D en el Visor de PDF...');
+          } else {
+            this.options.onRestoreViewpoint?.(vp);
+            this.showToast('👁️ Vista 3D restaurada en el modelo');
+          }
         } else {
           this.showToast('⚠️ No se encontraron datos de cámara para esta vista');
         }

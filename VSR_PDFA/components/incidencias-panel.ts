@@ -1732,9 +1732,11 @@ export class IncidenciasPanel {
     const directPlayable = cachedBlob || (isPlayableDirectly(att.url) ? att.url : '');
 
     let previewContent = '';
+    let is2DBimView = false;
     if (isBimView) {
       const vp = (att as any).viewpointData;
       const is2D = vp?.type === '2d_pdf' || !!vp?.pdfState || att.name?.toLowerCase().includes('vista 2d');
+      is2DBimView = is2D;
       const badgeText = is2D ? 'VISTA 2D PDF' : 'VISTA 3D BIM';
       const badgeStyle = is2D ? 'background: #0284c7; color: #ffffff;' : '';
       const iconName = is2D ? 'picture_as_pdf' : 'view_in_ar';
@@ -1807,9 +1809,9 @@ export class IncidenciasPanel {
               <span>Subiendo</span>
             </span>
           ` : isBimView ? `
-            <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" title="Aplicar vista en el modelo 3D">
-              <span class="material-symbols-outlined" style="font-size: 14px;">visibility</span>
-              <span>Ver 3D</span>
+            <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" style="${is2DBimView ? 'background: #0284c7; border-color: #0284c7; color: #ffffff;' : ''}" title="${is2DBimView ? 'Restaurar vista 2D en el plano PDF' : 'Abrir vista 3D en Visor BIM 3D'}">
+              <span class="material-symbols-outlined" style="font-size: 14px;">${is2DBimView ? 'picture_as_pdf' : 'view_in_ar'}</span>
+              <span>${is2DBimView ? 'Ver PDF' : 'Ver 3D'}</span>
             </button>
           ` : isAudio ? `
             <span class="nora-att-audio-chip" title="Reproducción directa en visor">
@@ -2364,8 +2366,22 @@ export class IncidenciasPanel {
         if (att && (att as any).viewpointData) {
           const vp = (att as any).viewpointData;
           const is2D = vp.type === '2d_pdf' || !!vp.pdfState || att.name?.toLowerCase().includes('vista 2d');
-          this.options.onRestoreViewpoint?.(vp);
-          this.showToast(is2D ? '👁️ Vista 2D restaurada en el plano' : '👁️ Vista 3D restaurada en el modelo');
+          if (is2D) {
+            this.options.onRestoreViewpoint?.(vp);
+            this.showToast('👁️ Vista 2D restaurada en el plano');
+          } else {
+            try {
+              localStorage.setItem('nora_pending_viewpoint', JSON.stringify(vp));
+            } catch {}
+            const curParams = new URLSearchParams(window.location.search);
+            const targetParams = new URLSearchParams();
+            ['empresa', 'project', 'driveFolderName', 'driveFolderId', 'driveScriptUrl'].forEach(k => {
+              const v = curParams.get(k);
+              if (v) targetParams.set(k, v);
+            });
+            window.open(`../VSR_IFCA/?${targetParams.toString()}`, '_blank', 'noopener,noreferrer');
+            this.showToast('🧊 Abriendo vista 3D en el Visor BIM 3D...');
+          }
         } else {
           this.showToast('⚠️ No se encontraron datos para restaurar esta vista');
         }

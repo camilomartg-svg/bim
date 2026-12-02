@@ -6,7 +6,7 @@ import { Issue, Comment, Attachment } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { 
   Send, Paperclip, Image as ImageIcon, Video, Mic, 
-  FilePlus, MessageSquare, User, MoreVertical, X, 
+  FilePlus, FileText, MessageSquare, User, MoreVertical, X, 
   CheckCircle2, Clock, ThumbsUp, ThumbsDown, AlertCircle, AlertTriangle,
   ChevronDown, ChevronUp, Maximize2, Layers, Camera, RefreshCw, Lock, Box
 } from 'lucide-react';
@@ -27,6 +27,7 @@ import { saveIssue, getProjectAndCompany } from '../services/firebaseService';
 import { VoiceRecorder } from '../utils/audioRecorderUtils';
 import { DriveAudioPlayer, DriveImagePreview, DriveVideoPlayer, registerLocalMediaBlob } from './DriveMediaPreview';
 import { mergeCommentsList, getCachedIncidents } from '../services/driveIncidentsService';
+import { isPdf2DViewAttachment, openAttachmentInAppropriateViewer } from '../utils/viewpointUtils';
 
 const RCD_MATERIALS = [
   { material: "Acero", density: 7800 },
@@ -1829,51 +1830,29 @@ ${textTrimmed ? `\n• **Sustento / Observaciones**: ${textTrimmed}` : ''}`;
 
                               const isBimView = att.category === 'bim_view' || !!(att as any).viewpointData;
                               if (isBimView) {
+                                const is2DPdf = isPdf2DViewAttachment(att);
                                 return (
                                   <button
                                     key={att.id || att.name}
                                     type="button"
                                     onClick={() => {
-                                      const vpData = (att as any).viewpointData;
-                                      const viewpointPayload = vpData || att;
-
-                                      try {
-                                        localStorage.setItem('nora_pending_viewpoint', JSON.stringify(viewpointPayload));
-                                      } catch (e) {
-                                        console.warn('Could not store pending viewpoint:', e);
-                                      }
-
-                                      if (window.parent && window.parent !== window) {
-                                        try {
-                                          window.parent.postMessage({
-                                            type: 'NORA_APPLY_VIEWPOINT',
-                                            viewpoint: viewpointPayload,
-                                            viewpointData: viewpointPayload,
-                                            viewpointId: (att as any).viewpointId || att.id
-                                          }, '*');
-                                        } catch (e) {
-                                          console.warn(e);
-                                        }
-                                      } else {
-                                        const urlParams = new URLSearchParams(window.location.search);
-                                        const cId = urlParams.get('empresa') || '';
-                                        const pId = urlParams.get('project') || '';
-                                        const driveFolder = urlParams.get('driveFolderName') || '';
-                                        window.location.href = `../VSR_IFCA/?empresa=${encodeURIComponent(cId)}&project=${encodeURIComponent(pId)}&driveFolderName=${encodeURIComponent(driveFolder)}`;
-                                      }
+                                      const { companyId, projectId } = getProjectAndCompany();
+                                      openAttachmentInAppropriateViewer(att, selectedIssue?.companyId || companyId, selectedIssue?.projectId || projectId);
                                     }}
                                     className={cn(
                                       "flex items-center gap-3 p-3.5 rounded-2xl border transition-all duration-300 group/att text-left cursor-pointer",
-                                      isMe ? "bg-amber-500/15 border-amber-500/30 hover:bg-amber-500/25 text-white" : "bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/15 text-slate-100"
+                                      is2DPdf
+                                        ? (isMe ? "bg-sky-500/15 border-sky-500/30 hover:bg-sky-500/25 text-white" : "bg-sky-500/10 border-sky-500/20 hover:bg-sky-500/15 text-slate-100")
+                                        : (isMe ? "bg-amber-500/15 border-amber-500/30 hover:bg-amber-500/25 text-white" : "bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/15 text-slate-100")
                                     )}
                                   >
-                                    <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-amber-500/20 text-amber-400 shrink-0 shadow-md group-hover/att:scale-105 transition-transform">
-                                      <Box className="w-4 h-4" />
+                                    <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-md group-hover/att:scale-105 transition-transform", is2DPdf ? "bg-sky-500/20 text-sky-400" : "bg-amber-500/20 text-amber-400")}>
+                                      {is2DPdf ? <FileText className="w-4 h-4" /> : <Box className="w-4 h-4" />}
                                     </div>
                                     <div className="flex flex-col overflow-hidden text-left flex-1">
                                       <span className={cn("text-[11px] font-black truncate tracking-tight", isMe ? "text-white" : "text-slate-100")}>{att.name}</span>
-                                      <span className="text-[8px] font-bold uppercase tracking-widest mt-0.5 text-amber-500 flex items-center gap-1">
-                                        <span>🎯 Vista 3D BIM • Clic para aplicar</span>
+                                      <span className={cn("text-[8px] font-bold uppercase tracking-widest mt-0.5 flex items-center gap-1", is2DPdf ? "text-sky-400" : "text-amber-500")}>
+                                        <span>{is2DPdf ? "📄 Vista 2D PDF • Clic para abrir en Visor PDF" : "🎯 Vista 3D BIM • Clic para aplicar"}</span>
                                       </span>
                                     </div>
                                   </button>
