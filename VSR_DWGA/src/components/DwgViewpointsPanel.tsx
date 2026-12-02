@@ -270,6 +270,7 @@ export const DwgViewpointsPanel: React.FC<DwgViewpointsPanelProps> = ({
           filteredViewpoints.map((vp) => {
             const isActive = activeViewpointId === vp.id;
             const measureCount = (vp.dwgState?.dimensions?.length || 0) + (vp.dwgState?.areas?.length || 0);
+            const annCount = vp.dwgState?.annotations?.length || 0;
             const isOwner = !currentEmail || (vp.userId || '').trim().toLowerCase() === currentEmail;
             const zoomPct = Math.round((vp.dwgState?.zoom || 1) * 100);
 
@@ -310,13 +311,21 @@ export const DwgViewpointsPanel: React.FC<DwgViewpointsPanelProps> = ({
                     </span>
                   </div>
 
-                  {/* Top Right Count */}
-                  {measureCount > 0 && (
-                    <div className="absolute top-2 right-2">
-                      <span className="px-2 py-0.5 rounded bg-sky-600/90 text-[9px] font-bold text-white flex items-center gap-1 shadow-sm" title="Cotas y áreas guardadas">
-                        <i className="fa-solid fa-ruler-combined text-[8px]"></i>
-                        <span>{measureCount}</span>
-                      </span>
+                  {/* Top Right Counts */}
+                  {(annCount > 0 || measureCount > 0) && (
+                    <div className="absolute top-2 right-2 flex items-center gap-1">
+                      {annCount > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-rose-600/90 text-[9px] font-bold text-white flex items-center gap-1 shadow-sm" title="Anotaciones visuales guardadas">
+                          <i className="fa-solid fa-pen text-[8px]"></i>
+                          <span>{annCount}</span>
+                        </span>
+                      )}
+                      {measureCount > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-sky-600/90 text-[9px] font-bold text-white flex items-center gap-1 shadow-sm" title="Cotas y áreas guardadas">
+                          <i className="fa-solid fa-ruler-combined text-[8px]"></i>
+                          <span>{measureCount}</span>
+                        </span>
+                      )}
                     </div>
                   )}
 

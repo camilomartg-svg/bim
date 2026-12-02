@@ -13,6 +13,7 @@ interface SaveDwgViewModalProps {
   drawingName: string;
   layoutName: string;
   measureCount: number;
+  annotationCount?: number;
   projectMembers?: ProjectMember[];
   onSave: (data: {
     title: string;
@@ -40,6 +41,7 @@ export const SaveDwgViewModal: React.FC<SaveDwgViewModalProps> = ({
   drawingName,
   layoutName,
   measureCount,
+  annotationCount = 0,
   projectMembers = [],
   onSave
 }) => {
@@ -117,7 +119,7 @@ export const SaveDwgViewModal: React.FC<SaveDwgViewModalProps> = ({
                 Guardar Vista DWG
               </h3>
               <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                Guarda el plano, encuadre, zoom, capas y cotas actuales
+                Guarda el plano, encuadre, zoom, capas y anotaciones visuales (no edita el DWG)
               </p>
             </div>
           </div>
@@ -153,6 +155,12 @@ export const SaveDwgViewModal: React.FC<SaveDwgViewModalProps> = ({
                   <i className="fa-solid fa-camera text-[8px]"></i>
                   <span>2D DWG</span>
                 </span>
+                {annotationCount > 0 && (
+                  <span className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded bg-rose-600 text-white">
+                    <i className="fa-solid fa-pen text-[8px]"></i>
+                    <span>{annotationCount} {annotationCount === 1 ? 'anotación' : 'anotaciones'}</span>
+                  </span>
+                )}
                 {measureCount > 0 && (
                   <span className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded bg-sky-600 text-white">
                     <i className="fa-solid fa-ruler-combined text-[8px]"></i>

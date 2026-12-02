@@ -1,4 +1,16 @@
-export type Tool = 'hand' | 'measure' | 'calibrate' | 'dimension' | 'area';
+export type AnnotationTool = 'cloud' | 'rect' | 'circle' | 'arrow' | 'line' | 'freehand' | 'text' | 'eraser';
+
+export type Tool = 'hand' | 'measure' | 'calibrate' | 'dimension' | 'area' | AnnotationTool;
+
+export interface DwgAnnotation {
+  id: string;
+  type: 'cloud' | 'rect' | 'circle' | 'arrow' | 'line' | 'freehand' | 'text';
+  points: Array<{ x: number; y: number }>;
+  color: string;
+  strokeWidth: number;
+  text?: string;
+  createdAt?: number;
+}
 
 export interface Calibration {
   world: number;
@@ -38,6 +50,7 @@ export interface DwgViewState {
   layerVisibility?: Record<string, boolean>;
   dimensions?: DimensionItem[];
   areas?: AreaItem[];
+  annotations?: DwgAnnotation[];
   calibration?: Calibration | null;
 }
 

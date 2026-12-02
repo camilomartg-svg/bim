@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from 'react'
-import type { Calibration, Tool, DimensionItem, AreaItem, SnapSettings, DwgViewState } from '../types'
+import type { Calibration, Tool, DimensionItem, AreaItem, SnapSettings, DwgViewState, DwgAnnotation } from '../types'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { FontLoader } from 'three/examples/jsm/loaders/FontLoader.js'
@@ -7,6 +7,13 @@ import { DXFLoader } from 'three-dxf-loader'
 import { LibreDwg, Dwg_File_Type } from '@mlightcad/libredwg-web'
 
 import { useLayers } from '../hooks/useLayers'
+import {
+  ANNOTATION_COLORS,
+  STROKE_WIDTHS,
+  isAnnotationTool,
+  buildRevisionCloudSvgPath,
+  drawAnnotationsOnCanvas
+} from '../utils/annotationHelpers'
 
 export interface DwgRendererHandle {
   captureViewState: () => Omit<DwgViewState, 'drawingName' | 'filename' | 'fileId' | 'folder'> | null
@@ -17,6 +24,7 @@ export interface DwgRendererHandle {
 interface Props {
   file: File | null
   tool: Tool
+  onToolChange?: (t: Tool) => void
   showGrid: boolean
   showZoomSlider?: boolean
   calibration: Calibration | null
@@ -28,7 +36,7 @@ interface Props {
 }
 
 const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
-  file, tool, showGrid, showZoomSlider = false, calibration, onCalibrationComplete, onRestoreCalibration, onDrawingReady, snapSettings, isDarkMode
+  file, tool, onToolChange, showGrid, showZoomSlider = false, calibration, onCalibrationComplete, onRestoreCalibration, onDrawingReady, snapSettings, isDarkMode
 }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null)
   const controlsTargetRef = useRef<HTMLDivElement>(null)
@@ -48,6 +56,18 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
   const [dimensions, setDimensions] = useState<DimensionItem[]>([])
   const [polyPoints, setPolyPoints] = useState<THREE.Vector3[]>([])
   const [areas, setAreas] = useState<AreaItem[]>([])
+  // Non-destructive visual annotations (stored in world coords, saved with views, never modifies the DWG file)
+  const [annotations, setAnnotations] = useState<DwgAnnotation[]>([])
+  const [draftAnnotation, setDraftAnnotation] = useState<DwgAnnotation | null>(null)
+  const [annotationColor, setAnnotationColor] = useState<string>('#ef4444')
+  const [annotationStrokeWidth, setAnnotationStrokeWidth] = useState<number>(3)
+  const [showStyleMenu, setShowStyleMenu] = useState<boolean>(false)
+  const [pendingTextInput, setPendingTextInput] = useState<{
+    world: { x: number; y: number }
+    screen: { x: number; y: number }
+    value: string
+  } | null>(null)
+  const isDrawingAnnRef = useRef<boolean>(false)
   const [debugStats, setDebugStats] = useState<string>('')
   const [zoomLevel, setZoomLevel] = useState<number>(1)
   const [, setCamVersion] = useState<number>(0)
@@ -65,11 +85,40 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
     const handleToggleLayers = () => {
       setShowLayers(prev => !prev)
     }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPendingTextInput(null)
+        setDraftAnnotation(null)
+        isDrawingAnnRef.current = false
+        setShowStyleMenu(false)
+        if (isAnnotationTool(tool) && onToolChange) {
+          onToolChange('hand')
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        const tag = (document.activeElement?.tagName || '').toLowerCase()
+        if (tag !== 'input' && tag !== 'textarea') {
+          setAnnotations(prev => prev.slice(0, -1))
+        }
+      }
+    }
     window.addEventListener('toggle-dwg-layers', handleToggleLayers)
+    window.addEventListener('keydown', handleKeyDown)
     return () => {
       window.removeEventListener('toggle-dwg-layers', handleToggleLayers)
+      window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [])
+  }, [tool, onToolChange])
+
+  // Clear ephemeral annotations when switching to a different DWG file
+  useEffect(() => {
+    setAnnotations([])
+    setDraftAnnotation(null)
+    setPendingTextInput(null)
+    setDimensions([])
+    setAreas([])
+    setPoints([])
+    setPolyPoints([])
+  }, [file])
 
   const isObjectEffectivelyVisible = (obj: THREE.Object3D) => {
     let curr: THREE.Object3D | null = obj
@@ -176,6 +225,7 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
         layerVisibility: { ...layerVisibility },
         dimensions: dimensions.map(d => ({ ...d })),
         areas: areas.map(a => ({ ...a, pts: a.pts.map(p => ({ ...p })) })),
+        annotations: annotations.map(a => ({ ...a, points: a.points.map(p => ({ ...p })) })),
         calibration: calibration ? { ...calibration } : null
       }
     },
@@ -207,6 +257,18 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
           drawX = (thumbW - drawW) / 2
         }
         ctx.drawImage(src, drawX, drawY, drawW, drawH)
+
+        // Composite visual annotations onto the thumbnail so saved view cards display them
+        if (annotations.length > 0) {
+          const clientW = Math.max(1, renderer.domElement.clientWidth)
+          const clientH = Math.max(1, renderer.domElement.clientHeight)
+          const proj = (pt: { x: number; y: number }) => {
+            const p = new THREE.Vector3(pt.x, pt.y, 0).project(camera)
+            return { x: (p.x + 1) * 0.5 * clientW, y: (1 - (p.y + 1) * 0.5) * clientH }
+          }
+          drawAnnotationsOnCanvas(ctx, annotations, proj, drawW / clientW, drawH / clientH, drawX, drawY)
+        }
+
         return off.toDataURL('image/jpeg', 0.72)
       } catch (err) {
         console.warn('[VSR_DWGA] Error capturando miniatura:', err)
@@ -229,6 +291,11 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
       }
       if (Array.isArray(state.areas)) {
         setAreas(state.areas.map(a => ({ ...a, pts: (a.pts || []).map(p => ({ ...p })) })))
+      }
+      if (Array.isArray(state.annotations)) {
+        setAnnotations(state.annotations.map(a => ({ ...a, points: (a.points || []).map(p => ({ ...p })) })))
+      } else {
+        setAnnotations([])
       }
       if (state.calibration !== undefined && onRestoreCalibration) {
         onRestoreCalibration(state.calibration || null)
@@ -273,7 +340,7 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
       // Re-apply once after layout/damping settles
       setTimeout(applyCam, 80)
     }
-  }), [camera, controls, renderer, scene, activeLayout, availableLayouts, layerVisibility, dimensions, areas, calibration, isDarkMode, setLayerVisibility, onRestoreCalibration])
+  }), [camera, controls, renderer, scene, activeLayout, availableLayouts, layerVisibility, dimensions, areas, annotations, calibration, isDarkMode, setLayerVisibility, onRestoreCalibration])
 
   const extractSnapPoints = (root: THREE.Object3D) => {
     root.updateMatrixWorld(true)
@@ -1906,6 +1973,22 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
        })
     }
 
+    // Live preview for dragging annotation tools
+    if (isDrawingAnnRef.current && draftAnnotation && mousePos) {
+      if (draftAnnotation.type === 'freehand') {
+        const last = draftAnnotation.points[draftAnnotation.points.length - 1]
+        const rect = renderer.domElement.getBoundingClientRect()
+        const visibleHeight = (camera.top - camera.bottom) / camera.zoom
+        const minStepWorld = (visibleHeight / Math.max(1, rect.height)) * 3
+        if (!last || Math.hypot(mousePos.x - last.x, mousePos.y - last.y) >= minStepWorld) {
+          setDraftAnnotation(prev => prev ? { ...prev, points: [...prev.points, { x: mousePos.x, y: mousePos.y }] } : null)
+        }
+      } else {
+        setDraftAnnotation(prev => prev ? { ...prev, points: [prev.points[0], { x: mousePos.x, y: mousePos.y }] } : null)
+      }
+      return
+    }
+
     if (!entityRoot || (tool !== 'measure' && tool !== 'calibrate' && tool !== 'dimension' && tool !== 'area')) {
       if (snap) setSnap(null)
       return
@@ -1956,6 +2039,40 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
     if (e.button !== 0) return // Only act on Left Click for tools
 
     if (!renderer) return
+    if (showStyleMenu) setShowStyleMenu(false)
+
+    // Non-destructive visual annotation tools
+    if (tool === 'text') {
+      const worldPt = getMouseWorldPos(e.clientX, e.clientY)
+      if (!worldPt) return
+      const rect = renderer.domElement.getBoundingClientRect()
+      setPendingTextInput({
+        world: { x: worldPt.x, y: worldPt.y },
+        screen: { x: e.clientX - rect.left, y: e.clientY - rect.top },
+        value: ''
+      })
+      return
+    }
+
+    if (tool === 'cloud' || tool === 'rect' || tool === 'circle' || tool === 'arrow' || tool === 'line' || tool === 'freehand') {
+      const worldPt = getMouseWorldPos(e.clientX, e.clientY)
+      if (!worldPt) return
+      const startPt = { x: worldPt.x, y: worldPt.y }
+      isDrawingAnnRef.current = true
+      setDraftAnnotation({
+        id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: tool,
+        points: tool === 'freehand' ? [startPt] : [startPt, startPt],
+        color: annotationColor,
+        strokeWidth: annotationStrokeWidth,
+        createdAt: Date.now()
+      })
+      return
+    }
+
+    if (tool === 'eraser') {
+      return
+    }
     
     // Calculate world position (considering snap)
     const getPos = () => {
@@ -1994,6 +2111,50 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
         }
       }
     }
+  }
+
+  const onMouseUp = () => {
+    if (!isDrawingAnnRef.current || !draftAnnotation) return
+    isDrawingAnnRef.current = false
+    const pts = draftAnnotation.points
+    let shouldCommit = false
+    if (draftAnnotation.type === 'freehand') {
+      shouldCommit = pts.length >= 2
+    } else if (pts.length >= 2 && renderer) {
+      const a = projectToScreen(new THREE.Vector3(pts[0].x, pts[0].y, 0))
+      const b = projectToScreen(new THREE.Vector3(pts[1].x, pts[1].y, 0))
+      shouldCommit = Math.hypot(b.x - a.x, b.y - a.y) >= 4
+    }
+    if (shouldCommit) {
+      setAnnotations(prev => [...prev, draftAnnotation])
+    }
+    setDraftAnnotation(null)
+  }
+
+  const commitPendingText = () => {
+    if (!pendingTextInput) return
+    const val = pendingTextInput.value.trim()
+    if (val) {
+      const newTextAnn: DwgAnnotation = {
+        id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: 'text',
+        points: [pendingTextInput.world],
+        color: annotationColor,
+        strokeWidth: annotationStrokeWidth,
+        text: val,
+        createdAt: Date.now()
+      }
+      setAnnotations(prev => [...prev, newTextAnn])
+    }
+    setPendingTextInput(null)
+  }
+
+  const selectAnnotationTool = (targetTool: Tool) => {
+    setShowStyleMenu(false)
+    setPendingTextInput(null)
+    if (!onToolChange) return
+    // Clicking active annotation tool toggles back to hand/pan
+    onToolChange(tool === targetTool ? 'hand' : targetTool)
   }
 
   const onDoubleClick = () => {
@@ -2174,9 +2335,270 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
         </button>
       </div>
 
+      {/* Floating Vertical Left Annotation Toolbar (Visual-only, does not edit the DWG file) */}
+      <div
+        className={`absolute top-14 left-2.5 z-[95] flex flex-col items-center gap-1 p-1.5 rounded-2xl border shadow-2xl backdrop-blur-md transition-colors ${
+          isDarkMode
+            ? 'bg-slate-900/90 border-slate-700/80 text-slate-300'
+            : 'bg-white/95 border-slate-200 text-slate-600'
+        }`}
+        onMouseDown={(e) => e.stopPropagation()}
+        title="Herramientas de anotación (solo visual, se guardan con las vistas)"
+      >
+        {/* Quick Pan / Hand */}
+        <button
+          type="button"
+          onClick={() => onToolChange?.('hand')}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+            tool === 'hand'
+              ? 'bg-sky-600 text-white shadow-sm'
+              : isDarkMode ? 'hover:bg-slate-800 text-slate-400 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
+          }`}
+          title="Mano / Desplazar (Esc)"
+        >
+          <i className="fa-solid fa-hand text-xs"></i>
+        </button>
+
+        <div className={`w-5 h-px my-0.5 ${isDarkMode ? 'bg-slate-700/80' : 'bg-slate-200'}`} />
+
+        {/* Revision Cloud */}
+        <button
+          type="button"
+          onClick={() => selectAnnotationTool('cloud')}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+            tool === 'cloud'
+              ? 'bg-sky-600 text-white shadow-sm'
+              : isDarkMode ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+          }`}
+          title="Nube de revisión"
+        >
+          <i className="fa-solid fa-cloud text-xs"></i>
+        </button>
+
+        {/* Rectangle */}
+        <button
+          type="button"
+          onClick={() => selectAnnotationTool('rect')}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+            tool === 'rect'
+              ? 'bg-sky-600 text-white shadow-sm'
+              : isDarkMode ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+          }`}
+          title="Rectángulo"
+        >
+          <i className="fa-regular fa-square text-xs"></i>
+        </button>
+
+        {/* Circle / Ellipse */}
+        <button
+          type="button"
+          onClick={() => selectAnnotationTool('circle')}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+            tool === 'circle'
+              ? 'bg-sky-600 text-white shadow-sm'
+              : isDarkMode ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+          }`}
+          title="Círculo / Elipse"
+        >
+          <i className="fa-regular fa-circle text-xs"></i>
+        </button>
+
+        {/* Arrow */}
+        <button
+          type="button"
+          onClick={() => selectAnnotationTool('arrow')}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+            tool === 'arrow'
+              ? 'bg-sky-600 text-white shadow-sm'
+              : isDarkMode ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+          }`}
+          title="Flecha de señalamiento"
+        >
+          <i className="fa-solid fa-arrow-right-long -rotate-45 text-xs"></i>
+        </button>
+
+        {/* Straight Line */}
+        <button
+          type="button"
+          onClick={() => selectAnnotationTool('line')}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+            tool === 'line'
+              ? 'bg-sky-600 text-white shadow-sm'
+              : isDarkMode ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+          }`}
+          title="Línea"
+        >
+          <i className="fa-solid fa-slash text-xs"></i>
+        </button>
+
+        {/* Freehand Pen */}
+        <button
+          type="button"
+          onClick={() => selectAnnotationTool('freehand')}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+            tool === 'freehand'
+              ? 'bg-sky-600 text-white shadow-sm'
+              : isDarkMode ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+          }`}
+          title="Lápiz / Mano alzada"
+        >
+          <i className="fa-solid fa-pen text-xs"></i>
+        </button>
+
+        {/* Text Note */}
+        <button
+          type="button"
+          onClick={() => selectAnnotationTool('text')}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+            tool === 'text'
+              ? 'bg-sky-600 text-white shadow-sm'
+              : isDarkMode ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+          }`}
+          title="Texto / Nota"
+        >
+          <i className="fa-solid fa-font text-xs"></i>
+        </button>
+
+        <div className={`w-5 h-px my-0.5 ${isDarkMode ? 'bg-slate-700/80' : 'bg-slate-200'}`} />
+
+        {/* Color & Stroke Popover Trigger */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowStyleMenu(prev => !prev)}
+            className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+              showStyleMenu
+                ? isDarkMode ? 'bg-slate-800 ring-1 ring-sky-500' : 'bg-slate-100 ring-1 ring-sky-500'
+                : isDarkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+            }`}
+            title="Color y grosor de trazo"
+          >
+            <span
+              className="w-4 h-4 rounded-full border-2 border-white/80 shadow-sm"
+              style={{ backgroundColor: annotationColor }}
+            />
+          </button>
+
+          {showStyleMenu && (
+            <div
+              className={`absolute left-11 top-0 p-2.5 rounded-xl border shadow-2xl backdrop-blur-md w-44 z-[110] ${
+                isDarkMode
+                  ? 'bg-slate-900/95 border-slate-700 text-slate-200'
+                  : 'bg-white/95 border-slate-200 text-slate-700'
+              }`}
+            >
+              <div className="text-[10px] font-bold uppercase tracking-wider opacity-70 mb-1.5">Color</div>
+              <div className="grid grid-cols-6 gap-1.5 mb-3">
+                {ANNOTATION_COLORS.map(c => (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    onClick={() => setAnnotationColor(c.hex)}
+                    className={`w-5 h-5 rounded-full border-2 transition-transform hover:scale-110 ${
+                      annotationColor === c.hex ? 'border-sky-400 scale-110 ring-2 ring-sky-500/40' : 'border-slate-500/40'
+                    }`}
+                    style={{ backgroundColor: c.hex }}
+                    title={c.name}
+                  />
+                ))}
+              </div>
+              <div className="text-[10px] font-bold uppercase tracking-wider opacity-70 mb-1.5">Grosor</div>
+              <div className="flex items-center gap-1.5">
+                {STROKE_WIDTHS.map(sw => (
+                  <button
+                    key={sw}
+                    type="button"
+                    onClick={() => setAnnotationStrokeWidth(sw)}
+                    className={`flex-1 py-1 rounded-lg border text-[10px] font-bold transition flex items-center justify-center gap-1 ${
+                      annotationStrokeWidth === sw
+                        ? 'bg-sky-600 border-sky-600 text-white'
+                        : isDarkMode ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="rounded-full bg-current" style={{ width: 12, height: sw }} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Single Annotation Eraser */}
+        <button
+          type="button"
+          onClick={() => selectAnnotationTool('eraser')}
+          disabled={annotations.length === 0}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed ${
+            tool === 'eraser'
+              ? 'bg-rose-600 text-white shadow-sm'
+              : isDarkMode ? 'hover:bg-slate-800 text-slate-300 hover:text-rose-400' : 'hover:bg-slate-100 text-slate-600 hover:text-rose-600'
+          }`}
+          title="Borrador (clic sobre una anotación para borrarla)"
+        >
+          <i className="fa-solid fa-eraser text-xs"></i>
+        </button>
+
+        {/* Undo Last Annotation */}
+        <button
+          type="button"
+          onClick={() => setAnnotations(prev => prev.slice(0, -1))}
+          disabled={annotations.length === 0}
+          className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed ${
+            isDarkMode ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+          }`}
+          title="Deshacer última anotación (Ctrl+Z)"
+        >
+          <i className="fa-solid fa-rotate-left text-xs"></i>
+        </button>
+
+        {/* Clear All Annotations */}
+        <button
+          type="button"
+          onClick={() => {
+            if (annotations.length > 0 && window.confirm(`¿Borrar las ${annotations.length} anotaciones visuales de la pantalla? (El archivo DWG no se modifica)`)) {
+              setAnnotations([])
+              if (tool === 'eraser') onToolChange?.('hand')
+            }
+          }}
+          disabled={annotations.length === 0}
+          className={`relative w-8 h-8 rounded-xl flex items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed ${
+            isDarkMode ? 'hover:bg-slate-800 text-slate-400 hover:text-rose-400' : 'hover:bg-slate-100 text-slate-500 hover:text-rose-600'
+          }`}
+          title="Limpiar todas las anotaciones"
+        >
+          <i className="fa-solid fa-trash-can text-xs"></i>
+          {annotations.length > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow">
+              {annotations.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Subtle Non-Destructive Mode Banner when an Annotation Tool is Active */}
+      {isAnnotationTool(tool) && (
+        <div
+          className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-[90] px-3.5 py-1.5 rounded-full border shadow-lg backdrop-blur-md text-[11px] font-semibold flex items-center gap-2 pointer-events-none ${
+            isDarkMode
+              ? 'bg-slate-900/90 border-sky-500/40 text-slate-200'
+              : 'bg-white/95 border-sky-300 text-slate-700'
+          }`}
+        >
+          <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
+          <span>
+            {tool === 'eraser'
+              ? 'Haz clic sobre una anotación para borrarla'
+              : tool === 'text'
+              ? 'Haz clic en el plano para colocar una nota'
+              : 'Arrastra para anotar (solo visual, no edita el DWG)'}
+          </span>
+          <span className="opacity-60 text-[10px]">• Clic der. mover • Esc salir</span>
+        </div>
+      )}
+
       {/* Layers Panel */}
       {showLayers && (
-        <div className={`absolute top-12 left-2 ${isDarkMode ? 'bg-slate-900/95 text-slate-300 border-slate-700' : 'bg-white/95 text-slate-600 border-slate-200'} backdrop-blur border p-3 rounded-xl z-[100] shadow-2xl min-w-[240px] max-w-[300px] max-h-[60vh] flex flex-col transition-all duration-200`}>
+        <div className={`absolute top-14 left-16 ${isDarkMode ? 'bg-slate-900/95 text-slate-300 border-slate-700' : 'bg-white/95 text-slate-600 border-slate-200'} backdrop-blur border p-3 rounded-xl z-[100] shadow-2xl min-w-[240px] max-w-[300px] max-h-[60vh] flex flex-col transition-all duration-200`}>
           <div className={`flex flex-col gap-2 border-b ${isDarkMode ? 'border-slate-800' : 'border-slate-100'} pb-3 mb-2`}>
              <div className="flex justify-between items-center">
                 <span className="text-xs font-semibold uppercase tracking-wider">Capas ({layers.length})</span>
@@ -2309,14 +2731,219 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
 
       <div
         ref={controlsTargetRef}
-        className="absolute inset-0 w-full h-full touch-none"
+        className={`absolute inset-0 w-full h-full touch-none ${
+          isAnnotationTool(tool) ? (tool === 'eraser' ? 'cursor-pointer' : 'cursor-crosshair') : ''
+        }`}
         onContextMenu={(e) => e.preventDefault()}
         onMouseDown={onMouseDown}
         onDoubleClick={onDoubleClick}
         onMouseMove={onMouseMove}
+        onMouseUp={onMouseUp}
+        onMouseLeave={onMouseUp}
         onWheel={handleWheel}
       >
         <canvas ref={canvasRef} className="w-full h-full block" />
+
+      {/* Visual Annotations SVG Overlay (Non-destructive, synced to DWG world coordinates) */}
+      {(annotations.length > 0 || draftAnnotation) && renderer && (() => {
+        const allAnns = draftAnnotation ? [...annotations, draftAnnotation] : annotations
+        const isEraser = tool === 'eraser'
+        return (
+          <svg className={`absolute inset-0 w-full h-full z-20 ${isEraser ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+            {allAnns.map((ann) => {
+              if (!ann.points || ann.points.length === 0) return null
+              const sPts = ann.points.map(p => projectToScreen(new THREE.Vector3(p.x, p.y, 0)))
+              const color = ann.color || '#ef4444'
+              const sw = ann.strokeWidth || 3
+              const isDraft = draftAnnotation?.id === ann.id
+              const handleDelete = (e: React.MouseEvent) => {
+                if (!isEraser || isDraft) return
+                e.stopPropagation()
+                setAnnotations(prev => prev.filter(item => item.id !== ann.id))
+              }
+              const groupClass = isEraser && !isDraft ? 'cursor-pointer hover:opacity-60 transition-opacity' : ''
+
+              if (ann.type === 'rect' && sPts.length >= 2) {
+                const x = Math.min(sPts[0].x, sPts[1].x)
+                const y = Math.min(sPts[0].y, sPts[1].y)
+                const w = Math.abs(sPts[1].x - sPts[0].x)
+                const h = Math.abs(sPts[1].y - sPts[0].y)
+                return (
+                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                    <rect
+                      x={x} y={y} width={w} height={h}
+                      fill={color} fillOpacity={0.08}
+                      stroke={color} strokeWidth={sw}
+                      strokeDasharray={isDraft ? '6,4' : undefined}
+                      rx={3}
+                    />
+                  </g>
+                )
+              }
+
+              if (ann.type === 'cloud' && sPts.length >= 2) {
+                const pathD = buildRevisionCloudSvgPath(sPts[0].x, sPts[0].y, sPts[1].x - sPts[0].x, sPts[1].y - sPts[0].y)
+                if (!pathD) return null
+                return (
+                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                    <path
+                      d={pathD}
+                      fill={color} fillOpacity={0.08}
+                      stroke={color} strokeWidth={sw}
+                      strokeLinejoin="round"
+                      strokeDasharray={isDraft ? '6,4' : undefined}
+                    />
+                  </g>
+                )
+              }
+
+              if (ann.type === 'circle' && sPts.length >= 2) {
+                const cx = (sPts[0].x + sPts[1].x) / 2
+                const cy = (sPts[0].y + sPts[1].y) / 2
+                const rx = Math.abs(sPts[1].x - sPts[0].x) / 2
+                const ry = Math.abs(sPts[1].y - sPts[0].y) / 2
+                return (
+                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                    <ellipse
+                      cx={cx} cy={cy} rx={rx} ry={ry}
+                      fill={color} fillOpacity={0.08}
+                      stroke={color} strokeWidth={sw}
+                      strokeDasharray={isDraft ? '6,4' : undefined}
+                    />
+                  </g>
+                )
+              }
+
+              if (ann.type === 'line' && sPts.length >= 2) {
+                return (
+                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                    <line
+                      x1={sPts[0].x} y1={sPts[0].y} x2={sPts[1].x} y2={sPts[1].y}
+                      stroke={color} strokeWidth={sw} strokeLinecap="round"
+                      strokeDasharray={isDraft ? '6,4' : undefined}
+                    />
+                    {isEraser && <line x1={sPts[0].x} y1={sPts[0].y} x2={sPts[1].x} y2={sPts[1].y} stroke="transparent" strokeWidth={14} />}
+                  </g>
+                )
+              }
+
+              if (ann.type === 'arrow' && sPts.length >= 2) {
+                const a = sPts[0]
+                const b = sPts[1]
+                const angle = Math.atan2(b.y - a.y, b.x - a.x)
+                const headLen = Math.max(12, sw * 4.2)
+                const h1x = b.x - headLen * Math.cos(angle - Math.PI / 6)
+                const h1y = b.y - headLen * Math.sin(angle - Math.PI / 6)
+                const h2x = b.x - headLen * Math.cos(angle + Math.PI / 6)
+                const h2y = b.y - headLen * Math.sin(angle + Math.PI / 6)
+                return (
+                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={color} strokeWidth={sw} strokeLinecap="round" />
+                    <polygon points={`${b.x},${b.y} ${h1x},${h1y} ${h2x},${h2y}`} fill={color} />
+                    {isEraser && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14} />}
+                  </g>
+                )
+              }
+
+              if (ann.type === 'freehand' && sPts.length >= 2) {
+                const polyStr = sPts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+                return (
+                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                    <polyline
+                      points={polyStr}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth={sw}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {isEraser && <polyline points={polyStr} fill="none" stroke="transparent" strokeWidth={14} />}
+                  </g>
+                )
+              }
+
+              if (ann.type === 'text' && ann.text) {
+                const p = sPts[0]
+                const estW = Math.max(48, ann.text.length * 7.6 + 18)
+                return (
+                  <g key={ann.id} onClick={handleDelete} className={groupClass} transform={`translate(${p.x}, ${p.y})`}>
+                    <rect
+                      x={-6} y={-20} width={estW} height={26} rx={6}
+                      fill={isDarkMode ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.95)'}
+                      stroke={color}
+                      strokeWidth={1.8}
+                    />
+                    <text
+                      x={3} y={-3}
+                      fontSize="12"
+                      fontWeight="700"
+                      fill={color === '#ffffff' && !isDarkMode ? '#0f172a' : color}
+                      className="select-none"
+                    >
+                      {ann.text}
+                    </text>
+                  </g>
+                )
+              }
+
+              return null
+            })}
+          </svg>
+        )
+      })()}
+
+      {/* Inline Floating Text Note Input */}
+      {pendingTextInput && (
+        <div
+          style={{
+            left: Math.min(Math.max(12, pendingTextInput.screen.x), (containerRef.current?.clientWidth || 600) - 240),
+            top: Math.min(Math.max(12, pendingTextInput.screen.y - 16), (containerRef.current?.clientHeight || 400) - 80)
+          }}
+          className={`absolute z-[120] p-2 rounded-xl border shadow-2xl flex items-center gap-1.5 backdrop-blur-md ${
+            isDarkMode ? 'bg-slate-900/95 border-slate-700' : 'bg-white/95 border-slate-300'
+          }`}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <input
+            type="text"
+            autoFocus
+            value={pendingTextInput.value}
+            onChange={(e) => setPendingTextInput(prev => prev ? { ...prev, value: e.target.value } : null)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                commitPendingText()
+              } else if (e.key === 'Escape') {
+                setPendingTextInput(null)
+              }
+            }}
+            placeholder="Escribe una nota..."
+            className={`w-44 px-2.5 py-1 rounded-lg border text-xs font-semibold outline-none ${
+              isDarkMode
+                ? 'bg-slate-950 border-slate-700 text-white placeholder-slate-500 focus:border-sky-500'
+                : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400 focus:border-sky-500'
+            }`}
+          />
+          <button
+            type="button"
+            onClick={commitPendingText}
+            className="w-7 h-7 rounded-lg bg-sky-600 hover:bg-sky-700 text-white flex items-center justify-center text-xs"
+            title="Guardar nota (Enter)"
+          >
+            <i className="fa-solid fa-check"></i>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPendingTextInput(null)}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs ${
+              isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-white' : 'bg-slate-100 text-slate-500 hover:text-slate-900'
+            }`}
+            title="Cancelar (Esc)"
+          >
+            <i className="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      )}
 
       {/* Snap Marker */}
       {snap && renderer && (() => {

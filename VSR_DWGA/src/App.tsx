@@ -199,6 +199,7 @@ const App: React.FC = () => {
   const [pendingPreviewImage, setPendingPreviewImage] = useState<string | null>(null)
   const [pendingLayoutName, setPendingLayoutName] = useState<string>('Modelo')
   const [pendingMeasureCount, setPendingMeasureCount] = useState<number>(0)
+  const [pendingAnnotationCount, setPendingAnnotationCount] = useState<number>(0)
   const [shareModalViewpoint, setShareModalViewpoint] = useState<DwgViewpointData | null>(null)
   const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([])
   const [currentUser, setCurrentUser] = useState<any>(() => {
@@ -570,6 +571,7 @@ const App: React.FC = () => {
     setPendingPreviewImage(snap)
     setPendingLayoutName(st?.layout || 'Modelo')
     setPendingMeasureCount((st?.dimensions?.length || 0) + (st?.areas?.length || 0))
+    setPendingAnnotationCount(st?.annotations?.length || 0)
     setIsSaveModalOpen(true)
   }, [file])
 
@@ -1052,6 +1054,7 @@ const App: React.FC = () => {
                   ref={rendererRef}
                   file={file}
                   tool={activeTool}
+                  onToolChange={setActiveTool}
                   showGrid={showGrid}
                   showZoomSlider={showZoomSlider}
                   calibration={calibration}
@@ -1092,6 +1095,7 @@ const App: React.FC = () => {
           drawingName={selectedRepoFile?.name || file?.name || 'Plano'}
           layoutName={pendingLayoutName}
           measureCount={pendingMeasureCount}
+          annotationCount={pendingAnnotationCount}
           projectMembers={projectMembers}
           onSave={handleSaveViewpoint}
         />
