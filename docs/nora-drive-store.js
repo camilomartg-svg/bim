@@ -15,8 +15,8 @@
   var DRIVE_FOLDER_ID = '1ZyW39yfyecmD-G8cfb6UrhN9jsoL7rEx';
   var CACHE_PREFIX = 'nora_ds_v2_';
   var SEEDED_FLAG_KEY = 'nora_drive_json_seeded_v1';
-  var FRESH_TTL_MS = 180000;   // 3 minutos considerado 100% fresco (0ms)
-  var STALE_TTL_MS = 86400000; // 24 horas utilizable inmediatamente en segundo plano (stale-while-revalidate)
+  var FRESH_TTL_MS = 180000;                    // 3 minutos considerado 100% fresco (0ms)
+  var STALE_TTL_MS = 21 * 24 * 60 * 60 * 1000;  // 21 días de retención deslizable (se renueva al abrir y se borra al vencer)
 
   var originalFetch = global.fetch ? global.fetch.bind(global) : null;
   var memoryCache = {};
@@ -130,22 +130,43 @@
   }
 
   function readStaleLocalCache(fileName) {
+    var now = Date.now();
+    var renewStaleEntry = function (entry) {
+      var refTs = entry.lastAccessedAt || entry.ts || 0;
+      if (now - refTs > STALE_TTL_MS) {
+        clearLocalCacheInternal(fileName);
+        return false;
+      }
+      entry.lastAccessedAt = now;
+      entry.expiresAt = now + STALE_TTL_MS;
+      memoryCache[fileName] = entry;
+      try { global.localStorage.setItem(CACHE_PREFIX + fileName, JSON.stringify(entry)); } catch (e) {}
+      return true;
+    };
+
     var mem = memoryCache[fileName];
     if (mem && mem.raw) {
+      if (!renewStaleEntry(mem)) return undefined;
       try { return JSON.parse(mem.raw); } catch (e) {}
     }
     try {
       var rawLocal = global.localStorage.getItem(CACHE_PREFIX + fileName);
       if (rawLocal) {
         var pLocal = JSON.parse(rawLocal);
-        if (pLocal && pLocal.raw) return JSON.parse(pLocal.raw);
+        if (pLocal && pLocal.raw) {
+          if (!renewStaleEntry(pLocal)) return undefined;
+          return JSON.parse(pLocal.raw);
+        }
       }
     } catch (e) {}
     try {
       var rawSession = global.sessionStorage.getItem(CACHE_PREFIX + fileName);
       if (rawSession) {
         var pSession = JSON.parse(rawSession);
-        if (pSession && pSession.raw) return JSON.parse(pSession.raw);
+        if (pSession && pSession.raw) {
+          if (!renewStaleEntry(pSession)) return undefined;
+          return JSON.parse(pSession.raw);
+        }
       }
     } catch (e) {}
     return undefined;
@@ -154,13 +175,38 @@
   function writeLocalCache(fileName, data) {
     if (!fileName || data === undefined) return;
     try {
+      var now = Date.now();
       var raw = JSON.stringify(data);
-      var entry = { ts: Date.now(), raw: raw };
+      var entry = { ts: now, lastAccessedAt: now, expiresAt: now + STALE_TTL_MS, raw: raw };
       memoryCache[fileName] = entry;
       try { global.localStorage.setItem(CACHE_PREFIX + fileName, JSON.stringify(entry)); } catch (e) {}
       try { global.sessionStorage.setItem(CACHE_PREFIX + fileName, JSON.stringify(entry)); } catch (e) {}
     } catch (e) {}
   }
+
+  function purgeExpiredLocalCache() {
+    var now = Date.now();
+    try {
+      var expiredKeys = [];
+      for (var i = 0; i < (global.localStorage && global.localStorage.length || 0); i++) {
+        var k = global.localStorage.key(i);
+        if (!k || k.indexOf(CACHE_PREFIX) !== 0) continue;
+        try {
+          var parsed = JSON.parse(global.localStorage.getItem(k) || 'null');
+          var exp = parsed && (typeof parsed.expiresAt === 'number' ? parsed.expiresAt : ((parsed.lastAccessedAt || parsed.ts || 0) + STALE_TTL_MS));
+          if (!parsed || now > exp) {
+            expiredKeys.push(k);
+          }
+        } catch (_) {
+          expiredKeys.push(k);
+        }
+      }
+      expiredKeys.forEach(function (ek) {
+        try { global.localStorage.removeItem(ek); } catch (_) {}
+      });
+    } catch (_) {}
+  }
+  purgeExpiredLocalCache();
 
   function clearLocalCacheInternal(fileName) {
     if (fileName) {

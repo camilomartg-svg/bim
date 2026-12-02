@@ -1788,10 +1788,20 @@ export function ensureModelEdges(model: any) {
     console.log(`[DEBUG] Skipped static edge generation for ${model.uuid} (using dynamic snapping)`);
 }
 
-// --- IndexedDB Helper for Local Models Persistence ---
+// --- IndexedDB Helper for Local Models Persistence (21-day sliding TTL) ---
 const DB_NAME = `VSR_IFCA_Storage_${PROJECT_RUNTIME_KEY}`;
 const STORE_NAME = 'models';
+const CACHE_TTL_DAYS = 21;
+const CACHE_TTL_MS = CACHE_TTL_DAYS * 24 * 60 * 60 * 1000; // 21 días (se renueva al volver a abrir y se borra si vence)
 let _dbPromise: Promise<IDBDatabase> | null = null;
+
+function getSharedFileCache(): any {
+    return (window as any).NoraFileCache || null;
+}
+
+function toSharedCacheKey(key: string): string {
+    return key.startsWith('drive:') ? `3d:${key}` : `3d:${PROJECT_RUNTIME_KEY}:${key}`;
+}
 
 function getDB(): Promise<IDBDatabase> {
     if (!_dbPromise) {
@@ -1810,12 +1820,41 @@ function getDB(): Promise<IDBDatabase> {
     return _dbPromise;
 }
 
-async function saveToIndexedDB(key: string, data: ArrayBuffer) {
+async function deleteFromLegacyIndexedDB(key: string) {
     try {
         const db = await getDB();
+        await new Promise<void>((resolve) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).delete(key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+        });
+    } catch (_) {}
+}
+
+async function saveToIndexedDB(key: string, data: ArrayBuffer) {
+    const shared = getSharedFileCache();
+    if (shared && typeof shared.set === 'function') {
+        try {
+            const ok = await shared.set(toSharedCacheKey(key), data, {
+                name: key,
+                kind: key.includes('json') ? 'json' : 'frag',
+                projectId: PROJECT_RUNTIME_KEY
+            });
+            if (ok) return;
+        } catch (e) {
+            console.warn('[NoraFileCache] fallback to local IDB:', e);
+        }
+    }
+
+    try {
+        const db = await getDB();
+        const now = Date.now();
         const entry = {
             data: data,
-            ts: Date.now()
+            ts: now,
+            lastAccessedAt: now,
+            expiresAt: now + CACHE_TTL_MS
         };
         return new Promise<void>((resolve, reject) => {
             const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -1830,44 +1869,134 @@ async function saveToIndexedDB(key: string, data: ArrayBuffer) {
 }
 
 async function loadFromIndexedDB(key: string): Promise<ArrayBuffer | undefined> {
+    const params = new URLSearchParams(window.location.search);
+    const forceNoCache = params.get('nocache') === 'true' || params.get('cache') === 'false';
+    if (forceNoCache) return undefined;
+
+    // 1. Buscar en el motor unificado de caché 21 días (renueva automáticamente por otros 21 días si existe, o borra si venció)
+    const shared = getSharedFileCache();
+    if (shared && typeof shared.getBuffer === 'function') {
+        try {
+            const sharedBuf = await shared.getBuffer(toSharedCacheKey(key));
+            if (sharedBuf && sharedBuf.byteLength > 0) {
+                return sharedBuf;
+            }
+        } catch (e) {
+            console.warn('[NoraFileCache] read failed:', e);
+        }
+    }
+
+    // 2. Compatibilidad y migración desde almacenamiento legado por proyecto (también con vigencia deslizable de 21 días)
     try {
         const db = await getDB();
-        return new Promise((resolve, reject) => {
+        const res: any = await new Promise((resolve, reject) => {
             const tx = db.transaction(STORE_NAME, 'readonly');
             const store = tx.objectStore(STORE_NAME);
             const req = store.get(key);
-            req.onsuccess = () => {
-                const res = req.result;
-                if (!res) {
-                    resolve(undefined);
-                } else if (res instanceof ArrayBuffer) {
-                    // Legacy un-timestamped entry
-                    resolve(res);
-                } else if (res && typeof res === 'object' && res.data instanceof ArrayBuffer) {
-                    // New timestamped entry
-                    const isDriveKey = key.startsWith('drive:');
-                    const cacheLimit = 7 * 24 * 60 * 60 * 1000; // 7 days persistent device buffer for PWA performance
-                    const params = new URLSearchParams(window.location.search);
-                    const forceNoCache = params.get('nocache') === 'true' || params.get('cache') === 'false';
-                    if (isDriveKey && navigator.onLine && (forceNoCache || (Date.now() - (res.ts || 0) > cacheLimit))) {
-                        console.log(`Cache expired or bypassed for key: ${key}`);
-                        resolve(undefined); // Treat as cache miss
-                    } else {
-                        resolve(res.data);
-                    }
-                } else {
-                    resolve(undefined);
-                }
-            };
+            req.onsuccess = () => resolve(req.result);
             req.onerror = () => reject(req.error);
         });
+
+        if (!res) return undefined;
+
+        const now = Date.now();
+        if (res instanceof ArrayBuffer) {
+            // Entrada legada sin timestamp: migrar con vigencia de 21 días
+            saveToIndexedDB(key, res).then(() => {
+                if (shared) deleteFromLegacyIndexedDB(key);
+            }).catch(() => {});
+            return res;
+        }
+
+        if (res && typeof res === 'object' && res.data instanceof ArrayBuffer) {
+            const refTs = res.lastAccessedAt || res.ts || 0;
+            const expiresAt = typeof res.expiresAt === 'number' ? res.expiresAt : (refTs + CACHE_TTL_MS);
+
+            if (now > expiresAt) {
+                console.log(`[Cache 21d] Modelo expirado (>21 días sin abrir), borrando: ${key}`);
+                await deleteFromLegacyIndexedDB(key);
+                return undefined;
+            }
+
+            // Renovar vigencia por otros 21 días al volver a abrir
+            if (shared && typeof shared.set === 'function') {
+                shared.set(toSharedCacheKey(key), res.data, {
+                    name: key,
+                    kind: key.includes('json') ? 'json' : 'frag',
+                    projectId: PROJECT_RUNTIME_KEY
+                }).then((ok: boolean) => {
+                    if (ok) deleteFromLegacyIndexedDB(key);
+                }).catch(() => {});
+            } else {
+                const renewed = {
+                    data: res.data,
+                    ts: now,
+                    lastAccessedAt: now,
+                    expiresAt: now + CACHE_TTL_MS
+                };
+                try {
+                    const wtx = db.transaction(STORE_NAME, 'readwrite');
+                    wtx.objectStore(STORE_NAME).put(renewed, key);
+                } catch (_) {}
+            }
+            return res.data;
+        }
+
+        return undefined;
     } catch (e) {
         console.warn('IndexedDB load failed:', e);
         return undefined;
     }
 }
 
+async function purgeExpiredModelCache() {
+    const shared = getSharedFileCache();
+    if (shared && typeof shared.purgeExpired === 'function') {
+        try { await shared.purgeExpired(); } catch (_) {}
+    }
+
+    try {
+        const db = await getDB();
+        const now = Date.now();
+        await new Promise<void>((resolve) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            const store = tx.objectStore(STORE_NAME);
+            const req = store.openCursor();
+            let removed = 0;
+            req.onsuccess = (ev) => {
+                const cursor = (ev.target as IDBRequest<IDBCursorWithValue | null>).result;
+                if (!cursor) return;
+                const val = cursor.value;
+                if (val && typeof val === 'object' && !(val instanceof ArrayBuffer)) {
+                    const refTs = val.lastAccessedAt || val.ts || 0;
+                    const exp = typeof val.expiresAt === 'number' ? val.expiresAt : (refTs + CACHE_TTL_MS);
+                    if (now > exp) {
+                        cursor.delete();
+                        removed++;
+                    }
+                }
+                cursor.continue();
+            };
+            tx.oncomplete = () => {
+                if (removed > 0) {
+                    console.log(`[Cache 21d] Purgados ${removed} modelos legados expirados (>21 días).`);
+                }
+                resolve();
+            };
+            tx.onerror = () => resolve();
+        });
+    } catch (_) {}
+}
+
+setTimeout(() => {
+    purgeExpiredModelCache().catch(() => {});
+}, 1500);
+
 async function clearModelCache() {
+    const shared = getSharedFileCache();
+    if (shared && typeof shared.clear === 'function') {
+        try { await shared.clear(); } catch (_) {}
+    }
     try {
         const db = await getDB();
         const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -2255,7 +2384,7 @@ const loadDriveFragBuffer = async (fragId: string): Promise<ArrayBuffer> => {
     try {
         const cached = await loadFromIndexedDB(dbKey);
         if (cached && cached.byteLength > 100) {
-            logToScreen(`Geometría desde caché local (${(cached.byteLength / 1024 / 1024).toFixed(2)} MB)`);
+            logToScreen(`Geometría desde caché local · renovado por 21 días (${(cached.byteLength / 1024 / 1024).toFixed(2)} MB)`);
             return cached;
         }
     } catch (e) {

@@ -487,29 +487,76 @@ const App: React.FC = () => {
     try {
       setIsDownloading(true)
       setDownloadError(null)
-      
+
+      const fileCache = (window as any).NoraFileCache
+      const simpleName = rf.name || rf.filename || 'dibujo.dxf'
+      const isDwgExt = simpleName.toLowerCase().endsWith('.dwg')
+      const mimeType = isDwgExt ? 'application/dwg' : 'application/dxf'
+      const kind = isDwgExt ? 'dwg' : 'dxf'
+
       let blob: Blob;
       if (rf.fileId) {
-        const bytes = await fetchDriveBytes(rf.fileId)
-        blob = new Blob([bytes as any], { type: rf.name.toLowerCase().endsWith('.dwg') ? 'application/dwg' : 'application/dxf' })
+        const cacheKey = `dwg:drive:${rf.fileId}`
+        let cachedBuf: ArrayBuffer | null = null
+        if (fileCache && typeof fileCache.getBuffer === 'function') {
+          try {
+            cachedBuf = await fileCache.getBuffer(cacheKey)
+          } catch {}
+        }
+
+        if (cachedBuf && cachedBuf.byteLength > 0) {
+          console.log(`[NoraFileCache] Plano DWG/DXF cargado desde caché local (renovado por 21 días): ${simpleName}`)
+          blob = new Blob([cachedBuf], { type: mimeType })
+        } else {
+          const bytes = await fetchDriveBytes(rf.fileId)
+          blob = new Blob([bytes as any], { type: mimeType })
+          if (fileCache && typeof fileCache.set === 'function' && bytes.byteLength > 0) {
+            fileCache.set(cacheKey, bytes, {
+              name: simpleName,
+              kind,
+              mimeType,
+              projectId: currentProjectId
+            }).catch(() => {})
+          }
+        }
       } else {
         const baseUrl = (import.meta as any).env?.BASE_URL || './'
         const filename = rf.filename || rf.name
         const encodedPath = filename.split('/').map(part => encodeURIComponent(part)).join('/')
         const url = `${baseUrl}Drawing/${encodedPath}`
-        
-        console.log('Downloading file from:', url)
-        
-        const res = await fetch(url)
-        if (!res.ok) throw new Error(`Error al descargar archivo (${res.status})`)
-        blob = await res.blob()
+        const cacheKey = `dwg:url:${url}`
+
+        let cachedBuf: ArrayBuffer | null = null
+        if (fileCache && typeof fileCache.getBuffer === 'function') {
+          try {
+            cachedBuf = await fileCache.getBuffer(cacheKey)
+          } catch {}
+        }
+
+        if (cachedBuf && cachedBuf.byteLength > 0) {
+          console.log(`[NoraFileCache] Plano estático DWG/DXF cargado desde caché local (renovado por 21 días): ${simpleName}`)
+          blob = new Blob([cachedBuf], { type: mimeType })
+        } else {
+          console.log('Downloading file from:', url)
+          const res = await fetch(url)
+          if (!res.ok) throw new Error(`Error al descargar archivo (${res.status})`)
+          const buf = await res.arrayBuffer()
+          blob = new Blob([buf], { type: mimeType })
+          if (fileCache && typeof fileCache.set === 'function' && buf.byteLength > 0) {
+            fileCache.set(cacheKey, buf, {
+              name: simpleName,
+              kind,
+              mimeType,
+              projectId: currentProjectId
+            }).catch(() => {})
+          }
+        }
       }
-      
+
       if (blob.size === 0) throw new Error('El archivo está vacío')
 
-      const simpleName = rf.name || rf.filename || 'dibujo.dxf'
-      const newFile = new File([blob], simpleName, { type: simpleName.toLowerCase().endsWith('.dwg') ? 'application/dwg' : 'application/dxf' })
-      
+      const newFile = new File([blob], simpleName, { type: mimeType })
+
       setFile(newFile)
       setCalibration(null)
       setSelectedRepoFile(rf)

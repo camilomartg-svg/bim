@@ -501,9 +501,32 @@ export const App: React.FC = () => {
       setActiveViewpointId(null);
     }
     try {
+      const fileCache = (window as any).NoraFileCache;
       if (drawing.fileId) {
-        const bytes = await fetchDriveBytes(drawing.fileId);
-        const blob = new Blob([bytes], { type: 'application/pdf' });
+        const cacheKey = `pdf:drive:${drawing.fileId}`;
+        let cachedBuf: ArrayBuffer | null = null;
+        if (fileCache && typeof fileCache.getBuffer === 'function') {
+          try {
+            cachedBuf = await fileCache.getBuffer(cacheKey);
+          } catch (_) {}
+        }
+
+        let blob: Blob;
+        if (cachedBuf && cachedBuf.byteLength > 0) {
+          console.log(`[NoraFileCache] PDF cargado desde caché local (renovado por 21 días): ${drawing.name}`);
+          blob = new Blob([cachedBuf], { type: 'application/pdf' });
+        } else {
+          const bytes = await fetchDriveBytes(drawing.fileId);
+          blob = new Blob([bytes], { type: 'application/pdf' });
+          if (fileCache && typeof fileCache.set === 'function' && bytes.byteLength > 0) {
+            fileCache.set(cacheKey, bytes, {
+              name: `${drawing.name}.pdf`,
+              kind: 'pdf',
+              mimeType: 'application/pdf',
+              projectId: currentProjectId
+            }).catch(() => {});
+          }
+        }
         const fileFromDrive = new File([blob], `${drawing.name}.pdf`, { type: 'application/pdf' });
         handleFileSelect(fileFromDrive, clearAnnotations);
       } else {
@@ -515,9 +538,32 @@ export const App: React.FC = () => {
           .map(segment => encodeURIComponent(segment))
           .join('/');
         const pdfPath = `${DRAWING_BASE_URL}/${encodedPath}`;
-        const response = await fetch(pdfPath);
-        if (!response.ok) return;
-        const blob = await response.blob();
+        const cacheKey = `pdf:url:${pdfPath}`;
+        let cachedBuf: ArrayBuffer | null = null;
+        if (fileCache && typeof fileCache.getBuffer === 'function') {
+          try {
+            cachedBuf = await fileCache.getBuffer(cacheKey);
+          } catch (_) {}
+        }
+
+        let blob: Blob;
+        if (cachedBuf && cachedBuf.byteLength > 0) {
+          console.log(`[NoraFileCache] PDF estático cargado desde caché local (renovado por 21 días): ${drawing.name}`);
+          blob = new Blob([cachedBuf], { type: 'application/pdf' });
+        } else {
+          const response = await fetch(pdfPath);
+          if (!response.ok) return;
+          const buf = await response.arrayBuffer();
+          blob = new Blob([buf], { type: 'application/pdf' });
+          if (fileCache && typeof fileCache.set === 'function' && buf.byteLength > 0) {
+            fileCache.set(cacheKey, buf, {
+              name: `${drawing.name}.pdf`,
+              kind: 'pdf',
+              mimeType: 'application/pdf',
+              projectId: currentProjectId
+            }).catch(() => {});
+          }
+        }
         const fileFromServer = new File([blob], `${drawing.name}.pdf`, { type: 'application/pdf' });
         handleFileSelect(fileFromServer, clearAnnotations);
       }
