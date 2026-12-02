@@ -1613,19 +1613,25 @@ const applyAdaptiveGpuQuality = (isMoving = false) => {
     if (Math.abs(threeRenderer.getPixelRatio() - targetPr) > 0.02) {
         threeRenderer.setPixelRatio(targetPr);
     }
-    const postprod = (world.renderer as any)?.postproduction;
-    if (postprod && typeof postprod.enabled === 'boolean') {
-        const count = getVisibleFederatedModelCount();
-        if (_perfModeEnabled) {
-            if (_savedPostprodState === null) _savedPostprodState = postprod.enabled;
-            if (postprod.enabled) postprod.enabled = false;
-        } else if (isMoving && count >= 2) {
-            if (_savedPostprodState === null) _savedPostprodState = postprod.enabled;
-            if (postprod.enabled) postprod.enabled = false;
-        } else if (!isMoving && _savedPostprodState !== null) {
-            postprod.enabled = _savedPostprodState;
-            _savedPostprodState = null;
+    try {
+        const postprod = (world.renderer as any)?.postproduction;
+        // Solo tocar postproduction si su basePass ya fue inicializado (evita "Base pass not initialized")
+        const isPostprodInitialized = Boolean(postprod && (postprod._basePass || postprod.initialized));
+        if (isPostprodInitialized && typeof postprod.enabled === 'boolean') {
+            const count = getVisibleFederatedModelCount();
+            if (_perfModeEnabled) {
+                if (_savedPostprodState === null && postprod.enabled) _savedPostprodState = true;
+                if (postprod.enabled) postprod.enabled = false;
+            } else if (isMoving && count >= 2) {
+                if (_savedPostprodState === null && postprod.enabled) _savedPostprodState = true;
+                if (postprod.enabled) postprod.enabled = false;
+            } else if (!isMoving && _savedPostprodState === true) {
+                postprod.enabled = true;
+                _savedPostprodState = null;
+            }
         }
+    } catch (_) {
+        _savedPostprodState = null;
     }
     if (_perfModeEnabled && getVisibleFederatedModelCount() >= 2) {
         setMicroMeshesHiddenForDrag(isMoving);
@@ -1633,6 +1639,22 @@ const applyAdaptiveGpuQuality = (isMoving = false) => {
         setMicroMeshesHiddenForDrag(false);
     }
     requestOnDemandRender(isMoving ? 1000 : 500);
+};
+
+const setClassifierListSafe = (key: string, builtMap: any) => {
+    if (!classifier || !classifier.list) return;
+    try {
+        if (builtMap && typeof builtMap === 'object' && typeof builtMap.dispose !== 'function') {
+            builtMap.dispose = () => {};
+        }
+        // Limpiar el Map base sin disparar onItemDeleted -> t.dispose() sobre mapas personalizados
+        Map.prototype.clear.call(classifier.list);
+        Map.prototype.set.call(classifier.list, key, builtMap);
+    } catch (_) {
+        try {
+            (classifier.list as any).set(key, builtMap);
+        } catch (__) {}
+    }
 };
 
 const scheduleFragmentsUpdate = (delayMs = 120) => {
@@ -6369,9 +6391,8 @@ function initClassificationControls() {
 
     const rebuild = async () => {
         if (!classifier || !classifier.list) return;
-        classifier.list.clear();
         const built = buildClassifierMap(integratedClassificationField, integratedClassificationOrder);
-        classifier.list.set(integratedClassificationField, built);
+        setClassifierListSafe(integratedClassificationField, built);
         await updateClassificationUI();
     };
 
@@ -14445,8 +14466,7 @@ async function classifyModel(model: any) {
         if (++indexedCount % 2000 === 0) await yieldToMain();
     }
 
-    classifier.list.clear();
-    classifier.list.set(
+    setClassifierListSafe(
         integratedClassificationField,
         buildClassifierMap(integratedClassificationField, integratedClassificationOrder) as any
     );
@@ -14657,8 +14677,7 @@ async function hydrateModelFromCachedIndex(model: any, cachedMap: Map<number, Co
         if (++count % 4000 === 0) await yieldToMain();
     }
 
-    classifier.list.clear();
-    classifier.list.set(
+    setClassifierListSafe(
         integratedClassificationField,
         buildClassifierMap(integratedClassificationField, integratedClassificationOrder) as any
     );
