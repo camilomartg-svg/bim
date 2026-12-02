@@ -94,6 +94,20 @@ export function drawAnnotationsOnCanvas(
         const p2d = new Path2D(pathStr);
         ctx.stroke(p2d);
       }
+      if (ann.comment) {
+        const minY = Math.min(a.y, b.y);
+        const maxX = Math.max(a.x, b.x);
+        const label = ann.comment.length > 26 ? ann.comment.slice(0, 26) + '…' : ann.comment;
+        const fontSize = Math.max(7, Math.round(9 * scaleStroke));
+        ctx.font = `700 ${fontSize}px sans-serif`;
+        const tw = ctx.measureText(label).width;
+        const px = Math.min(Math.max(4, maxX - tw - 10), ctx.canvas.width - tw - 14);
+        const py = Math.max(fontSize + 6, minY - 6);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+        ctx.fillRect(px, py - fontSize - 4, tw + 10, fontSize + 7);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(label, px + 5, py);
+      }
     } else if (ann.type === 'circle' && ann.points.length >= 2) {
       const a = mapPt(ann.points[0]);
       const b = mapPt(ann.points[1]);
@@ -155,4 +169,67 @@ export function drawAnnotationsOnCanvas(
 
     ctx.restore();
   });
+}
+
+function pointToSegmentDist(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 0.0001) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+/**
+ * Geometric screen-space hit-testing for the Eraser tool.
+ * Searches top-most (newest) annotations first with a generous tolerance.
+ */
+export function findAnnotationAtScreenPoint(
+  sx: number,
+  sy: number,
+  annotations: DwgAnnotation[],
+  projectFn: (pt: { x: number; y: number }) => { x: number; y: number },
+  tolerancePx = 14
+): DwgAnnotation | null {
+  for (let i = annotations.length - 1; i >= 0; i--) {
+    const ann = annotations[i];
+    if (!ann.points || ann.points.length === 0) continue;
+    const pts = ann.points.map(projectFn);
+
+    if ((ann.type === 'rect' || ann.type === 'cloud') && pts.length >= 2) {
+      const minX = Math.min(pts[0].x, pts[1].x) - tolerancePx;
+      const maxX = Math.max(pts[0].x, pts[1].x) + tolerancePx;
+      const minY = Math.min(pts[0].y, pts[1].y) - tolerancePx;
+      const maxY = Math.max(pts[0].y, pts[1].y) + tolerancePx;
+      if (sx >= minX && sx <= maxX && sy >= minY && sy <= maxY) {
+        return ann;
+      }
+    } else if (ann.type === 'circle' && pts.length >= 2) {
+      const cx = (pts[0].x + pts[1].x) / 2;
+      const cy = (pts[0].y + pts[1].y) / 2;
+      const rx = Math.max(8, Math.abs(pts[1].x - pts[0].x) / 2) + tolerancePx;
+      const ry = Math.max(8, Math.abs(pts[1].y - pts[0].y) / 2) + tolerancePx;
+      const norm = ((sx - cx) * (sx - cx)) / (rx * rx) + ((sy - cy) * (sy - cy)) / (ry * ry);
+      if (norm <= 1.1) {
+        return ann;
+      }
+    } else if ((ann.type === 'line' || ann.type === 'arrow') && pts.length >= 2) {
+      if (pointToSegmentDist(sx, sy, pts[0].x, pts[0].y, pts[1].x, pts[1].y) <= tolerancePx) {
+        return ann;
+      }
+    } else if (ann.type === 'freehand' && pts.length >= 2) {
+      for (let j = 1; j < pts.length; j++) {
+        if (pointToSegmentDist(sx, sy, pts[j - 1].x, pts[j - 1].y, pts[j].x, pts[j].y) <= tolerancePx) {
+          return ann;
+        }
+      }
+    } else if (ann.type === 'text') {
+      const p = pts[0];
+      const estW = Math.max(48, (ann.text || '').length * 7.6 + 18);
+      if (sx >= p.x - 10 && sx <= p.x + estW + 10 && sy >= p.y - 28 && sy <= p.y + 12) {
+        return ann;
+      }
+    }
+  }
+  return null;
 }

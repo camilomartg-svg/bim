@@ -810,6 +810,31 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleUndoPageAnnotation = useCallback(() => {
+    setAnnotations(prev => {
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (prev[i].page === currentPage) {
+          return [...prev.slice(0, i), ...prev.slice(i + 1)];
+        }
+      }
+      return prev;
+    });
+  }, [currentPage]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        const tag = (document.activeElement?.tagName || '').toLowerCase();
+        if (tag !== 'input' && tag !== 'textarea') {
+          e.preventDefault();
+          handleUndoPageAnnotation();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndoPageAnnotation]);
+
   const handleClearPageAnnotations = () => {
     if (confirm('¿Deseas borrar todas las anotaciones de la página actual?')) {
       setAnnotations(prev => prev.filter(a => a.page !== currentPage));
@@ -1007,6 +1032,8 @@ export const App: React.FC = () => {
           onSidebarToggle={() => setShowSidebar(v => !v)}
           activeColor={activeColor}
           onColorChange={setActiveColor}
+          onUndoAnnotation={handleUndoPageAnnotation}
+          canUndoAnnotation={annotations.some(a => a.page === currentPage)}
           onClearAnnotations={handleClearPageAnnotations}
           viewpointsVisible={activeRightTab === 'viewpoints'}
           onToggleViewpoints={() => setActiveRightTab(curr => curr === 'viewpoints' ? null : 'viewpoints')}

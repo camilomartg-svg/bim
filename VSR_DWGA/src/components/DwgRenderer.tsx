@@ -12,8 +12,10 @@ import {
   STROKE_WIDTHS,
   isAnnotationTool,
   buildRevisionCloudSvgPath,
-  drawAnnotationsOnCanvas
+  drawAnnotationsOnCanvas,
+  findAnnotationAtScreenPoint
 } from '../utils/annotationHelpers'
+import CloudCommentModal from './CloudCommentModal'
 
 export interface DwgRendererHandle {
   captureViewState: () => Omit<DwgViewState, 'drawingName' | 'filename' | 'fileId' | 'folder'> | null
@@ -67,6 +69,8 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
     screen: { x: number; y: number }
     value: string
   } | null>(null)
+  const [commentModalAnnotation, setCommentModalAnnotation] = useState<DwgAnnotation | null>(null)
+  const [hoveredEraseId, setHoveredEraseId] = useState<string | null>(null)
   const isDrawingAnnRef = useRef<boolean>(false)
   const [debugStats, setDebugStats] = useState<string>('')
   const [zoomLevel, setZoomLevel] = useState<number>(1)
@@ -114,6 +118,8 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
     setAnnotations([])
     setDraftAnnotation(null)
     setPendingTextInput(null)
+    setCommentModalAnnotation(null)
+    setHoveredEraseId(null)
     setDimensions([])
     setAreas([])
     setPoints([])
@@ -1973,6 +1979,19 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
        })
     }
 
+    // Hover highlight for Eraser tool
+    if (tool === 'eraser') {
+      const rect = renderer.domElement.getBoundingClientRect()
+      const sx = e.clientX - rect.left
+      const sy = e.clientY - rect.top
+      const hit = findAnnotationAtScreenPoint(sx, sy, annotations, (pt) => projectToScreen(new THREE.Vector3(pt.x, pt.y, 0)))
+      const nextId = hit ? hit.id : null
+      if (nextId !== hoveredEraseId) setHoveredEraseId(nextId)
+      return
+    } else if (hoveredEraseId) {
+      setHoveredEraseId(null)
+    }
+
     // Live preview for dragging annotation tools
     if (isDrawingAnnRef.current && draftAnnotation && mousePos) {
       if (draftAnnotation.type === 'freehand') {
@@ -2071,6 +2090,15 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
     }
 
     if (tool === 'eraser') {
+      const rect = renderer.domElement.getBoundingClientRect()
+      const sx = e.clientX - rect.left
+      const sy = e.clientY - rect.top
+      const hit = findAnnotationAtScreenPoint(sx, sy, annotations, (pt) => projectToScreen(new THREE.Vector3(pt.x, pt.y, 0)))
+      if (hit) {
+        e.stopPropagation()
+        setAnnotations(prev => prev.filter(item => item.id !== hit.id))
+        setHoveredEraseId(null)
+      }
       return
     }
     
@@ -2126,7 +2154,11 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
       shouldCommit = Math.hypot(b.x - a.x, b.y - a.y) >= 4
     }
     if (shouldCommit) {
-      setAnnotations(prev => [...prev, draftAnnotation])
+      const committed = draftAnnotation
+      setAnnotations(prev => [...prev, committed])
+      if (committed.type === 'cloud') {
+        setTimeout(() => setCommentModalAnnotation(committed), 40)
+      }
     }
     setDraftAnnotation(null)
   }
@@ -2749,19 +2781,15 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
         const allAnns = draftAnnotation ? [...annotations, draftAnnotation] : annotations
         const isEraser = tool === 'eraser'
         return (
-          <svg className={`absolute inset-0 w-full h-full z-20 ${isEraser ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+          <svg className="absolute inset-0 w-full h-full z-20 pointer-events-none">
             {allAnns.map((ann) => {
               if (!ann.points || ann.points.length === 0) return null
               const sPts = ann.points.map(p => projectToScreen(new THREE.Vector3(p.x, p.y, 0)))
-              const color = ann.color || '#ef4444'
-              const sw = ann.strokeWidth || 3
+              const isHoveredErase = isEraser && hoveredEraseId === ann.id
+              const color = isHoveredErase ? '#fb7185' : (ann.color || '#ef4444')
+              const sw = isHoveredErase ? (ann.strokeWidth || 3) + 2 : (ann.strokeWidth || 3)
               const isDraft = draftAnnotation?.id === ann.id
-              const handleDelete = (e: React.MouseEvent) => {
-                if (!isEraser || isDraft) return
-                e.stopPropagation()
-                setAnnotations(prev => prev.filter(item => item.id !== ann.id))
-              }
-              const groupClass = isEraser && !isDraft ? 'cursor-pointer hover:opacity-60 transition-opacity' : ''
+              const dash = isDraft ? '6,4' : isHoveredErase ? '5,3' : undefined
 
               if (ann.type === 'rect' && sPts.length >= 2) {
                 const x = Math.min(sPts[0].x, sPts[1].x)
@@ -2769,12 +2797,12 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
                 const w = Math.abs(sPts[1].x - sPts[0].x)
                 const h = Math.abs(sPts[1].y - sPts[0].y)
                 return (
-                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                  <g key={ann.id} opacity={isHoveredErase ? 0.65 : 1}>
                     <rect
                       x={x} y={y} width={w} height={h}
-                      fill={color} fillOpacity={0.08}
+                      fill={color} fillOpacity={isHoveredErase ? 0.2 : 0.08}
                       stroke={color} strokeWidth={sw}
-                      strokeDasharray={isDraft ? '6,4' : undefined}
+                      strokeDasharray={dash}
                       rx={3}
                     />
                   </g>
@@ -2785,13 +2813,13 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
                 const pathD = buildRevisionCloudSvgPath(sPts[0].x, sPts[0].y, sPts[1].x - sPts[0].x, sPts[1].y - sPts[0].y)
                 if (!pathD) return null
                 return (
-                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                  <g key={ann.id} opacity={isHoveredErase ? 0.65 : 1}>
                     <path
                       d={pathD}
-                      fill={color} fillOpacity={0.08}
+                      fill={color} fillOpacity={isHoveredErase ? 0.2 : 0.08}
                       stroke={color} strokeWidth={sw}
                       strokeLinejoin="round"
-                      strokeDasharray={isDraft ? '6,4' : undefined}
+                      strokeDasharray={dash}
                     />
                   </g>
                 )
@@ -2803,12 +2831,12 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
                 const rx = Math.abs(sPts[1].x - sPts[0].x) / 2
                 const ry = Math.abs(sPts[1].y - sPts[0].y) / 2
                 return (
-                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                  <g key={ann.id} opacity={isHoveredErase ? 0.65 : 1}>
                     <ellipse
                       cx={cx} cy={cy} rx={rx} ry={ry}
-                      fill={color} fillOpacity={0.08}
+                      fill={color} fillOpacity={isHoveredErase ? 0.2 : 0.08}
                       stroke={color} strokeWidth={sw}
-                      strokeDasharray={isDraft ? '6,4' : undefined}
+                      strokeDasharray={dash}
                     />
                   </g>
                 )
@@ -2816,13 +2844,12 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
 
               if (ann.type === 'line' && sPts.length >= 2) {
                 return (
-                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                  <g key={ann.id} opacity={isHoveredErase ? 0.65 : 1}>
                     <line
                       x1={sPts[0].x} y1={sPts[0].y} x2={sPts[1].x} y2={sPts[1].y}
                       stroke={color} strokeWidth={sw} strokeLinecap="round"
-                      strokeDasharray={isDraft ? '6,4' : undefined}
+                      strokeDasharray={dash}
                     />
-                    {isEraser && <line x1={sPts[0].x} y1={sPts[0].y} x2={sPts[1].x} y2={sPts[1].y} stroke="transparent" strokeWidth={14} />}
                   </g>
                 )
               }
@@ -2837,10 +2864,9 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
                 const h2x = b.x - headLen * Math.cos(angle + Math.PI / 6)
                 const h2y = b.y - headLen * Math.sin(angle + Math.PI / 6)
                 return (
-                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
-                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={color} strokeWidth={sw} strokeLinecap="round" />
+                  <g key={ann.id} opacity={isHoveredErase ? 0.65 : 1}>
+                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={color} strokeWidth={sw} strokeLinecap="round" strokeDasharray={dash} />
                     <polygon points={`${b.x},${b.y} ${h1x},${h1y} ${h2x},${h2y}`} fill={color} />
-                    {isEraser && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14} />}
                   </g>
                 )
               }
@@ -2848,7 +2874,7 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
               if (ann.type === 'freehand' && sPts.length >= 2) {
                 const polyStr = sPts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
                 return (
-                  <g key={ann.id} onClick={handleDelete} className={groupClass}>
+                  <g key={ann.id} opacity={isHoveredErase ? 0.65 : 1}>
                     <polyline
                       points={polyStr}
                       fill="none"
@@ -2856,8 +2882,8 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
                       strokeWidth={sw}
                       strokeLinecap="round"
                       strokeLinejoin="round"
+                      strokeDasharray={dash}
                     />
-                    {isEraser && <polyline points={polyStr} fill="none" stroke="transparent" strokeWidth={14} />}
                   </g>
                 )
               }
@@ -2866,12 +2892,13 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
                 const p = sPts[0]
                 const estW = Math.max(48, ann.text.length * 7.6 + 18)
                 return (
-                  <g key={ann.id} onClick={handleDelete} className={groupClass} transform={`translate(${p.x}, ${p.y})`}>
+                  <g key={ann.id} opacity={isHoveredErase ? 0.65 : 1} transform={`translate(${p.x}, ${p.y})`}>
                     <rect
                       x={-6} y={-20} width={estW} height={26} rx={6}
                       fill={isDarkMode ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.95)'}
                       stroke={color}
-                      strokeWidth={1.8}
+                      strokeWidth={isHoveredErase ? 2.5 : 1.8}
+                      strokeDasharray={dash}
                     />
                     <text
                       x={3} y={-3}
@@ -2891,6 +2918,67 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
           </svg>
         )
       })()}
+
+      {/* Interactive HTML Badges for Revision Cloud Comments (matches PDF & 3D viewers) */}
+      {annotations
+        .filter(a => a.type === 'cloud' && a.points?.length >= 2)
+        .map(ann => {
+          if (!renderer) return null
+          const s0 = projectToScreen(new THREE.Vector3(ann.points[0].x, ann.points[0].y, 0))
+          const s1 = projectToScreen(new THREE.Vector3(ann.points[1].x, ann.points[1].y, 0))
+          const minY = Math.min(s0.y, s1.y)
+          const maxX = Math.max(s0.x, s1.x)
+          return (
+            <div
+              key={`cloud-badge-${ann.id}`}
+              style={{
+                position: 'absolute',
+                left: `${maxX - 10}px`,
+                top: `${Math.max(16, minY - 22)}px`,
+                transform: 'translate(-50%, -50%)',
+                zIndex: 35
+              }}
+              className="pointer-events-auto"
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (tool === 'eraser') {
+                    setAnnotations(prev => prev.filter(item => item.id !== ann.id))
+                    setHoveredEraseId(null)
+                  } else {
+                    setCommentModalAnnotation(ann)
+                  }
+                }}
+                className="px-2.5 py-0.5 rounded-full bg-black/85 hover:bg-black text-white text-[10px] font-bold shadow-lg border border-white/20 flex items-center gap-1.5 transition transform hover:scale-105 cursor-pointer"
+                title={tool === 'eraser' ? 'Clic para eliminar esta nube' : 'Ver o editar comentario de esta nube'}
+              >
+                <i className={`fa-solid ${tool === 'eraser' ? 'fa-trash-can text-rose-400' : 'fa-cloud text-sky-400'} text-[9px]`}></i>
+                <span className="truncate max-w-[150px]">
+                  {ann.comment ? ann.comment : 'Comentar'}
+                </span>
+              </button>
+            </div>
+          )
+        })}
+
+      {/* Revision Cloud Comment Modal */}
+      <CloudCommentModal
+        isOpen={Boolean(commentModalAnnotation)}
+        onClose={() => setCommentModalAnnotation(null)}
+        initialComment={commentModalAnnotation?.comment || ''}
+        onSave={(comment) => {
+          if (!commentModalAnnotation) return
+          setAnnotations(prev => prev.map(a =>
+            a.id === commentModalAnnotation.id ? { ...a, comment } : a
+          ))
+        }}
+        onDelete={commentModalAnnotation ? () => {
+          setAnnotations(prev => prev.filter(a => a.id !== commentModalAnnotation.id))
+        } : undefined}
+      />
 
       {/* Inline Floating Text Note Input */}
       {pendingTextInput && (

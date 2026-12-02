@@ -16796,6 +16796,7 @@ function setupAnnotationTools() {
     const btnLine = document.getElementById('btn-annotation-line');
     const btnFreehand = document.getElementById('btn-annotation-freehand');
     const btnColor = document.getElementById('btn-annotation-color');
+    const btnUndo = document.getElementById('btn-annotation-undo');
     const btnDelete = document.getElementById('btn-annotation-delete');
     const colorPanel = document.getElementById('annotation-color-panel');
     const colorIcon = document.getElementById('annotation-color-icon');
@@ -16892,6 +16893,37 @@ function setupAnnotationTools() {
     if (btnCircle) btnCircle.onclick = () => toggleTool('circle');
     if (btnLine) btnLine.onclick = () => toggleTool('line');
     if (btnFreehand) btnFreehand.onclick = () => toggleTool('freehand');
+
+    const handleUndoAnnotation = () => {
+        const mgr = initManager();
+        if (mgr && mgr.undo()) {
+            if (typeof logToScreen === 'function') {
+                logToScreen('Última anotación deshecha');
+            }
+        }
+    };
+
+    if (btnUndo) {
+        btnUndo.onclick = handleUndoAnnotation;
+    }
+
+    if (!(window as any)._noraAnnotationUndoKeyBound) {
+        (window as any)._noraAnnotationUndoKeyBound = true;
+        window.addEventListener('keydown', (e: KeyboardEvent) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                const tag = (document.activeElement?.tagName || '').toLowerCase();
+                if (tag !== 'input' && tag !== 'textarea' && !(document.activeElement as HTMLElement)?.isContentEditable) {
+                    const mgr = (window as any).annotationManager;
+                    if (mgr && typeof mgr.undo === 'function' && mgr.undo()) {
+                        e.preventDefault();
+                        if (typeof logToScreen === 'function') {
+                            logToScreen('Última anotación deshecha');
+                        }
+                    }
+                }
+            }
+        });
+    }
 
     if (btnDelete) {
         btnDelete.onclick = () => {

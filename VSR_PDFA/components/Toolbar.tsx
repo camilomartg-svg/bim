@@ -20,6 +20,8 @@ interface ToolbarProps {
   // Annotation & Viewpoint Props
   activeColor: string;
   onColorChange: (color: string) => void;
+  onUndoAnnotation?: () => void;
+  canUndoAnnotation?: boolean;
   onClearAnnotations: () => void;
   viewpointsVisible: boolean;
   onToggleViewpoints: () => void;
@@ -58,6 +60,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onSidebarToggle,
   activeColor,
   onColorChange,
+  onUndoAnnotation,
+  canUndoAnnotation = false,
   onClearAnnotations,
   viewpointsVisible,
   onToggleViewpoints,
@@ -234,6 +238,17 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               </>
             )}
           </div>
+
+          {onUndoAnnotation && (
+            <button
+              onClick={onUndoAnnotation}
+              disabled={!canUndoAnnotation}
+              className="toolbar-btn w-9 h-9 shrink-0 disabled:opacity-35 disabled:cursor-not-allowed"
+              title="Deshacer última anotación (Ctrl+Z)"
+            >
+              <i className="fa-solid fa-rotate-left text-xs"></i>
+            </button>
+          )}
 
           <button 
             onClick={onClearAnnotations} 

@@ -9,6 +9,7 @@ export interface DwgAnnotation {
   color: string;
   strokeWidth: number;
   text?: string;
+  comment?: string;
   createdAt?: number;
 }
 

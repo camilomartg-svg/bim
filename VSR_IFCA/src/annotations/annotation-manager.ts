@@ -864,6 +864,14 @@ export class AnnotationManager {
         this.annotations.delete(id);
     }
 
+    public undo(): boolean {
+        const keys = Array.from(this.annotations.keys());
+        if (keys.length === 0) return false;
+        const lastId = keys[keys.length - 1];
+        this.deleteAnnotation(lastId);
+        return true;
+    }
+
     public clear() {
         this.annotations.forEach(record => {
             this.annotationGroup.remove(record.object3D);
