@@ -5615,7 +5615,7 @@
           const objTypeParts = rawObjectType ? rawObjectType.split(':').map(s => s.trim()).filter(Boolean) : [];
 
           const idElemento = String(
-            getFirst('expressID', 'ExpressID', 'Id Elemento', 'ElementId', 'Tag', 'tag', 'id', 'Id', 'GlobalId') || key || ''
+            getFirst('ID de tipo', 'Id de tipo', 'ID_DE_TIPO', 'ID Tipo', 'Id Tipo', 'ID_TIPO', 'Type ID', 'Type Id', 'TypeId', 'typeId', 'Id Elemento', 'ElementId', 'Tag', 'tag', 'expressID', 'ExpressID', 'id', 'Id', 'GlobalId') || key || ''
           ).trim();
 
           const elemento = String(
