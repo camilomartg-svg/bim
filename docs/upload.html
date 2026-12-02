@@ -951,6 +951,7 @@
       const wipTeamsBar = document.getElementById('wip-teams-bar');
       let _activeWipTeamFilter = 'ALL';
       let _adminSelectedUploadTeam = ''; // Obligatorio para Super Admin, Admin Empresa y Admin Proyecto al subir
+      let _visibilityPreviewTeam = null; // null: full admin view | { type: 'task'|'receiver', name: string }
       
       const driveFilesContainer = document.getElementById('drive-files-container');
       const listLoading = document.getElementById('list-loading');
@@ -1637,7 +1638,6 @@
         // =====================================================================
         // FILE VISIBILITY CONFIGURATION (EQUIPOS DE TAREA & EQUIPOS RECEPTORES)
         // =====================================================================
-        let _visibilityPreviewTeam = null; // null: full admin view | { type: 'task'|'receiver', name: string }
 
         function getTeamVisibilityStorageKey() {
           const pSlug = activeProject?.slug || (activeProject?.name ? slugify(activeProject.name) : 'general');
