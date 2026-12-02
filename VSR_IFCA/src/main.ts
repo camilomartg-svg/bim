@@ -17,6 +17,7 @@ import { NoraAIWidget, NoraAIAction } from './nora-ai-widget';
 import { IncidenciasPanel } from './incidencias-panel';
 import './status-charts-module';
 import { AnnotationManager, AnnotationType, AnnotationData } from './annotations/annotation-manager';
+import { parseAndNormalizeModelJson } from './json-worker-processor';
 import {
     COMMERCIAL_SHEET_PRESETS,
     extractModularWallPieces,
@@ -1509,9 +1510,83 @@ ifcLoader.setup({
     }
 };
 
-// Keep Fragments engine in sync with camera for culling/LOD
+// Keep Fragments engine in sync with camera for culling/LOD + Dynamic GPU Resolution Scaling
+const getVisibleFederatedModelCount = (): number => {
+    try {
+        const unique = new Set<any>();
+        for (const m of loadedModels.values()) {
+            if (m && m.object && m.object.visible !== false) unique.add(m);
+        }
+        return unique.size;
+    } catch {
+        return 1;
+    }
+};
+
+let _cameraRestDebounce: number | null = null;
+let _isCameraMovingForPerf = false;
+let _savedPostprodState: boolean | null = null;
+
+const getRestingPixelRatio = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const count = getVisibleFederatedModelCount();
+    if (count >= 3) return Math.min(dpr, 1.0);
+    if (count === 2) return Math.min(dpr, 1.25);
+    return Math.min(dpr, 1.5);
+};
+
+const getMovingPixelRatio = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const count = getVisibleFederatedModelCount();
+    if (count >= 2) return Math.min(dpr, 0.75);
+    return Math.min(dpr, 1.0);
+};
+
+const applyAdaptiveGpuQuality = (isMoving = false) => {
+    const threeRenderer = (world.renderer as any)?.three as THREE.WebGLRenderer | undefined;
+    if (!threeRenderer) return;
+    const targetPr = isMoving ? getMovingPixelRatio() : getRestingPixelRatio();
+    if (Math.abs(threeRenderer.getPixelRatio() - targetPr) > 0.02) {
+        threeRenderer.setPixelRatio(targetPr);
+    }
+    const postprod = (world.renderer as any)?.postproduction;
+    if (postprod && typeof postprod.enabled === 'boolean') {
+        const count = getVisibleFederatedModelCount();
+        if (isMoving && count >= 2) {
+            if (_savedPostprodState === null) _savedPostprodState = postprod.enabled;
+            if (postprod.enabled) postprod.enabled = false;
+        } else if (!isMoving && _savedPostprodState !== null) {
+            postprod.enabled = _savedPostprodState;
+            _savedPostprodState = null;
+        }
+    }
+};
+
+const scheduleFragmentsUpdate = (delayMs = 120) => {
+    if (_cameraRestDebounce !== null) {
+        window.clearTimeout(_cameraRestDebounce);
+    }
+    _cameraRestDebounce = window.setTimeout(() => {
+        _cameraRestDebounce = null;
+        _isCameraMovingForPerf = false;
+        applyAdaptiveGpuQuality(false);
+        fragments.core.update(true);
+    }, delayMs);
+};
+
+world.camera.controls.addEventListener('controlstart', () => {
+    if (_cameraRestDebounce !== null) {
+        window.clearTimeout(_cameraRestDebounce);
+        _cameraRestDebounce = null;
+    }
+    if (!_isCameraMovingForPerf) {
+        _isCameraMovingForPerf = true;
+        applyAdaptiveGpuQuality(true);
+    }
+});
+
 world.camera.controls.addEventListener('rest', () => {
-    fragments.core.update(true);
+    scheduleFragmentsUpdate(120);
 });
 
 // --- Helper Functions ---
@@ -2410,7 +2485,9 @@ const loadDriveJsonProps = async (jsonId: string): Promise<any | null> => {
     if (cached && cached.byteLength > 0) {
         try {
             const text = new TextDecoder().decode(new Uint8Array(cached));
-            return JSON.parse(text);
+            const res = await parseAndNormalizeModelJson(text);
+            console.log(`[JsonWorker] Caché JSON procesado en ${res.durationMs}ms (${res.totalKeys} claves, worker=${res.usedWorker})`);
+            return res.properties;
         } catch {
             return null;
         }
@@ -2418,11 +2495,14 @@ const loadDriveJsonProps = async (jsonId: string): Promise<any | null> => {
     const text = await fetchDriveText(jsonId);
     if (!text) return null;
     try {
-        const json = JSON.parse(text);
+        // Guardar en caché 21 días en paralelo sin bloquear el parseo del Worker
         const encoded = new TextEncoder().encode(text);
         const buffer = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
-        await saveToIndexedDB(dbKey, buffer);
-        return json;
+        saveToIndexedDB(dbKey, buffer).catch(() => {});
+
+        const res = await parseAndNormalizeModelJson(text);
+        console.log(`[JsonWorker] Drive JSON procesado en ${res.durationMs}ms (${res.totalKeys} claves, worker=${res.usedWorker})`);
+        return res.properties;
     } catch {
         return null;
     }
@@ -2469,73 +2549,53 @@ const attachExternalPropertiesToLocalIds = async (model: any, externalProperties
         return value === undefined || value === null || String(value).trim() === '' ? null : String(value).trim();
     };
 
-    const properties = { ...externalProperties };
+    const properties = externalProperties;
     const propertiesByGuid = new Map<string, any>();
     const propertiesByTag = new Map<string, any>();
     const propertiesByName = new Map<string, any>();
+    const stairParentsByTag = new Map<string, any>();
+    let firstStairParent: any = null;
 
-    for (const [key, entity] of Object.entries(externalProperties)) {
+    const entries = Object.entries(externalProperties);
+    for (let idx = 0; idx < entries.length; idx++) {
+        const [key, entity] = entries[idx] as [string, any];
         if (!entity || typeof entity !== 'object') continue;
 
-        // Bridge classification aliases so entity['CLASIFICACIÓN'] and entity['CLASIFICACION'] are always available
-        const clasifVal = getValGlobal(entity, 'CLASIFICACIÓN', 'CLASIFICACION', 'CLASIFICACIÃ"N', 'CLASIFICACIÃ“N', 'Clasificación', 'Clasificacion', 'classification');
-        if (clasifVal) {
-            entity['CLASIFICACIÓN'] = clasifVal;
-            entity['CLASIFICACION'] = clasifVal;
-            entity['CLASIFICACIÃ"N'] = clasifVal;
-            entity['CLASIFICACIÃ“N'] = clasifVal;
-            entity['classification'] = clasifVal;
-        }
-
-        // Bridge level aliases
-        const lvlVal = getValGlobal(entity, 'NIVEL INTEGRADO', 'Nivel Integrado', 'nivel integrado', 'Nivel', 'nivel', 'NIVEL', 'Level', 'level', 'LEVEL', 'Storey', 'storey', 'Piso', 'piso', 'Planta', 'planta');
-        if (lvlVal) {
-            entity['NIVEL INTEGRADO'] = lvlVal;
-            entity['Nivel Integrado'] = lvlVal;
-            entity['nivel integrado'] = lvlVal;
-            entity['level'] = lvlVal;
-        }
-
-        // Bridge material aliases
-        const matVal = getValGlobal(entity, 'MATERIAL INTEGRADO', 'Material Integrado', 'material integrado', 'MATERIAL_INTEGRADO', 'material_integrado');
-        if (matVal) {
-            entity['MATERIAL INTEGRADO'] = matVal;
-            entity['Material Integrado'] = matVal;
-            entity['material integrado'] = matVal;
-            entity['material'] = matVal;
-        }
-
-        // Bridge NOMBRE INTEGRADO aliases (STRICT: only parameter, NEVER fallback to element instance Name)
-        const nmVal = getValGlobal(entity, 'NOMBRE INTEGRADO', 'Nombre Integrado', 'nombre integrado', 'NOMBRE_INTEGRADO', 'nombre_integrado');
-        if (nmVal) {
-            entity['NOMBRE INTEGRADO'] = nmVal;
-            entity['Nombre Integrado'] = nmVal;
-            entity['nombre integrado'] = nmVal;
-        }
-
-        // Bridge AREA INTEGRADO aliases
-        const areaVal = getValGlobal(entity, 'AREA INTEGRADO', 'ÁREA INTEGRADO', 'Area Integrado', 'Área Integrado', 'area integrado', 'área integrado', 'AREA_INTEGRADO', 'ÁREA_INTEGRADO');
-        if (areaVal) {
-            entity['AREA INTEGRADO'] = areaVal;
-            entity['ÁREA INTEGRADO'] = areaVal;
-            entity['Area Integrado'] = areaVal;
-            entity['Área Integrado'] = areaVal;
-        }
-
-        // Bridge VOLUMEN INTEGRADO aliases
-        const volVal = getValGlobal(entity, 'VOLUMEN INTEGRADO', 'Volumen Integrado', 'volumen integrado', 'VOLUMEN_INTEGRADO', 'volumen_integrado');
-        if (volVal) {
-            entity['VOLUMEN INTEGRADO'] = volVal;
-            entity['Volumen Integrado'] = volVal;
-            entity['volumen integrado'] = volVal;
-        }
-
-        // Bridge LONGITUD INTEGRADO aliases
-        const lenVal = getValGlobal(entity, 'LONGITUD INTEGRADO', 'Longitud Integrado', 'longitud integrado', 'LONGITUD_INTEGRADO', 'longitud_integrado');
-        if (lenVal) {
-            entity['LONGITUD INTEGRADO'] = lenVal;
-            entity['Longitud Integrado'] = lenVal;
-            entity['longitud integrado'] = lenVal;
+        // Fast path: si el Web Worker ya normalizó las propiedades en 1 pasada O(N), omitir el BFS getValGlobal (ahorra segundos de congelamiento)
+        if (!entity.__noraNormalized) {
+            const clasifVal = getValGlobal(entity, 'CLASIFICACIÓN', 'CLASIFICACION', 'CLASIFICACIÃ"N', 'CLASIFICACIÃ“N', 'Clasificación', 'Clasificacion', 'classification');
+            if (clasifVal) {
+                entity['CLASIFICACIÓN'] = clasifVal;
+                entity['CLASIFICACION'] = clasifVal;
+                entity['classification'] = clasifVal;
+            }
+            const lvlVal = getValGlobal(entity, 'NIVEL INTEGRADO', 'Nivel Integrado', 'nivel integrado', 'Nivel', 'nivel', 'NIVEL', 'Level', 'level', 'LEVEL', 'Storey', 'storey', 'Piso', 'piso', 'Planta', 'planta');
+            if (lvlVal) {
+                entity['NIVEL INTEGRADO'] = lvlVal;
+                entity['level'] = lvlVal;
+            }
+            const matVal = getValGlobal(entity, 'MATERIAL INTEGRADO', 'Material Integrado', 'material integrado', 'MATERIAL_INTEGRADO', 'material_integrado');
+            if (matVal) {
+                entity['MATERIAL INTEGRADO'] = matVal;
+                entity['material'] = matVal;
+            }
+            const nmVal = getValGlobal(entity, 'NOMBRE INTEGRADO', 'Nombre Integrado', 'nombre integrado', 'NOMBRE_INTEGRADO', 'nombre_integrado');
+            if (nmVal) {
+                entity['NOMBRE INTEGRADO'] = nmVal;
+            }
+            const areaVal = getValGlobal(entity, 'AREA INTEGRADO', 'ÁREA INTEGRADO', 'Area Integrado', 'Área Integrado', 'area integrado', 'área integrado', 'AREA_INTEGRADO', 'ÁREA_INTEGRADO');
+            if (areaVal) {
+                entity['AREA INTEGRADO'] = areaVal;
+            }
+            const volVal = getValGlobal(entity, 'VOLUMEN INTEGRADO', 'Volumen Integrado', 'volumen integrado', 'VOLUMEN_INTEGRADO', 'volumen_integrado');
+            if (volVal) {
+                entity['VOLUMEN INTEGRADO'] = volVal;
+            }
+            const lenVal = getValGlobal(entity, 'LONGITUD INTEGRADO', 'Longitud Integrado', 'longitud integrado', 'LONGITUD_INTEGRADO', 'longitud_integrado');
+            if (lenVal) {
+                entity['LONGITUD INTEGRADO'] = lenVal;
+            }
+            entity.__noraNormalized = true;
         }
 
         const guid = getGuid(entity);
@@ -2544,13 +2604,26 @@ const attachExternalPropertiesToLocalIds = async (model: any, externalProperties
         if (tag && !propertiesByTag.has(tag)) propertiesByTag.set(tag, entity);
         const name = getName(entity);
         if (name && !propertiesByName.has(name)) propertiesByName.set(name, entity);
-        if (tag && !properties[tag]) properties[tag] = entity;
-        if (guid && !properties[guid]) properties[guid] = entity;
+
+        // Pre-indexar escaleras padre en O(1) para evitar escaneos O(N²) en classifyModel y extractAllElementsGlobal
+        const catUpper = String(entity._category || entity.type || entity.ifcType || '').toUpperCase();
+        if (catUpper === 'IFCSTAIR') {
+            if (!firstStairParent) firstStairParent = entity;
+            if (tag && !stairParentsByTag.has(tag)) stairParentsByTag.set(tag, entity);
+            if (key && !stairParentsByTag.has(key)) stairParentsByTag.set(key, entity);
+        }
+
+        // Ceder el hilo cada 2.500 entidades para que nunca se congele la UI ni el navegador
+        if ((idx & 2047) === 2047) {
+            await yieldToMain();
+        }
     }
 
     model._propertiesByGuid = propertiesByGuid;
     model._propertiesByTag = propertiesByTag;
     model._propertiesByName = propertiesByName;
+    model._stairParentsByTag = stairParentsByTag;
+    model._firstStairParent = firstStairParent;
 
     try {
         let localIds: number[] = [];
@@ -2567,7 +2640,7 @@ const attachExternalPropertiesToLocalIds = async (model: any, externalProperties
 
         const modelUUID = model.uuid || '';
         let matched = 0;
-        const CHUNK = 1000;
+        const CHUNK = 2500;
         for (let i = 0; i < localIds.length; i += CHUNK) {
             const chunk = localIds.slice(i, i + CHUNK);
             try {
@@ -2781,44 +2854,28 @@ async function loadModel(url: string, path: string, options?: { propertiesUrl?: 
 
         world.scene.three.add(model.object);
 
-        // CRITICAL: Register meshes for OBC.Raycasters (Official Tool Support)
-        // The official tools (Length, Area) query world.meshes (SimpleRaycaster).
-        // We populate BOTH world.meshes and components.meshes to be safe.
+        // CRITICAL: Register meshes for OBC.Raycasters + enable frustum culling in a single pass
+        let checkedMeshes = 0;
+        let hasNormals = false;
         model.object.traverse((child: any) => {
             if (child.isMesh) {
+                checkedMeshes++;
+                child.frustumCulled = true;
                 world.meshes.add(child);
                 if (components.meshes && Array.isArray(components.meshes)) {
                     components.meshes.push(child);
                 }
+                if (!hasNormals && child.geometry?.attributes?.normal) hasNormals = true;
             }
         });
 
+        applyAdaptiveGpuQuality(false);
         await fragments.core.update(true);
 
-        // --- MODEL VERIFICATION (User Request) ---
-        let hasNormals = false;
-        let hasPosition = false;
-        let checkedMeshes = 0;
-
-        model.object.traverse((child: any) => {
-            if (child.isMesh && child.geometry) {
-                checkedMeshes++;
-                if (child.geometry.attributes.normal) hasNormals = true;
-                if (child.geometry.attributes.position) hasPosition = true;
-            }
-        });
-
-        console.log(`%c[VERIFICATION] Model Analysis for ${path}`, 'color: cyan; font-weight: bold; font-size: 14px;');
-        console.log(`[VERIFICATION] Meshes checked: ${checkedMeshes}`);
-        console.log(`[VERIFICATION] Position (Geometry): ${hasPosition ? 'YES' : 'NO'}`);
-        console.log(`[VERIFICATION] Normals: ${hasNormals ? 'YES' : 'NO'}`);
-
         if (hasNormals) {
-            console.log('%c[VERIFICATION] Contours/Edges capability: YES (Normals found)', 'color: lime;');
-            logToScreen('Model verification: Normals found. Snapping fully enabled.');
+            logToScreen(`Model ready (${checkedMeshes} meshes, frustum culling active).`);
         } else {
-            console.warn('[VERIFICATION] Normals MISSING. Snapping may be limited.');
-            logToScreen('Model verification: Normals MISSING. Snapping limited.', true);
+            logToScreen(`Model ready (${checkedMeshes} meshes, normals missing).`, true);
         }
 
         // Generate Edges (Snaps) for the model
@@ -2875,20 +2932,7 @@ async function loadModel(url: string, path: string, options?: { propertiesUrl?: 
                     const mapped = await attachExternalPropertiesToLocalIds(model, options.propertiesJson);
                     modelAny.properties = mapped.properties;
                     hasProps = true;
-                    logToScreen(`Loaded external properties from JSON (${keys.length} items; ${mapped.matched} linked to fragment localIds).`);
-                    // --- DIAGNOSTIC: log first entry structure ---
-                    const firstKey = keys[0];
-                    const firstEntry = options.propertiesJson[firstKey];
-                    console.log(`[JSON DIAG] First key: "${firstKey}", type: ${typeof firstEntry}`);
-                    if (firstEntry && typeof firstEntry === 'object') {
-                        const entryKeys = Object.keys(firstEntry);
-                        console.log(`[JSON DIAG] Keys of first entry:`, entryKeys);
-                        console.log(`[JSON DIAG] Sample:`, JSON.stringify(firstEntry).substring(0, 300));
-                        logToScreen(`[JSON] Key 1: "${firstKey}" → attrs: ${entryKeys.slice(0, 5).join(', ')}`);
-                    } else {
-                        console.log(`[JSON DIAG] First entry value:`, firstEntry);
-                        logToScreen(`[JSON] Key 1: "${firstKey}" → value: ${firstEntry}`);
-                    }
+                    logToScreen(`Propiedades vinculadas (${keys.length} items; ${mapped.matched} enlazados).`);
                 }
             } catch {
             }
@@ -2898,12 +2942,14 @@ async function loadModel(url: string, path: string, options?: { propertiesUrl?: 
                 logToScreen(`Checking for external properties at ${jsonPath}...`);
                 const response = await fetch(jsonPath);
                 if (response.ok) {
-                    const jsonProps = await response.json();
+                    const rawText = await response.text();
+                    const workerRes = await parseAndNormalizeModelJson(rawText);
+                    const jsonProps = workerRes.properties;
                     if (jsonProps && Object.keys(jsonProps).length > 0) {
                         const mapped = await attachExternalPropertiesToLocalIds(model, jsonProps);
                         modelAny.properties = mapped.properties;
                         hasProps = true;
-                        logToScreen(`Loaded external properties from JSON (${Object.keys(jsonProps).length} items; ${mapped.matched} linked to fragment localIds). Overriding embedded properties.`);
+                        logToScreen(`Loaded external properties from JSON (${Object.keys(jsonProps).length} items; ${mapped.matched} linked to fragment localIds).`);
                     }
                 } else {
                     if (!hasProps) logToScreen(`Properties file not found at ${jsonPath} (Status: ${response.status}).`);
@@ -3188,27 +3234,8 @@ async function loadModel(url: string, path: string, options?: { propertiesUrl?: 
             if (container) container.innerHTML = '<div style="padding: 20px; text-align: center; color: #888;">Sin propiedades para clasificar</div>';
         }
 
-        logToScreen('Model loaded successfully as Fragments');
-
-        let meshCount = 0;
-        model.object.traverse((child: any) => {
-            if (child.isMesh) meshCount++;
-        });
-        logToScreen(`Model meshes: ${meshCount}`);
-
-        setTimeout(async () => {
-            try {
-                const ids = await model.getItemsIdsWithGeometry();
-                logToScreen(`Deferred check - items with geometry: ${ids.length}`);
-                let delayedMeshes = 0;
-                model.object.traverse((child: any) => {
-                    if (child.isMesh) delayedMeshes++;
-                });
-                logToScreen(`Deferred check - meshes in scene: ${delayedMeshes}`);
-            } catch (e) {
-                logToScreen(`Deferred geometry check failed: ${e}`, true);
-            }
-        }, 5000);
+        logToScreen(`Model loaded successfully as Fragments (${checkedMeshes} meshes)`);
+        applyAdaptiveGpuQuality(false);
 
         // Auto-center camera if it's the first model
         if (loadedModels.size === 1) {
@@ -4057,29 +4084,28 @@ function rebuildAllElements(): any[] {
                     if (modelAny.properties) {
                         const mId = rawNameStr.match(/(?:Escalera:?|Stairs?:?)(\d+)/i);
                         const pTag = mId ? mId[1] : null;
-                        for (const pk in modelAny.properties) {
-                            const pEnt = modelAny.properties[pk];
-                            if (!pEnt) continue;
-                            const isParent = (pTag && (String(pEnt.Tag || pEnt.tag) === pTag || String(pk) === pTag)) ||
-                                             String(pEnt._category || pEnt.type || '').toUpperCase() === 'IFCSTAIR';
-                            if (isParent) {
-                                if (level === 'SIN NIVEL') {
-                                    const parentLvl = getValGlobal(pEnt, 'NIVEL INTEGRADO', 'Nivel Integrado', 'nivel integrado', 'NIVEL', 'Nivel', 'Level', 'Storey');
-                                    if (parentLvl && parentLvl !== 'SIN NIVEL') level = parentLvl;
-                                }
-                                if (volume === 0) {
-                                    const pVol = parseNumGlobal(getValGlobal(pEnt, 'VOLUMEN INTEGRADO', 'Volumen Integrado', 'volumen integrado', 'NetVolume', 'Volume'));
-                                    if (pVol > 0) volume = pVol;
-                                }
-                                if (area === 0) {
-                                    const pAr = parseNumGlobal(getValGlobal(pEnt, 'AREA INTEGRADO', 'ÁREA INTEGRADO', 'Area Integrado', 'NetArea', 'Area'));
-                                    if (pAr > 0) area = pAr;
-                                }
-                                if (nombreIntegrado === 'SIN NOMBRE INTEGRADO') {
-                                    const pNom = getValGlobal(pEnt, 'NOMBRE INTEGRADO', 'Nombre Integrado', 'nombre integrado');
-                                    if (pNom) nombreIntegrado = pNom;
-                                }
-                                break;
+                        // Búsqueda O(1) usando mapa pre-indexado (evita bucle O(N²))
+                        const pEnt = (pTag && (
+                            modelAny._stairParentsByTag?.get(pTag) ||
+                            modelAny._propertiesByTag?.get(pTag) ||
+                            modelAny.properties[pTag]
+                        )) || modelAny._firstStairParent || null;
+                        if (pEnt) {
+                            if (level === 'SIN NIVEL') {
+                                const parentLvl = pEnt['NIVEL INTEGRADO'] || getValGlobal(pEnt, 'NIVEL INTEGRADO', 'Nivel Integrado', 'NIVEL', 'Level', 'Storey');
+                                if (parentLvl && parentLvl !== 'SIN NIVEL') level = parentLvl;
+                            }
+                            if (volume === 0) {
+                                const pVol = parseNumGlobal(pEnt['VOLUMEN INTEGRADO'] ?? getValGlobal(pEnt, 'VOLUMEN INTEGRADO', 'NetVolume', 'Volume'));
+                                if (pVol > 0) volume = pVol;
+                            }
+                            if (area === 0) {
+                                const pAr = parseNumGlobal(pEnt['AREA INTEGRADO'] ?? getValGlobal(pEnt, 'AREA INTEGRADO', 'NetArea', 'Area'));
+                                if (pAr > 0) area = pAr;
+                            }
+                            if (nombreIntegrado === 'SIN NOMBRE INTEGRADO') {
+                                const pNom = pEnt['NOMBRE INTEGRADO'] || getValGlobal(pEnt, 'NOMBRE INTEGRADO', 'Nombre Integrado');
+                                if (pNom) nombreIntegrado = pNom;
                             }
                         }
                     }
@@ -7850,51 +7876,26 @@ async function selectModel(path: string) {
 async function loadDriveModel(m: RemoteModelItem) {
     if (!m.driveFragId) throw new Error('Modelo Drive sin driveFragId');
 
-    console.log(`[Drive] Cargando modelo: ${m.name}`);
-    console.log(`[Drive] driveFragId: ${m.driveFragId}`);
-    console.log(`[Drive] driveJsonId: ${m.driveJsonId ?? 'NULL — no hay JSON asociado'}`);
-    logToScreen(`[Drive] FRAG: ${m.name} | JSON ID: ${m.driveJsonId ?? 'NINGUNO'}`);
+    logToScreen(`[Drive] Cargando en paralelo FRAG + JSON: ${m.name}`);
 
-    const buffer = await loadDriveFragBuffer(m.driveFragId);
+    // Descarga en paralelo del modelo 3D (.frag) y sus propiedades (.json procesado en Web Worker)
+    const fragPromise = loadDriveFragBuffer(m.driveFragId);
+    const jsonPromise: Promise<any | null> = m.driveJsonId
+        ? loadDriveJsonProps(String(m.driveJsonId)).catch((e) => {
+            console.error('[Drive] Error cargando JSON:', e);
+            return null;
+        })
+        : Promise.resolve(null);
+
+    const [buffer, props] = await Promise.all([fragPromise, jsonPromise]);
     const blobUrl = URL.createObjectURL(new Blob([buffer], { type: 'application/octet-stream' }));
 
-    let props: any | null = null;
-    if (m.driveJsonId) {
-        try {
-            logToScreen(`[Drive] Descargando JSON (${m.driveJsonId})...`);
-            props = await loadDriveJsonProps(String(m.driveJsonId));
-            if (props) {
-                const jsonKeys = Object.keys(props);
-                const firstKey = jsonKeys[0];
-                const firstEntry = props[firstKey];
-                console.log(`[Drive JSON] Claves totales: ${jsonKeys.length}`);
-                console.log(`[Drive JSON] Primera clave: "${firstKey}" (tipo: ${typeof firstEntry})`);
-                if (firstEntry && typeof firstEntry === 'object') {
-                    const attrs = Object.keys(firstEntry);
-                    console.log(`[Drive JSON] Atributos del primer elemento:`, attrs);
-                    console.log(`[Drive JSON] Muestra:`, JSON.stringify(firstEntry).substring(0, 400));
-                    logToScreen(`[Drive JSON] ${jsonKeys.length} entradas. Clave1: "${firstKey}" → attrs: ${attrs.slice(0, 6).join(' | ')}`);
-                } else {
-                    console.log(`[Drive JSON] Primer valor (no objeto):`, firstEntry);
-                    logToScreen(`[Drive JSON] Estructura plana. Clave1: "${firstKey}" = ${firstEntry}`);
-                }
-            } else {
-                logToScreen(`[Drive] JSON cargado pero vacío o nulo`, true);
-            }
-        } catch (e) {
-            console.error('[Drive] Error cargando JSON:', e);
-            logToScreen(`[Drive] Error JSON: ${e}`, true);
-            props = null;
-        }
-    } else {
-        const isEmbedLoad = window.location.search.includes('embed=true') || (window !== window.parent);
-        if (!isEmbedLoad) {
-            logToScreen(`[Drive] ⚠️ Sin driveJsonId — la clasificación no tendrá datos`, true);
-        }
-    }
-
     const sourceUrl = `drive://${encodeURIComponent(m.driveFragId)}${m.driveJsonId ? `?jsonId=${encodeURIComponent(String(m.driveJsonId))}` : ''}`;
-    await loadModel(blobUrl, m.path, { propertiesJson: props, sourceUrl });
+    try {
+        await loadModel(blobUrl, m.path, { propertiesJson: props, sourceUrl });
+    } finally {
+        try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+    }
 }
 
 async function toggleModel(m: RemoteModelItem, baseUrl: string, liElement?: HTMLElement | null) {
@@ -7928,6 +7929,8 @@ async function toggleModel(m: RemoteModelItem, baseUrl: string, liElement?: HTML
             toggleIcon?.classList.replace('fa-eye', 'fa-eye-slash');
         }
         updateProjectLinksBarVisibility();
+        applyAdaptiveGpuQuality(false);
+        scheduleFragmentsUpdate(60);
 
         logToScreen(`Toggled model visibility: ${path} -> ${newVisible}`);
         return;
@@ -7939,6 +7942,7 @@ async function toggleModel(m: RemoteModelItem, baseUrl: string, liElement?: HTML
     if (overlay && !isEmbedForOverlay) overlay.style.display = 'flex';
 
     try {
+        const hadModelsBefore = getVisibleFederatedModelCount() > 0;
         if (m.driveFragId) {
             await loadDriveModel(m);
         } else {
@@ -7957,7 +7961,11 @@ async function toggleModel(m: RemoteModelItem, baseUrl: string, liElement?: HTML
         liElement?.classList.add('visible');
         toggleIcon?.classList.replace('fa-eye-slash', 'fa-eye');
         updateProjectLinksBarVisibility();
-        try { fitModelToScreen(); } catch (_) {}
+        applyAdaptiveGpuQuality(false);
+        // Solo re-encuadrar automáticamente al cargar el primer modelo para no mover la cámara al federar 2do/3er modelo
+        if (!hadModelsBefore) {
+            try { fitModelToScreen(); } catch (_) {}
+        }
 
     } catch (error) {
         const msg = (error instanceof Error) ? error.message : String(error);
@@ -13875,43 +13883,60 @@ async function classifyModel(model: any) {
         return null;
     };
 
-    // Helper: read integrated fields from an attribute object
+    // Helper: read integrated fields from an attribute object (O(1) fast path when pre-normalized by Worker)
     const readFields = (attrs: any, expressID: number) => {
-        let clasif = getVal(attrs, 'CLASIFICACIÓN', 'CLASIFICACION', 'CLASIFICACIÃ"N', 'CLASIFICACIÃ“N', 'CLASIFICACI\u00c3\u0093N', 'Clasificación', 'Clasificacion', 'clasificación', 'clasificacion', 'classification', 'Classification');
+        const isPreNorm = Boolean(attrs && attrs.__noraNormalized);
+        let clasif = isPreNorm
+            ? extractRaw(attrs['CLASIFICACIÓN'] ?? attrs['CLASIFICACION'] ?? attrs['classification'])
+            : getVal(attrs, 'CLASIFICACIÓN', 'CLASIFICACION', 'CLASIFICACIÃ"N', 'CLASIFICACIÃ“N', 'CLASIFICACI\u00c3\u0093N', 'Clasificación', 'Clasificacion', 'clasificación', 'clasificacion', 'classification', 'Classification');
 
-        let nivel = getVal(attrs,
-            'NIVEL INTEGRADO', 'Nivel Integrado', 'nivel integrado',
-            'NIVEL', 'Nivel', 'nivel', 'Level', 'level', 'LEVEL',
-            'Storey', 'storey', 'Piso', 'piso', 'Planta', 'planta',
-            'Building Story', 'IfcBuildingStorey');
+        let nivel = isPreNorm
+            ? extractRaw(attrs['NIVEL INTEGRADO'] ?? attrs['level'])
+            : getVal(attrs,
+                'NIVEL INTEGRADO', 'Nivel Integrado', 'nivel integrado',
+                'NIVEL', 'Nivel', 'nivel', 'Level', 'level', 'LEVEL',
+                'Storey', 'storey', 'Piso', 'piso', 'Planta', 'planta',
+                'Building Story', 'IfcBuildingStorey');
 
-        const material = getVal(attrs,
-            'MATERIAL INTEGRADO', 'Material Integrado', 'material integrado', 'MATERIAL_INTEGRADO', 'material_integrado');
+        const material = isPreNorm
+            ? extractRaw(attrs['MATERIAL INTEGRADO'] ?? attrs['material'])
+            : getVal(attrs,
+                'MATERIAL INTEGRADO', 'Material Integrado', 'material integrado', 'MATERIAL_INTEGRADO', 'material_integrado');
         if (material) integratedMaterialById.set(expressID, material);
 
-        let nombre = getVal(attrs,
-            'NOMBRE INTEGRADO', 'Nombre Integrado', 'nombre integrado', 'NOMBRE_INTEGRADO', 'nombre_integrado');
+        let nombre = isPreNorm
+            ? extractRaw(attrs['NOMBRE INTEGRADO'])
+            : getVal(attrs,
+                'NOMBRE INTEGRADO', 'Nombre Integrado', 'nombre integrado', 'NOMBRE_INTEGRADO', 'nombre_integrado');
 
-        const instName = getVal(attrs, 'Name', 'name', 'tag', 'Tag');
+        const instName = extractRaw(attrs.Name ?? attrs.name ?? attrs.Tag ?? attrs.tag) ?? (isPreNorm ? null : getVal(attrs, 'Name', 'name', 'tag', 'Tag'));
         if (instName) elementNameById.set(expressID, instName);
 
-        const sub = getVal(attrs,
-            'SUBPROYECTOS INTEGRADO', 'Subproyectos Integrado', 'subproyectos integrado',
-            'SUBPROYECTO INTEGRADO', 'Workset1', 'Workset');
+        const sub = isPreNorm
+            ? extractRaw(attrs['SUBPROYECTOS INTEGRADO'])
+            : getVal(attrs,
+                'SUBPROYECTOS INTEGRADO', 'Subproyectos Integrado', 'subproyectos integrado',
+                'SUBPROYECTO INTEGRADO', 'Workset1', 'Workset');
         if (sub) integratedSubById.set(expressID, sub);
 
-        const category = getVal(attrs, 'type', 'ifcType', 'Category', 'ObjectType', 'CLASIFICACIÓN', 'Clasificación', 'CLASIFICACION', 'clasificacion', 'CATEGORÍA', 'CATEGORIA', 'Categoría', 'categoria', 'TIPO', 'Tipo', 'tipo', 'DETALLE', 'Detalle', 'detalle');
+        const category = extractRaw(attrs.type ?? attrs.ifcType ?? attrs._category ?? attrs.Category ?? attrs.ObjectType) ?? clasif ?? (isPreNorm ? null : getVal(attrs, 'type', 'ifcType', 'Category', 'ObjectType', 'CLASIFICACIÓN', 'Clasificación', 'CATEGORÍA', 'TIPO', 'DETALLE'));
         if (category) integratedCategoryById.set(expressID, category);
 
-        const detail = getVal(attrs, 'DETALLE', 'Detalle', 'detalle');
+        const detail = isPreNorm
+            ? extractRaw(attrs['DETALLE'])
+            : getVal(attrs, 'DETALLE', 'Detalle', 'detalle');
         if (detail) integratedDetailById.set(expressID, detail);
 
-        let volume = getVal(attrs, 'VOLUMEN INTEGRADO', 'Volumen Integrado', 'volumen integrado', 'VOLUMEN_INTEGRADO', 'volumen_integrado', 'NetVolume', 'GrossVolume', 'Volumen', 'Volume');
-        let area = getVal(attrs, 'AREA INTEGRADO', 'ÁREA INTEGRADO', 'Area Integrado', 'Área Integrado', 'area integrado', 'área integrado', 'AREA_INTEGRADO', 'ÁREA_INTEGRADO', 'NetSideArea', 'GrossSideArea', 'NetArea', 'GrossArea', 'Area', 'Área');
+        let volume = isPreNorm
+            ? extractRaw(attrs['VOLUMEN INTEGRADO'])
+            : getVal(attrs, 'VOLUMEN INTEGRADO', 'Volumen Integrado', 'volumen integrado', 'VOLUMEN_INTEGRADO', 'volumen_integrado', 'NetVolume', 'GrossVolume', 'Volumen', 'Volume');
+        let area = isPreNorm
+            ? extractRaw(attrs['AREA INTEGRADO'])
+            : getVal(attrs, 'AREA INTEGRADO', 'ÁREA INTEGRADO', 'Area Integrado', 'Área Integrado', 'area integrado', 'área integrado', 'AREA_INTEGRADO', 'ÁREA_INTEGRADO', 'NetSideArea', 'GrossSideArea', 'NetArea', 'GrossArea', 'Area', 'Área');
 
-        // Soporte para componentes de escaleras (Tramos y Descansillos)
+        // Soporte O(1) para componentes de escaleras (Tramos y Descansillos) usando mapa pre-indexado
         const rawCat = String(attrs._category || attrs.category || attrs.type || attrs.ifcType || category || '').toUpperCase();
-        const rawNom = String(attrs.Name || attrs.name || instName || '');
+        const rawNom = String(instName || attrs.Name || attrs.name || '');
         const isStair = rawCat.includes('STAIR') || rawCat.includes('ESCALERA') || rawNom.includes('Run ') || (rawNom.includes('Escalera') && rawNom.includes('Landing'));
 
         if (isStair) {
@@ -13919,30 +13944,16 @@ async function classifyModel(model: any) {
             if ((!nivel || !volume || !area || !nombre) && model.properties) {
                 const mId = rawNom.match(/(?:Escalera:?|Stairs?:?)(\d+)/i);
                 const pTag = mId ? mId[1] : null;
-                for (const pk in model.properties) {
-                    const pEnt = model.properties[pk];
-                    if (!pEnt) continue;
-                    const isParent = (pTag && (String(pEnt.Tag || pEnt.tag) === pTag || String(pk) === pTag)) ||
-                                     String(pEnt._category || pEnt.type || '').toUpperCase() === 'IFCSTAIR';
-                    if (isParent) {
-                        if (!nivel) {
-                            const pLvl = getVal(pEnt, 'NIVEL INTEGRADO', 'Nivel Integrado', 'nivel integrado', 'NIVEL', 'Nivel', 'Level', 'Storey');
-                            if (pLvl) nivel = pLvl;
-                        }
-                        if (!volume) {
-                            const pVol = getVal(pEnt, 'VOLUMEN INTEGRADO', 'Volumen Integrado', 'volumen integrado', 'NetVolume', 'Volume');
-                            if (pVol) volume = pVol;
-                        }
-                        if (!area) {
-                            const pAr = getVal(pEnt, 'AREA INTEGRADO', 'ÁREA INTEGRADO', 'Area Integrado', 'NetArea', 'Area');
-                            if (pAr) area = pAr;
-                        }
-                        if (!nombre) {
-                            const pNom = getVal(pEnt, 'NOMBRE INTEGRADO', 'Nombre Integrado', 'nombre integrado');
-                            if (pNom) nombre = pNom;
-                        }
-                        break;
-                    }
+                const pEnt = (pTag && (
+                    model._stairParentsByTag?.get(pTag) ||
+                    model._propertiesByTag?.get(pTag) ||
+                    model.properties[pTag]
+                )) || model._firstStairParent || null;
+                if (pEnt) {
+                    if (!nivel) nivel = extractRaw(pEnt['NIVEL INTEGRADO'] ?? pEnt['level']) ?? getVal(pEnt, 'NIVEL INTEGRADO', 'Nivel', 'Level', 'Storey');
+                    if (!volume) volume = extractRaw(pEnt['VOLUMEN INTEGRADO']) ?? getVal(pEnt, 'VOLUMEN INTEGRADO', 'NetVolume', 'Volume');
+                    if (!area) area = extractRaw(pEnt['AREA INTEGRADO']) ?? getVal(pEnt, 'AREA INTEGRADO', 'NetArea', 'Area');
+                    if (!nombre) nombre = extractRaw(pEnt['NOMBRE INTEGRADO']) ?? getVal(pEnt, 'NOMBRE INTEGRADO');
                 }
             }
         }
@@ -13953,7 +13964,9 @@ async function classifyModel(model: any) {
         if (volume) integratedVolumeById.set(expressID, parseNumGlobal(volume));
         if (area) integratedAreaById.set(expressID, parseNumGlobal(area));
 
-        const length = getVal(attrs, 'LONGITUD INTEGRADO', 'Longitud Integrado', 'longitud integrado', 'LONGITUD_INTEGRADO', 'longitud_integrado', 'Length', 'Longitud', 'length', 'longitud', 'LONGITUD');
+        const length = isPreNorm
+            ? extractRaw(attrs['LONGITUD INTEGRADO'])
+            : getVal(attrs, 'LONGITUD INTEGRADO', 'Longitud Integrado', 'longitud integrado', 'LONGITUD_INTEGRADO', 'longitud_integrado', 'Length', 'Longitud', 'length', 'longitud', 'LONGITUD');
         if (length) integratedLengthById.set(expressID, parseNumGlobal(length));
 
         if (checkIsModular(attrs)) {
@@ -14092,34 +14105,44 @@ async function classifyModel(model: any) {
             propGuid = String(propEntry.GlobalId?.value ?? propEntry.GlobalId ?? propEntry._guid?.value ?? propEntry._guid ?? propEntry.guid ?? '').trim();
         }
 
+        const isEntryPreNorm = Boolean(propEntry && propEntry.__noraNormalized);
+
         if (!lvl && propEntry) {
-            lvl = getVal(propEntry,
-                'NIVEL INTEGRADO', 'Nivel Integrado', 'nivel integrado',
-                'NIVEL', 'Nivel', 'nivel', 'Level', 'level', 'LEVEL',
-                'Storey', 'storey', 'Piso', 'piso', 'Planta', 'planta',
-                'Building Story', 'IfcBuildingStorey');
+            lvl = isEntryPreNorm
+                ? extractRaw(propEntry['NIVEL INTEGRADO'] ?? propEntry['level'])
+                : getVal(propEntry,
+                    'NIVEL INTEGRADO', 'Nivel Integrado', 'nivel integrado',
+                    'NIVEL', 'Nivel', 'nivel', 'Level', 'level', 'LEVEL',
+                    'Storey', 'storey', 'Piso', 'piso', 'Planta', 'planta',
+                    'Building Story', 'IfcBuildingStorey');
         }
         if (!mat && propEntry) {
-            mat = getVal(propEntry,
-                'MATERIAL INTEGRADO', 'Material Integrado', 'material integrado', 'MATERIAL_INTEGRADO', 'material_integrado');
+            mat = isEntryPreNorm
+                ? extractRaw(propEntry['MATERIAL INTEGRADO'] ?? propEntry['material'])
+                : getVal(propEntry,
+                    'MATERIAL INTEGRADO', 'Material Integrado', 'material integrado', 'MATERIAL_INTEGRADO', 'material_integrado');
         }
         if (!cls && propEntry) {
-            cls = getVal(propEntry, 'CLASIFICACIÓN', 'CLASIFICACION', 'CLASIFICACIÃ"N', 'CLASIFICACIÃ“N', 'Clasificación', 'Clasificacion', 'classification');
+            cls = isEntryPreNorm
+                ? extractRaw(propEntry['CLASIFICACIÓN'] ?? propEntry['CLASIFICACION'] ?? propEntry['classification'])
+                : getVal(propEntry, 'CLASIFICACIÓN', 'CLASIFICACION', 'CLASIFICACIÃ"N', 'CLASIFICACIÃ“N', 'Clasificación', 'Clasificacion', 'classification');
         }
         if (!nm && propEntry) {
-            nm = getVal(propEntry, 'NOMBRE INTEGRADO', 'Nombre Integrado', 'nombre integrado', 'NOMBRE_INTEGRADO', 'nombre_integrado');
+            nm = isEntryPreNorm
+                ? extractRaw(propEntry['NOMBRE INTEGRADO'])
+                : getVal(propEntry, 'NOMBRE INTEGRADO', 'Nombre Integrado', 'nombre integrado', 'NOMBRE_INTEGRADO', 'nombre_integrado');
         }
         if (!cat && propEntry) {
-            cat = getVal(propEntry, 'type', 'ifcType', 'Category', 'ObjectType', 'CLASIFICACIÓN', 'Clasificación', 'CATEGORÍA', 'Categoría', 'TIPO', 'Tipo');
+            cat = extractRaw(propEntry.type ?? propEntry.ifcType ?? propEntry._category ?? propEntry.Category ?? propEntry.ObjectType) ?? cls ?? (isEntryPreNorm ? null : getVal(propEntry, 'type', 'ifcType', 'Category', 'ObjectType', 'CLASIFICACIÓN', 'Clasificación', 'CATEGORÍA', 'Categoría', 'TIPO', 'Tipo'));
         }
 
-        let vol = integratedVolumeById.get(id) ?? (propEntry ? parseNumGlobal(getValGlobal(propEntry, 'VOLUMEN INTEGRADO', 'Volumen Integrado', 'volumen integrado', 'VOLUMEN_INTEGRADO', 'volumen_integrado', 'NetVolume', 'GrossVolume', 'Volumen', 'Volume')) : 0);
-        let ar = integratedAreaById.get(id) ?? (propEntry ? parseNumGlobal(getValGlobal(propEntry, 'AREA INTEGRADO', 'ÁREA INTEGRADO', 'Area Integrado', 'Área Integrado', 'area integrado', 'área integrado', 'AREA_INTEGRADO', 'ÁREA_INTEGRADO', 'NetSideArea', 'GrossSideArea', 'Area', 'Área')) : 0);
-        const len = integratedLengthById.get(id) ?? (propEntry ? parseNumGlobal(getValGlobal(propEntry, 'LONGITUD INTEGRADO', 'Longitud Integrado', 'longitud integrado', 'LONGITUD_INTEGRADO', 'longitud_integrado', 'Length', 'Longitud')) : 0);
+        let vol = integratedVolumeById.get(id) ?? (propEntry ? (isEntryPreNorm ? parseNumGlobal(propEntry['VOLUMEN INTEGRADO']) : parseNumGlobal(getValGlobal(propEntry, 'VOLUMEN INTEGRADO', 'Volumen Integrado', 'volumen integrado', 'VOLUMEN_INTEGRADO', 'volumen_integrado', 'NetVolume', 'GrossVolume', 'Volumen', 'Volume'))) : 0);
+        let ar = integratedAreaById.get(id) ?? (propEntry ? (isEntryPreNorm ? parseNumGlobal(propEntry['AREA INTEGRADO']) : parseNumGlobal(getValGlobal(propEntry, 'AREA INTEGRADO', 'ÁREA INTEGRADO', 'Area Integrado', 'Área Integrado', 'area integrado', 'área integrado', 'AREA_INTEGRADO', 'ÁREA_INTEGRADO', 'NetSideArea', 'GrossSideArea', 'Area', 'Área'))) : 0);
+        const len = integratedLengthById.get(id) ?? (propEntry ? (isEntryPreNorm ? parseNumGlobal(propEntry['LONGITUD INTEGRADO']) : parseNumGlobal(getValGlobal(propEntry, 'LONGITUD INTEGRADO', 'Longitud Integrado', 'longitud integrado', 'LONGITUD_INTEGRADO', 'longitud_integrado', 'Length', 'Longitud'))) : 0);
 
-        const finalInstName = elementNameById.get(id) || (propEntry ? getVal(propEntry, 'Name', 'name', 'tag', 'Tag') : null);
+        const finalInstName = elementNameById.get(id) || (propEntry ? (extractRaw(propEntry.Name ?? propEntry.name ?? propEntry.Tag ?? propEntry.tag) ?? (isEntryPreNorm ? null : getVal(propEntry, 'Name', 'name', 'tag', 'Tag'))) : null);
 
-        // Soporte de escaleras para herencia en cache del modelo
+        // Soporte O(1) de escaleras para herencia en cache del modelo (sin escaneo O(N²))
         const rawCatEntry = String(propEntry?._category || propEntry?.category || propEntry?.type || cat || '').toUpperCase();
         const rawNomEntry = String(finalInstName || propEntry?.Name || propEntry?.name || '');
         const isStairEntry = rawCatEntry.includes('STAIR') || rawCatEntry.includes('ESCALERA') ||
@@ -14132,29 +14155,27 @@ async function classifyModel(model: any) {
             if ((!lvl || lvl === 'SIN NIVEL' || vol === 0 || ar === 0 || !nm) && model.properties) {
                 const mId = rawNomEntry.match(/(?:Escalera:?|Stairs?:?)(\d+)/i);
                 const pTag = mId ? mId[1] : null;
-                for (const pk in model.properties) {
-                    const pEnt = model.properties[pk];
-                    if (!pEnt) continue;
-                    const isParent = (pTag && (String(pEnt.Tag || pEnt.tag) === pTag || String(pk) === pTag)) ||
-                                     String(pEnt._category || pEnt.type || '').toUpperCase() === 'IFCSTAIR';
-                    if (isParent) {
-                        if (!lvl || lvl === 'SIN NIVEL') {
-                            const pL = getVal(pEnt, 'NIVEL INTEGRADO', 'Nivel Integrado', 'nivel integrado', 'NIVEL', 'Nivel', 'Level', 'Storey');
-                            if (pL) lvl = pL;
-                        }
-                        if (vol === 0) {
-                            const pV = parseNumGlobal(getValGlobal(pEnt, 'VOLUMEN INTEGRADO', 'Volumen Integrado', 'volumen integrado', 'NetVolume', 'Volume'));
-                            if (pV > 0) vol = pV;
-                        }
-                        if (ar === 0) {
-                            const pA = parseNumGlobal(getValGlobal(pEnt, 'AREA INTEGRADO', 'ÁREA INTEGRADO', 'Area Integrado', 'NetArea', 'Area'));
-                            if (pA > 0) ar = pA;
-                        }
-                        if (!nm) {
-                            const pN = getVal(pEnt, 'NOMBRE INTEGRADO', 'Nombre Integrado', 'nombre integrado');
-                            if (pN) nm = pN;
-                        }
-                        break;
+                const pEnt = (pTag && (
+                    model._stairParentsByTag?.get(pTag) ||
+                    model._propertiesByTag?.get(pTag) ||
+                    model.properties[pTag]
+                )) || model._firstStairParent || null;
+                if (pEnt) {
+                    if (!lvl || lvl === 'SIN NIVEL') {
+                        const pL = extractRaw(pEnt['NIVEL INTEGRADO'] ?? pEnt['level']) ?? getVal(pEnt, 'NIVEL INTEGRADO', 'Nivel', 'Level', 'Storey');
+                        if (pL) lvl = pL;
+                    }
+                    if (vol === 0) {
+                        const pV = parseNumGlobal(pEnt['VOLUMEN INTEGRADO'] ?? getValGlobal(pEnt, 'VOLUMEN INTEGRADO', 'NetVolume', 'Volume'));
+                        if (pV > 0) vol = pV;
+                    }
+                    if (ar === 0) {
+                        const pA = parseNumGlobal(pEnt['AREA INTEGRADO'] ?? getValGlobal(pEnt, 'AREA INTEGRADO', 'NetArea', 'Area'));
+                        if (pA > 0) ar = pA;
+                    }
+                    if (!nm) {
+                        const pN = extractRaw(pEnt['NOMBRE INTEGRADO']) ?? getVal(pEnt, 'NOMBRE INTEGRADO');
+                        if (pN) nm = pN;
                     }
                 }
             }
@@ -14165,6 +14186,12 @@ async function classifyModel(model: any) {
             const m = String(calculatedInstName).match(/:(\d+)$/);
             if (m) propTag = m[1];
         }
+
+        const piloteVal = propEntry
+            ? (isEntryPreNorm
+                ? (extractRaw(propEntry['PILOTE']) || '')
+                : (getValGlobal(propEntry, 'NÚMERO DE PILOTE', 'NUMERO DE PILOTE', 'PILOTE', 'Pilote', 'pilote') || ''))
+            : '';
 
         modelCache.set(id, {
             level: lvl ?? 'SIN NIVEL',
@@ -14177,13 +14204,13 @@ async function classifyModel(model: any) {
             length: len,
             detail: det ?? '-',
             category: cat ?? (cls || 'Elemento'),
-            pilote: (propEntry ? (getValGlobal(propEntry, 'NÚMERO DE PILOTE', 'NUMERO DE PILOTE', 'PILOTE', 'Pilote', 'pilote') || '') : ''),
+            pilote: piloteVal,
             isModular: (integratedModularById.get(id) || (propEntry ? checkIsModular(propEntry) : false) || false),
             isEjecutado: (integratedEjecutadoById.get(id) || (propEntry ? checkIsEjecutado(propEntry) : false) || false),
             tag: propTag,
             guid: propGuid
         });
-        if (++cachedCount % 2000 === 0) await yieldToMain();
+        if (++cachedCount % 2500 === 0) await yieldToMain();
     }
     modelElementData.set(modelUUID, modelCache);
     invalidateElementsCache();
@@ -16675,6 +16702,34 @@ function createLine(start: THREE.Vector3, end: THREE.Vector3) {
     return line;
 }
 
+// Shared camera-event-driven label updater (0% CPU when camera is idle; replaces per-label infinite rAF)
+const activeLabelEntries: Array<{ div: HTMLDivElement; position: THREE.Vector3 }> = [];
+let _labelUpdaterWired = false;
+let _labelUpdateRaf = 0;
+
+function updateAllMeasurementLabels() {
+    if (_labelUpdateRaf) return;
+    _labelUpdateRaf = requestAnimationFrame(() => {
+        _labelUpdateRaf = 0;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const cam = world.camera.three;
+        for (let i = activeLabelEntries.length - 1; i >= 0; i--) {
+            const entry = activeLabelEntries[i];
+            if (!entry.div.isConnected) {
+                activeLabelEntries.splice(i, 1);
+                continue;
+            }
+            const screenPos = entry.position.clone().project(cam);
+            const x = (screenPos.x * 0.5 + 0.5) * w;
+            const y = (-(screenPos.y * 0.5) + 0.5) * h;
+            entry.div.style.left = `${x}px`;
+            entry.div.style.top = `${y}px`;
+            entry.div.style.display = screenPos.z > 1 ? 'none' : 'block';
+        }
+    });
+}
+
 function createLabel(text: string, position: THREE.Vector3, data?: MeasurementData): HTMLDivElement {
     const div = document.createElement('div');
     div.className = 'measurement-label';
@@ -16695,17 +16750,14 @@ function createLabel(text: string, position: THREE.Vector3, data?: MeasurementDa
         completedMeasurements.push(data);
     }
 
-    const update = () => {
-        if (!div.isConnected) return;
-        const screenPos = position.clone().project(world.camera.three);
-        const x = (screenPos.x * .5 + .5) * window.innerWidth;
-        const y = (-(screenPos.y * .5) + .5) * window.innerHeight;
-        div.style.left = `${x}px`;
-        div.style.top = `${y}px`;
-        div.style.display = screenPos.z > 1 ? 'none' : 'block';
-        requestAnimationFrame(update);
-    };
-    update();
+    activeLabelEntries.push({ div, position });
+    if (!_labelUpdaterWired && world.camera?.controls) {
+        _labelUpdaterWired = true;
+        world.camera.controls.addEventListener('update', updateAllMeasurementLabels);
+        world.camera.controls.addEventListener('rest', updateAllMeasurementLabels);
+        window.addEventListener('resize', updateAllMeasurementLabels);
+    }
+    updateAllMeasurementLabels();
     return div;
 }
 
