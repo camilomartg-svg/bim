@@ -2919,120 +2919,6 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
         )
       })()}
 
-      {/* Interactive HTML Badges for Revision Cloud Comments (matches PDF & 3D viewers) */}
-      {annotations
-        .filter(a => a.type === 'cloud' && a.points?.length >= 2)
-        .map(ann => {
-          if (!renderer) return null
-          const s0 = projectToScreen(new THREE.Vector3(ann.points[0].x, ann.points[0].y, 0))
-          const s1 = projectToScreen(new THREE.Vector3(ann.points[1].x, ann.points[1].y, 0))
-          const minY = Math.min(s0.y, s1.y)
-          const maxX = Math.max(s0.x, s1.x)
-          return (
-            <div
-              key={`cloud-badge-${ann.id}`}
-              style={{
-                position: 'absolute',
-                left: `${maxX - 10}px`,
-                top: `${Math.max(16, minY - 22)}px`,
-                transform: 'translate(-50%, -50%)',
-                zIndex: 35
-              }}
-              className="pointer-events-auto"
-              onMouseDown={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  if (tool === 'eraser') {
-                    setAnnotations(prev => prev.filter(item => item.id !== ann.id))
-                    setHoveredEraseId(null)
-                  } else {
-                    setCommentModalAnnotation(ann)
-                  }
-                }}
-                className="px-2.5 py-0.5 rounded-full bg-black/85 hover:bg-black text-white text-[10px] font-bold shadow-lg border border-white/20 flex items-center gap-1.5 transition transform hover:scale-105 cursor-pointer"
-                title={tool === 'eraser' ? 'Clic para eliminar esta nube' : 'Ver o editar comentario de esta nube'}
-              >
-                <i className={`fa-solid ${tool === 'eraser' ? 'fa-trash-can text-rose-400' : 'fa-cloud text-sky-400'} text-[9px]`}></i>
-                <span className="truncate max-w-[150px]">
-                  {ann.comment ? ann.comment : 'Comentar'}
-                </span>
-              </button>
-            </div>
-          )
-        })}
-
-      {/* Revision Cloud Comment Modal */}
-      <CloudCommentModal
-        isOpen={Boolean(commentModalAnnotation)}
-        onClose={() => setCommentModalAnnotation(null)}
-        initialComment={commentModalAnnotation?.comment || ''}
-        onSave={(comment) => {
-          if (!commentModalAnnotation) return
-          setAnnotations(prev => prev.map(a =>
-            a.id === commentModalAnnotation.id ? { ...a, comment } : a
-          ))
-        }}
-        onDelete={commentModalAnnotation ? () => {
-          setAnnotations(prev => prev.filter(a => a.id !== commentModalAnnotation.id))
-        } : undefined}
-      />
-
-      {/* Inline Floating Text Note Input */}
-      {pendingTextInput && (
-        <div
-          style={{
-            left: Math.min(Math.max(12, pendingTextInput.screen.x), (containerRef.current?.clientWidth || 600) - 240),
-            top: Math.min(Math.max(12, pendingTextInput.screen.y - 16), (containerRef.current?.clientHeight || 400) - 80)
-          }}
-          className={`absolute z-[120] p-2 rounded-xl border shadow-2xl flex items-center gap-1.5 backdrop-blur-md ${
-            isDarkMode ? 'bg-slate-900/95 border-slate-700' : 'bg-white/95 border-slate-300'
-          }`}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <input
-            type="text"
-            autoFocus
-            value={pendingTextInput.value}
-            onChange={(e) => setPendingTextInput(prev => prev ? { ...prev, value: e.target.value } : null)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                commitPendingText()
-              } else if (e.key === 'Escape') {
-                setPendingTextInput(null)
-              }
-            }}
-            placeholder="Escribe una nota..."
-            className={`w-44 px-2.5 py-1 rounded-lg border text-xs font-semibold outline-none ${
-              isDarkMode
-                ? 'bg-slate-950 border-slate-700 text-white placeholder-slate-500 focus:border-sky-500'
-                : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400 focus:border-sky-500'
-            }`}
-          />
-          <button
-            type="button"
-            onClick={commitPendingText}
-            className="w-7 h-7 rounded-lg bg-sky-600 hover:bg-sky-700 text-white flex items-center justify-center text-xs"
-            title="Guardar nota (Enter)"
-          >
-            <i className="fa-solid fa-check"></i>
-          </button>
-          <button
-            type="button"
-            onClick={() => setPendingTextInput(null)}
-            className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs ${
-              isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-white' : 'bg-slate-100 text-slate-500 hover:text-slate-900'
-            }`}
-            title="Cancelar (Esc)"
-          >
-            <i className="fa-solid fa-xmark"></i>
-          </button>
-        </div>
-      )}
-
       {/* Snap Marker */}
       {snap && renderer && (() => {
         const s = projectToScreen(snap.pos)
@@ -3215,6 +3101,123 @@ const DwgRenderer = forwardRef<DwgRendererHandle, Props>(({
           </button>
         )}
       </div>
+
+      {/* Interactive HTML Badges for Revision Cloud Comments (outside OrbitControls target!) */}
+      {annotations
+        .filter(a => a.type === 'cloud' && a.points?.length >= 2)
+        .map(ann => {
+          if (!renderer) return null
+          const s0 = projectToScreen(new THREE.Vector3(ann.points[0].x, ann.points[0].y, 0))
+          const s1 = projectToScreen(new THREE.Vector3(ann.points[1].x, ann.points[1].y, 0))
+          const minY = Math.min(s0.y, s1.y)
+          const maxX = Math.max(s0.x, s1.x)
+          return (
+            <div
+              key={`cloud-badge-${ann.id}`}
+              style={{
+                position: 'absolute',
+                left: `${maxX - 10}px`,
+                top: `${Math.max(16, minY - 22)}px`,
+                transform: 'translate(-50%, -50%)',
+                zIndex: 45
+              }}
+              className="pointer-events-auto"
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (tool === 'eraser') {
+                    setAnnotations(prev => prev.filter(item => item.id !== ann.id))
+                    setHoveredEraseId(null)
+                  } else {
+                    setCommentModalAnnotation(ann)
+                  }
+                }}
+                className="px-2.5 py-0.5 rounded-full bg-black/85 hover:bg-black text-white text-[10px] font-bold shadow-lg border border-white/20 flex items-center gap-1.5 transition transform hover:scale-105 cursor-pointer"
+                title={tool === 'eraser' ? 'Clic para eliminar esta nube' : 'Ver o editar comentario de esta nube'}
+              >
+                <i className={`fa-solid ${tool === 'eraser' ? 'fa-trash-can text-rose-400' : 'fa-cloud text-sky-400'} text-[9px]`}></i>
+                <span className="truncate max-w-[150px]">
+                  {ann.comment ? ann.comment : 'Comentar'}
+                </span>
+              </button>
+            </div>
+          )
+        })}
+
+      {/* Inline Floating Text Note Input (outside OrbitControls target!) */}
+      {pendingTextInput && (
+        <div
+          style={{
+            left: Math.min(Math.max(12, pendingTextInput.screen.x), (containerRef.current?.clientWidth || 600) - 240),
+            top: Math.min(Math.max(12, pendingTextInput.screen.y - 16), (containerRef.current?.clientHeight || 400) - 80)
+          }}
+          className={`absolute z-[120] p-2 rounded-xl border shadow-2xl flex items-center gap-1.5 backdrop-blur-md ${
+            isDarkMode ? 'bg-slate-900/95 border-slate-700' : 'bg-white/95 border-slate-300'
+          }`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <input
+            type="text"
+            autoFocus
+            value={pendingTextInput.value}
+            onChange={(e) => setPendingTextInput(prev => prev ? { ...prev, value: e.target.value } : null)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                commitPendingText()
+              } else if (e.key === 'Escape') {
+                setPendingTextInput(null)
+              }
+            }}
+            placeholder="Escribe una nota..."
+            className={`w-44 px-2.5 py-1 rounded-lg border text-xs font-semibold outline-none ${
+              isDarkMode
+                ? 'bg-slate-950 border-slate-700 text-white placeholder-slate-500 focus:border-sky-500'
+                : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400 focus:border-sky-500'
+            }`}
+          />
+          <button
+            type="button"
+            onClick={commitPendingText}
+            className="w-7 h-7 rounded-lg bg-sky-600 hover:bg-sky-700 text-white flex items-center justify-center text-xs cursor-pointer"
+            title="Guardar nota (Enter)"
+          >
+            <i className="fa-solid fa-check"></i>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPendingTextInput(null)}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs cursor-pointer ${
+              isDarkMode ? 'bg-slate-800 text-slate-400 hover:text-white' : 'bg-slate-100 text-slate-500 hover:text-slate-900'
+            }`}
+            title="Cancelar (Esc)"
+          >
+            <i className="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      )}
+
+      {/* Revision Cloud Comment Modal (portaled to document.body, outside OrbitControls!) */}
+      <CloudCommentModal
+        isOpen={Boolean(commentModalAnnotation)}
+        onClose={() => setCommentModalAnnotation(null)}
+        initialComment={commentModalAnnotation?.comment || ''}
+        onSave={(comment) => {
+          if (!commentModalAnnotation) return
+          setAnnotations(prev => prev.map(a =>
+            a.id === commentModalAnnotation.id ? { ...a, comment } : a
+          ))
+        }}
+        onDelete={commentModalAnnotation ? () => {
+          setAnnotations(prev => prev.filter(a => a.id !== commentModalAnnotation.id))
+        } : undefined}
+      />
+
       {loading && (
         <div className={`absolute inset-0 ${isDarkMode ? 'bg-slate-950/80' : 'bg-white/80'} backdrop-blur-md flex items-center justify-center z-50`}>
           <div className="flex flex-col items-center gap-6">
