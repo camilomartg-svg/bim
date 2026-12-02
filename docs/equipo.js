@@ -733,6 +733,96 @@
       });
     }
 
+    // Garantizar regla ISO 19650: una persona NO puede pertenecer a dos equipos simultáneamente
+    let dedupedMembers = false;
+    const deliveryTeamsList = activeProject.iso19650.deliveryTeams || [];
+    const receiverTeamsList = activeProject.iso19650.receiverTeams || [];
+    const memberBranchesMap = activeProject.iso19650.memberBranches || {};
+
+    const allTeamEmails = new Set();
+    deliveryTeamsList.forEach(dt => {
+      if (dt.leadEmail) allTeamEmails.add(String(dt.leadEmail).toLowerCase().trim());
+      (dt.members || []).forEach(m => m && allTeamEmails.add(String(m).toLowerCase().trim()));
+      (dt.taskTeams || []).forEach(tt => (tt.members || []).forEach(m => m && allTeamEmails.add(String(m).toLowerCase().trim())));
+    });
+    receiverTeamsList.forEach(rt => {
+      if (rt.leadEmail) allTeamEmails.add(String(rt.leadEmail).toLowerCase().trim());
+      (rt.members || []).forEach(m => m && allTeamEmails.add(String(m).toLowerCase().trim()));
+      (rt.taskTeams || []).forEach(tt => (tt.members || []).forEach(m => m && allTeamEmails.add(String(m).toLowerCase().trim())));
+    });
+
+    allTeamEmails.forEach(email => {
+      const memberships = [];
+      deliveryTeamsList.forEach((dt, idx) => {
+        const isLead = (dt.leadEmail || '').toLowerCase().trim() === email;
+        const isMem = (dt.members || []).some(m => (m || '').toLowerCase().trim() === email);
+        const matchingTasks = (dt.taskTeams || []).filter(tt => (tt.members || []).some(m => (m || '').toLowerCase().trim() === email));
+        if (isLead || isMem || matchingTasks.length > 0) {
+          memberships.push({
+            branch: 'delivery',
+            team: dt,
+            isLead,
+            matchingTasks,
+            order: idx
+          });
+        }
+      });
+      receiverTeamsList.forEach((rt, idx) => {
+        const isLead = (rt.leadEmail || '').toLowerCase().trim() === email;
+        const isMem = (rt.members || []).some(m => (m || '').toLowerCase().trim() === email);
+        const matchingTasks = (rt.taskTeams || []).filter(tt => (tt.members || []).some(m => (m || '').toLowerCase().trim() === email));
+        if (isLead || isMem || matchingTasks.length > 0) {
+          memberships.push({
+            branch: 'receiver',
+            team: rt,
+            isLead,
+            matchingTasks,
+            order: 1000 + idx
+          });
+        }
+      });
+
+      const hasMultiParent = memberships.length > 1;
+      const hasMultiTask = memberships.some(ms => ms.matchingTasks.length > 1);
+      if (!hasMultiParent && !hasMultiTask) return;
+
+      dedupedMembers = true;
+      const preferredBranch = memberBranchesMap[email];
+
+      // Prioridad para elegir el equipo ganador:
+      // 1. Rama asignada en Personal Proyecto (si coincide)
+      // 2. Equipo donde es líder
+      // 3. Equipo donde está asignado a un equipo de tarea activo
+      // 4. Último equipo encontrado
+      const sorted = [...memberships].sort((a, b) => {
+        const aBranchMatch = preferredBranch ? (a.branch === preferredBranch ? 1 : 0) : 0;
+        const bBranchMatch = preferredBranch ? (b.branch === preferredBranch ? 1 : 0) : 0;
+        if (bBranchMatch !== aBranchMatch) return bBranchMatch - aBranchMatch;
+        if ((b.isLead ? 1 : 0) !== (a.isLead ? 1 : 0)) return (b.isLead ? 1 : 0) - (a.isLead ? 1 : 0);
+        const aHasTask = a.matchingTasks.length > 0 ? 1 : 0;
+        const bHasTask = b.matchingTasks.length > 0 ? 1 : 0;
+        if (bHasTask !== aHasTask) return bHasTask - aHasTask;
+        return b.order - a.order;
+      });
+
+      const winner = sorted[0];
+      const keepTaskId = winner.matchingTasks.length > 0
+        ? winner.matchingTasks[winner.matchingTasks.length - 1].id
+        : undefined;
+
+      if (winner.branch === 'delivery') {
+        removeUserFromOtherTeams(email, {
+          deliveryTeamId: winner.team.id,
+          deliveryTaskId: keepTaskId
+        });
+      } else {
+        removeUserFromOtherTeams(email, {
+          receiverTeamId: winner.team.id,
+          receiverTaskId: keepTaskId
+        });
+      }
+    });
+
     // Normalizar miembros de equipos de tarea (asegurando que solo permanezcan miembros válidos de su equipo padre sin sobrescribir asignaciones)
     (activeProject.iso19650.deliveryTeams || []).forEach(dt => {
       const dtMembersSet = new Set((dt.members || []).map(m => m.toLowerCase().trim()));
@@ -750,12 +840,90 @@
       });
     });
 
-    if (prunedSpuriousTeams) {
+    if (prunedSpuriousTeams || dedupedMembers) {
+      if (dedupedMembers) syncBackToEquiposDeTarea();
       setTimeout(() => {
         saveProjectToDrive(true);
         syncTeams();
       }, 500);
     }
+  }
+
+  // Helper central: garantiza exclusividad de equipo (al cambiar a alguien de equipo, sale del equipo anterior)
+  function removeUserFromOtherTeams(email, keep = {}) {
+    if (!activeProject || !activeProject.iso19650) return [];
+    const cleanEmail = String(email || '').toLowerCase().trim();
+    if (!cleanEmail) return [];
+
+    const removedFrom = [];
+    const keepDeliveryId = keep.deliveryTeamId || null;
+    const keepReceiverId = keep.receiverTeamId || null;
+    const hasKeepDeliveryTask = Object.prototype.hasOwnProperty.call(keep, 'deliveryTaskId') && keep.deliveryTaskId !== undefined;
+    const hasKeepReceiverTask = Object.prototype.hasOwnProperty.call(keep, 'receiverTaskId') && keep.receiverTaskId !== undefined;
+
+    (activeProject.iso19650.deliveryTeams || []).forEach(dt => {
+      if (dt.id !== keepDeliveryId) {
+        let wasHere = false;
+        if (Array.isArray(dt.members)) {
+          const before = dt.members.length;
+          dt.members = dt.members.filter(m => String(m || '').toLowerCase().trim() !== cleanEmail);
+          if (dt.members.length !== before) wasHere = true;
+        }
+        if ((dt.leadEmail || '').toLowerCase().trim() === cleanEmail) {
+          dt.leadEmail = '';
+          wasHere = true;
+        }
+        (dt.taskTeams || []).forEach(tt => {
+          if (Array.isArray(tt.members)) {
+            const before = tt.members.length;
+            tt.members = tt.members.filter(m => String(m || '').toLowerCase().trim() !== cleanEmail);
+            if (tt.members.length !== before) wasHere = true;
+          }
+        });
+        if (wasHere && dt.name) removedFrom.push(dt.name);
+      } else if (hasKeepDeliveryTask) {
+        (dt.taskTeams || []).forEach(tt => {
+          if (tt.id !== keep.deliveryTaskId && Array.isArray(tt.members)) {
+            const before = tt.members.length;
+            tt.members = tt.members.filter(m => String(m || '').toLowerCase().trim() !== cleanEmail);
+            if (tt.members.length !== before && tt.name) removedFrom.push(tt.name);
+          }
+        });
+      }
+    });
+
+    (activeProject.iso19650.receiverTeams || []).forEach(rt => {
+      if (rt.id !== keepReceiverId) {
+        let wasHere = false;
+        if (Array.isArray(rt.members)) {
+          const before = rt.members.length;
+          rt.members = rt.members.filter(m => String(m || '').toLowerCase().trim() !== cleanEmail);
+          if (rt.members.length !== before) wasHere = true;
+        }
+        if ((rt.leadEmail || '').toLowerCase().trim() === cleanEmail) {
+          rt.leadEmail = '';
+          wasHere = true;
+        }
+        (rt.taskTeams || []).forEach(tt => {
+          if (Array.isArray(tt.members)) {
+            const before = tt.members.length;
+            tt.members = tt.members.filter(m => String(m || '').toLowerCase().trim() !== cleanEmail);
+            if (tt.members.length !== before) wasHere = true;
+          }
+        });
+        if (wasHere && rt.name) removedFrom.push(rt.name);
+      } else if (hasKeepReceiverTask) {
+        (rt.taskTeams || []).forEach(tt => {
+          if (tt.id !== keep.receiverTaskId && Array.isArray(tt.members)) {
+            const before = tt.members.length;
+            tt.members = tt.members.filter(m => String(m || '').toLowerCase().trim() !== cleanEmail);
+            if (tt.members.length !== before && tt.name) removedFrom.push(tt.name);
+          }
+        });
+      }
+    });
+
+    return removedFrom;
   }
 
   // Mantener equiposDeTarea como reflejo ordenado de las subdivisiones y equipos de entrega
@@ -2917,6 +3085,7 @@
     // Si cambia de rama, desvincular de la otra rama para mantener la segregación estricta
     if (newBranch === 'delivery') {
       (activeProject.iso19650.receiverTeams || []).forEach(rt => {
+        if ((rt.leadEmail || '').toLowerCase().trim() === cleanEmail) rt.leadEmail = '';
         rt.members = (rt.members || []).filter(m => m.toLowerCase().trim() !== cleanEmail);
         (rt.taskTeams || []).forEach(tt => {
           tt.members = (tt.members || []).filter(m => m.toLowerCase().trim() !== cleanEmail);
@@ -2924,24 +3093,14 @@
       });
     } else if (newBranch === 'receiver') {
       (activeProject.iso19650.deliveryTeams || []).forEach(dt => {
+        if ((dt.leadEmail || '').toLowerCase().trim() === cleanEmail) dt.leadEmail = '';
         dt.members = (dt.members || []).filter(m => m.toLowerCase().trim() !== cleanEmail);
         (dt.taskTeams || []).forEach(tt => {
           tt.members = (tt.members || []).filter(m => m.toLowerCase().trim() !== cleanEmail);
         });
       });
     } else {
-      (activeProject.iso19650.deliveryTeams || []).forEach(dt => {
-        dt.members = (dt.members || []).filter(m => m.toLowerCase().trim() !== cleanEmail);
-        (dt.taskTeams || []).forEach(tt => {
-          tt.members = (tt.members || []).filter(m => m.toLowerCase().trim() !== cleanEmail);
-        });
-      });
-      (activeProject.iso19650.receiverTeams || []).forEach(rt => {
-        rt.members = (rt.members || []).filter(m => m.toLowerCase().trim() !== cleanEmail);
-        (rt.taskTeams || []).forEach(tt => {
-          tt.members = (tt.members || []).filter(m => m.toLowerCase().trim() !== cleanEmail);
-        });
-      });
+      removeUserFromOtherTeams(cleanEmail, {});
     }
 
     syncBackToEquiposDeTarea();
@@ -3772,6 +3931,7 @@
       }
     });
 
+    let targetReceiverId = editId;
     if (editId) {
       const rt = activeProject.iso19650.receiverTeams.find(d => d.id === editId);
       if (rt) {
@@ -3779,10 +3939,18 @@
         rt.leadEmail = leadEmail;
         rt.description = desc;
         rt.members = finalMembers;
+        // Limpiar miembros retirados de sus sub-equipos de tarea
+        const finalSet = new Set(finalMembers.map(m => m.toLowerCase().trim()));
+        (rt.taskTeams || []).forEach(tt => {
+          if (Array.isArray(tt.members)) {
+            tt.members = tt.members.filter(m => finalSet.has(String(m || '').toLowerCase().trim()));
+          }
+        });
       }
     } else {
+      targetReceiverId = 'recv-' + Date.now();
       activeProject.iso19650.receiverTeams.push({
-        id: 'recv-' + Date.now(),
+        id: targetReceiverId,
         name,
         leadEmail,
         description: desc,
@@ -3791,6 +3959,12 @@
       });
     }
 
+    // Garantizar que ningún miembro permanezca en otro equipo anterior
+    finalMembers.forEach(m => {
+      removeUserFromOtherTeams(m, { receiverTeamId: targetReceiverId });
+    });
+
+    syncBackToEquiposDeTarea();
     window.closeModal('modal-receiver-team');
     renderAllViews();
     syncTeams();
@@ -3915,8 +4089,15 @@
       window.showToast('Solo miembros designados previamente en "Equipo Receptor" pueden ser líderes del equipo receptor.', 'error');
       return;
     }
+    if (cleanLead) {
+      removeUserFromOtherTeams(cleanLead, { receiverTeamId: receiverId });
+    }
     rt.leadEmail = cleanLead;
-    if (!rt.members.includes(rt.leadEmail)) rt.members.push(rt.leadEmail);
+    if (!Array.isArray(rt.members)) rt.members = [];
+    if (cleanLead && !rt.members.map(m => String(m || '').toLowerCase().trim()).includes(cleanLead)) {
+      rt.members.push(cleanLead);
+    }
+    syncBackToEquiposDeTarea();
     renderAllViews();
     syncTeams();
     window.showToast(`Nuevo líder asignado: ${getUserRegisteredName(email)}`, 'success');
@@ -3940,6 +4121,11 @@
     }
 
     rt.members = (rt.members || []).filter(m => m.toLowerCase().trim() !== clean);
+    (rt.taskTeams || []).forEach(tt => {
+      if (Array.isArray(tt.members)) {
+        tt.members = tt.members.filter(m => m.toLowerCase().trim() !== clean);
+      }
+    });
     renderAllViews();
     syncTeams();
     window.showToast('Miembro removido del equipo receptor.', 'info');
@@ -4005,41 +4191,65 @@
       if (currentPickerTarget?.type === 'delivery' || currentPickerTarget?.type === 'deliveryTask') {
         if (branch !== 'delivery') return false;
         if (currentPickerTarget?.type === 'delivery') {
-          // No permitir agregar a un miembro que ya está en otro equipo de entrega
-          const otherDeliveryTeams = (activeProject.iso19650?.deliveryTeams || []).filter(d => d.id !== currentPickerTarget.parentId);
-          const inOtherDeliveryTeam = otherDeliveryTeams.some(d => {
-            const isLead = (d.leadEmail || '').toLowerCase().trim() === email;
-            const isMem = (d.members || []).some(m => m.toLowerCase().trim() === email);
-            return isLead || isMem;
-          });
-          if (inOtherDeliveryTeam) return false;
+          // Si no es administrador / líder principal, no permitir tomar miembros de otro equipo de entrega
+          if (!canCreateDeliveryTeams) {
+            const otherDeliveryTeams = (activeProject.iso19650?.deliveryTeams || []).filter(d => d.id !== currentPickerTarget.parentId);
+            const inOtherDeliveryTeam = otherDeliveryTeams.some(d => {
+              const isLead = (d.leadEmail || '').toLowerCase().trim() === email;
+              const isMem = (d.members || []).some(m => m.toLowerCase().trim() === email);
+              return isLead || isMem;
+            });
+            if (inOtherDeliveryTeam) return false;
+          }
         } else if (currentPickerTarget?.type === 'deliveryTask') {
-          // Para equipos de tarea, el miembro debe pertenecer al equipo de entrega padre
-          const parentDt = (activeProject.iso19650?.deliveryTeams || []).find(d => d.id === currentPickerTarget.parentId);
-          const isParentMember = (parentDt?.members || []).map(m => m.toLowerCase().trim()).includes(email);
-          if (!isParentMember) return false;
+          // Para líderes de equipo: solo miembros de su propio equipo de entrega; admins pueden mover desde otro equipo
+          if (!canCreateDeliveryTeams) {
+            const parentDt = (activeProject.iso19650?.deliveryTeams || []).find(d => d.id === currentPickerTarget.parentId);
+            const isParentMember = (parentDt?.members || []).map(m => m.toLowerCase().trim()).includes(email);
+            if (!isParentMember) return false;
+          }
         }
       }
       if (currentPickerTarget?.type === 'receiver' || currentPickerTarget?.type === 'receiverTask') {
         if (branch !== 'receiver') return false;
         if (currentPickerTarget?.type === 'receiver') {
-          // No permitir agregar a un miembro que ya está en otro equipo receptor
-          const otherReceiverTeams = (activeProject.iso19650?.receiverTeams || []).filter(r => r.id !== currentPickerTarget.parentId);
-          const inOtherReceiverTeam = otherReceiverTeams.some(r => {
-            const isLead = (r.leadEmail || '').toLowerCase().trim() === email;
-            const isMem = (r.members || []).some(m => m.toLowerCase().trim() === email);
-            return isLead || isMem;
-          });
-          if (inOtherReceiverTeam) return false;
+          if (!canCreateReceiverTeams) {
+            const otherReceiverTeams = (activeProject.iso19650?.receiverTeams || []).filter(r => r.id !== currentPickerTarget.parentId);
+            const inOtherReceiverTeam = otherReceiverTeams.some(r => {
+              const isLead = (r.leadEmail || '').toLowerCase().trim() === email;
+              const isMem = (r.members || []).some(m => m.toLowerCase().trim() === email);
+              return isLead || isMem;
+            });
+            if (inOtherReceiverTeam) return false;
+          }
         } else if (currentPickerTarget?.type === 'receiverTask') {
-          // Para equipos de tarea de obra, el miembro debe pertenecer al equipo receptor padre
-          const parentRt = (activeProject.iso19650?.receiverTeams || []).find(r => r.id === currentPickerTarget.parentId);
-          const isParentMember = (parentRt?.members || []).map(m => m.toLowerCase().trim()).includes(email);
-          if (!isParentMember) return false;
+          if (!canCreateReceiverTeams) {
+            const parentRt = (activeProject.iso19650?.receiverTeams || []).find(r => r.id === currentPickerTarget.parentId);
+            const isParentMember = (parentRt?.members || []).map(m => m.toLowerCase().trim()).includes(email);
+            if (!isParentMember) return false;
+          }
         }
       }
       return true;
     });
+
+    const getMemberCurrentTeamLabel = (email) => {
+      for (const dt of (activeProject.iso19650?.deliveryTeams || [])) {
+        const matchTask = (dt.taskTeams || []).find(tt => (tt.members || []).some(m => m.toLowerCase().trim() === email));
+        if (matchTask) return `${dt.name} · ${matchTask.name}`;
+        if ((dt.leadEmail || '').toLowerCase().trim() === email || (dt.members || []).some(m => m.toLowerCase().trim() === email)) {
+          return dt.name;
+        }
+      }
+      for (const rt of (activeProject.iso19650?.receiverTeams || [])) {
+        const matchTask = (rt.taskTeams || []).find(tt => (tt.members || []).some(m => m.toLowerCase().trim() === email));
+        if (matchTask) return `${rt.name} · ${matchTask.name}`;
+        if ((rt.leadEmail || '').toLowerCase().trim() === email || (rt.members || []).some(m => m.toLowerCase().trim() === email)) {
+          return rt.name;
+        }
+      }
+      return '';
+    };
 
     const listData = available.map(email => {
       const meta = getUserMetadata(email);
@@ -4047,7 +4257,8 @@
         email,
         name: meta.name || email.split('@')[0],
         company: meta.company || 'Sin Empresa',
-        cargo: meta.cargo || 'Colaborador'
+        cargo: meta.cargo || 'Colaborador',
+        currentTeamLabel: getMemberCurrentTeamLabel(email)
       };
     });
 
@@ -4069,6 +4280,7 @@
 
     listEl.innerHTML = filtered.map(m => {
       const initials = (m.name || m.email).slice(0, 2).toUpperCase();
+      const willMove = Boolean(m.currentTeamLabel);
       return `
         <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all">
           <div class="flex items-center gap-3 min-w-0 pr-2">
@@ -4079,11 +4291,12 @@
               <div class="font-bold text-xs text-slate-900 dark:text-white truncate">${escapeHtml(m.name)}</div>
               <div class="text-[10px] text-slate-400 font-mono truncate">${escapeHtml(m.email)}</div>
               <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">${escapeHtml(m.company)} • ${escapeHtml(m.cargo)}</div>
+              ${willMove ? `<div class="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5 truncate">Actualmente en: ${escapeHtml(m.currentTeamLabel)} (saldrá de allí)</div>` : ''}
             </div>
           </div>
-          <button onclick="confirmAddPickedMember('${m.email}')" class="shrink-0 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold uppercase tracking-wider shadow-sm transition-all cursor-pointer flex items-center gap-1">
-            <span class="material-symbols-outlined text-[14px]">add</span>
-            <span>Integrar</span>
+          <button onclick="confirmAddPickedMember('${m.email}')" class="shrink-0 px-3 py-1.5 rounded-xl ${willMove ? 'bg-amber-600 hover:bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-[11px] font-bold uppercase tracking-wider shadow-sm transition-all cursor-pointer flex items-center gap-1">
+            <span class="material-symbols-outlined text-[14px]">${willMove ? 'swap_horiz' : 'add'}</span>
+            <span>${willMove ? 'Mover aquí' : 'Integrar'}</span>
           </button>
         </div>
       `;
@@ -4112,7 +4325,9 @@
       activeProject.members.push(clean);
     }
 
+    let removedFrom = [];
     if (currentPickerTarget.type === 'delivery') {
+      removedFrom = removeUserFromOtherTeams(clean, { deliveryTeamId: currentPickerTarget.parentId });
       const dt = (activeProject.iso19650?.deliveryTeams || []).find(d => d.id === currentPickerTarget.parentId);
       if (dt) {
         if (!Array.isArray(dt.members)) dt.members = [];
@@ -4121,6 +4336,7 @@
         }
       }
     } else if (currentPickerTarget.type === 'receiver') {
+      removedFrom = removeUserFromOtherTeams(clean, { receiverTeamId: currentPickerTarget.parentId });
       const rt = (activeProject.iso19650?.receiverTeams || []).find(d => d.id === currentPickerTarget.parentId);
       if (rt) {
         if (!Array.isArray(rt.members)) rt.members = [];
@@ -4129,6 +4345,7 @@
         }
       }
     } else if (currentPickerTarget.type === 'deliveryTask') {
+      removedFrom = removeUserFromOtherTeams(clean, { deliveryTeamId: currentPickerTarget.parentId, deliveryTaskId: currentPickerTarget.taskId });
       const dt = (activeProject.iso19650?.deliveryTeams || []).find(d => d.id === currentPickerTarget.parentId);
       if (dt) {
         if (!Array.isArray(dt.members)) dt.members = [];
@@ -4144,6 +4361,7 @@
         }
       }
     } else if (currentPickerTarget.type === 'receiverTask') {
+      removedFrom = removeUserFromOtherTeams(clean, { receiverTeamId: currentPickerTarget.parentId, receiverTaskId: currentPickerTarget.taskId });
       const rt = (activeProject.iso19650?.receiverTeams || []).find(d => d.id === currentPickerTarget.parentId);
       if (rt) {
         if (!Array.isArray(rt.members)) rt.members = [];
@@ -4160,9 +4378,11 @@
       }
     }
 
+    syncBackToEquiposDeTarea();
     renderAllViews();
     syncTeams();
-    window.showToast(`${getUserRegisteredName(clean)} integrado con éxito.`, 'success');
+    const moveNote = removedFrom.length > 0 ? ` (retirado de ${removedFrom.join(', ')})` : '';
+    window.showToast(`${getUserRegisteredName(clean)} integrado con éxito${moveNote}.`, 'success');
     window.renderMemberPickerList();
   };
 
@@ -4558,6 +4778,7 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
       }
     });
 
+    let targetDeliveryId = editId;
     if (editId) {
       const dt = activeProject.iso19650.deliveryTeams.find(d => d.id === editId);
       if (dt) {
@@ -4565,10 +4786,18 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
         dt.leadEmail = leadEmail;
         dt.description = desc;
         dt.members = finalMembers;
+        // Limpiar miembros retirados de sus sub-equipos de tarea
+        const finalSet = new Set(finalMembers.map(m => m.toLowerCase().trim()));
+        (dt.taskTeams || []).forEach(tt => {
+          if (Array.isArray(tt.members)) {
+            tt.members = tt.members.filter(m => finalSet.has(String(m || '').toLowerCase().trim()));
+          }
+        });
       }
     } else {
+      targetDeliveryId = 'deliv-' + Date.now();
       const newDt = {
-        id: 'deliv-' + Date.now(),
+        id: targetDeliveryId,
         name: name,
         leadEmail: leadEmail,
         description: desc,
@@ -4578,6 +4807,12 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
       activeProject.iso19650.deliveryTeams.push(newDt);
     }
 
+    // Garantizar que ningún miembro permanezca en otro equipo anterior
+    finalMembers.forEach(m => {
+      removeUserFromOtherTeams(m, { deliveryTeamId: targetDeliveryId });
+    });
+
+    syncBackToEquiposDeTarea();
     window.closeModal('modal-delivery-team');
     renderAllViews();
     syncTeams();
@@ -4632,11 +4867,14 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
       return;
     }
 
-    dt.leadEmail = email.toLowerCase().trim();
-    if (!dt.members.includes(dt.leadEmail)) {
-      dt.members.push(dt.leadEmail);
+    removeUserFromOtherTeams(cleanLead, { deliveryTeamId: deliveryId });
+    dt.leadEmail = cleanLead;
+    if (!Array.isArray(dt.members)) dt.members = [];
+    if (!dt.members.map(m => String(m || '').toLowerCase().trim()).includes(cleanLead)) {
+      dt.members.push(cleanLead);
     }
 
+    syncBackToEquiposDeTarea();
     evaluatePermissions();
     renderAllViews();
     syncTeams();
@@ -4841,20 +5079,6 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
       }
     }
 
-    if (!Array.isArray(activeProject.members)) activeProject.members = [];
-    if (!activeProject.members.map(m => m.toLowerCase().trim()).includes(cleanEmail)) {
-      activeProject.members.push(cleanEmail);
-    }
-
-    // Remover al usuario de todos los equipos de tarea de entrega
-    deliveryTeams.forEach(dt => {
-      (dt.taskTeams || []).forEach(tt => {
-        if (Array.isArray(tt.members)) {
-          tt.members = tt.members.filter(m => m.toLowerCase().trim() !== cleanEmail);
-        }
-      });
-    });
-
     if (value && value.includes(':::')) {
       const branch = activeProject.iso19650?.memberBranches?.[cleanEmail];
       if (branch !== 'delivery') {
@@ -4862,9 +5086,17 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
         renderTeamsTab();
         return;
       }
+      if (!Array.isArray(activeProject.members)) activeProject.members = [];
+      if (!activeProject.members.map(m => m.toLowerCase().trim()).includes(cleanEmail)) {
+        activeProject.members.push(cleanEmail);
+      }
+
       const [delivId, taskId] = value.split(':::');
       const targetDt = deliveryTeams.find(d => d.id === delivId);
       if (targetDt) {
+        // Garantizar exclusividad: salir de cualquier otro equipo de entrega, receptor o tarea anterior
+        const removedFrom = removeUserFromOtherTeams(cleanEmail, { deliveryTeamId: delivId, deliveryTaskId: taskId });
+
         if (!Array.isArray(targetDt.members)) targetDt.members = [];
         if (!targetDt.members.map(m => m.toLowerCase().trim()).includes(cleanEmail)) {
           targetDt.members.push(cleanEmail);
@@ -4876,10 +5108,19 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
           if (!targetTt.members.map(m => m.toLowerCase().trim()).includes(cleanEmail)) {
             targetTt.members.push(cleanEmail);
           }
-          window.showToast(`${getUserRegisteredName(cleanEmail)} asignado a "${targetTt.name}" (${targetDt.name}).`, 'success');
+          const moveNote = removedFrom.length > 0 ? ` (retirado de ${removedFrom.join(', ')})` : '';
+          window.showToast(`${getUserRegisteredName(cleanEmail)} asignado a "${targetTt.name}" (${targetDt.name})${moveNote}.`, 'success');
         }
       }
     } else {
+      // Remover al usuario de todos los equipos de tarea de entrega
+      deliveryTeams.forEach(dt => {
+        (dt.taskTeams || []).forEach(tt => {
+          if (Array.isArray(tt.members)) {
+            tt.members = tt.members.filter(m => m.toLowerCase().trim() !== cleanEmail);
+          }
+        });
+      });
       window.showToast(`${getUserRegisteredName(cleanEmail)} desvinculado de equipos de tarea de entrega.`, 'info');
     }
 
@@ -5229,20 +5470,6 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
       }
     }
 
-    if (!Array.isArray(activeProject.members)) activeProject.members = [];
-    if (!activeProject.members.map(m => m.toLowerCase().trim()).includes(cleanEmail)) {
-      activeProject.members.push(cleanEmail);
-    }
-
-    // Remover al usuario de todos los equipos de tarea de receptor
-    receiverTeams.forEach(rt => {
-      (rt.taskTeams || []).forEach(tt => {
-        if (Array.isArray(tt.members)) {
-          tt.members = tt.members.filter(m => m.toLowerCase().trim() !== cleanEmail);
-        }
-      });
-    });
-
     if (value && value.includes(':::')) {
       const branch = activeProject.iso19650?.memberBranches?.[cleanEmail];
       if (branch !== 'receiver') {
@@ -5250,9 +5477,17 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
         renderReceiverTasksTab();
         return;
       }
+      if (!Array.isArray(activeProject.members)) activeProject.members = [];
+      if (!activeProject.members.map(m => m.toLowerCase().trim()).includes(cleanEmail)) {
+        activeProject.members.push(cleanEmail);
+      }
+
       const [recvId, taskId] = value.split(':::');
       const targetRt = receiverTeams.find(r => r.id === recvId);
       if (targetRt) {
+        // Garantizar exclusividad: salir de cualquier otro equipo receptor, de entrega o tarea anterior
+        const removedFrom = removeUserFromOtherTeams(cleanEmail, { receiverTeamId: recvId, receiverTaskId: taskId });
+
         if (!Array.isArray(targetRt.members)) targetRt.members = [];
         if (!targetRt.members.map(m => m.toLowerCase().trim()).includes(cleanEmail)) {
           targetRt.members.push(cleanEmail);
@@ -5264,13 +5499,23 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
           if (!targetTt.members.map(m => m.toLowerCase().trim()).includes(cleanEmail)) {
             targetTt.members.push(cleanEmail);
           }
-          window.showToast(`${getUserRegisteredName(cleanEmail)} asignado a "${targetTt.name}" (${targetRt.name}).`, 'success');
+          const moveNote = removedFrom.length > 0 ? ` (retirado de ${removedFrom.join(', ')})` : '';
+          window.showToast(`${getUserRegisteredName(cleanEmail)} asignado a "${targetTt.name}" (${targetRt.name})${moveNote}.`, 'success');
         }
       }
     } else {
+      // Remover al usuario de todos los equipos de tarea de receptor
+      receiverTeams.forEach(rt => {
+        (rt.taskTeams || []).forEach(tt => {
+          if (Array.isArray(tt.members)) {
+            tt.members = tt.members.filter(m => m.toLowerCase().trim() !== cleanEmail);
+          }
+        });
+      });
       window.showToast(`${getUserRegisteredName(cleanEmail)} desvinculado de tareas de obra / receptor.`, 'info');
     }
 
+    syncBackToEquiposDeTarea();
     renderAllViews();
     syncTeams();
   };
