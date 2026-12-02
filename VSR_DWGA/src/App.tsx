@@ -6,6 +6,7 @@ import { UserHeader } from './components/UserHeader'
 import DwgViewpointsPanel from './components/DwgViewpointsPanel'
 import SaveDwgViewModal, { ProjectMember } from './components/SaveDwgViewModal'
 import ShareDwgViewModal from './components/ShareDwgViewModal'
+import { IncidenciasPanelReact } from './components/IncidenciasPanelReact'
 
 // Error Boundary Component
 class ErrorBoundary extends Component<{ children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
@@ -186,10 +187,14 @@ const App: React.FC = () => {
   // Viewpoints & Right Panel State
   const rendererRef = useRef<DwgRendererHandle | null>(null)
   const pendingViewStateRef = useRef<Partial<DwgViewState> | null>(null)
-  const [isViewpointsOpen, setIsViewpointsOpen] = useState(true)
+  const [activeRightTab, setActiveRightTab] = useState<'viewpoints' | 'incidencias' | null>('viewpoints')
   const [rightPanelWidth, setRightPanelWidth] = useState(() => {
     const saved = localStorage.getItem('vsr_dwga_right_panel_width');
     return saved ? Math.min(Math.max(parseInt(saved, 10), 280), 560) : 340;
+  })
+  const [incidenciasPanelWidth, setIncidenciasPanelWidth] = useState(() => {
+    const saved = localStorage.getItem('vsr_dwga_incidencias_panel_width');
+    return saved ? Math.min(Math.max(parseInt(saved, 10), 420), 960) : 680;
   })
   const [isResizingRight, setIsResizingRight] = useState(false)
   const [savedViewpoints, setSavedViewpoints] = useState<DwgViewpointData[]>([])
@@ -215,6 +220,30 @@ const App: React.FC = () => {
     return params.get('project') || params.get('driveFolderName') || 'general'
   }, [])
 
+  const currentCompanyId = React.useMemo(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('empresa') || ''
+  }, [])
+
+  const currentDriveFolderName = React.useMemo(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('driveFolderName') || ''
+  }, [])
+
+  const [incidenciasCount, setIncidenciasCount] = useState<number>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const proj = params.get('project') || params.get('driveFolderName') || 'general'
+      const comp = params.get('empresa') || ''
+      const raw = localStorage.getItem(`nora_incidents_${comp}_${proj}`)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) return parsed.length
+      }
+    } catch {}
+    return 0
+  })
+
   // Right Panel Resizing Logic
   const startResizingRight = useCallback((e: React.MouseEvent | React.TouchEvent) => {
     e.preventDefault();
@@ -226,9 +255,15 @@ const App: React.FC = () => {
     const handleMove = (e: MouseEvent | TouchEvent) => {
       const clientX = 'touches' in e ? e.touches[0]?.clientX : e.clientX;
       if (typeof clientX !== 'number') return;
-      const newWidth = Math.min(Math.max(window.innerWidth - clientX, 280), 560);
-      setRightPanelWidth(newWidth);
-      localStorage.setItem('vsr_dwga_right_panel_width', String(newWidth));
+      if (activeRightTab === 'incidencias') {
+        const newWidth = Math.min(Math.max(window.innerWidth - clientX, 420), Math.min(960, window.innerWidth - 120));
+        setIncidenciasPanelWidth(newWidth);
+        localStorage.setItem('vsr_dwga_incidencias_panel_width', String(newWidth));
+      } else {
+        const newWidth = Math.min(Math.max(window.innerWidth - clientX, 280), 560);
+        setRightPanelWidth(newWidth);
+        localStorage.setItem('vsr_dwga_right_panel_width', String(newWidth));
+      }
     };
     const handleUp = () => setIsResizingRight(false);
     window.addEventListener('mousemove', handleMove);
@@ -241,7 +276,7 @@ const App: React.FC = () => {
       window.removeEventListener('touchmove', handleMove);
       window.removeEventListener('touchend', handleUp);
     };
-  }, [isResizingRight]);
+  }, [isResizingRight, activeRightTab]);
 
   // Sidebar Resizing Logic
   const [sidebarWidth, setSidebarWidth] = useState(() => {
@@ -281,12 +316,14 @@ const App: React.FC = () => {
     };
   }, [isResizing, resize, stopResizing]);
 
-  // Sync dark mode with HTML element
+  // Sync dark mode with HTML and body elements (incidencias.css uses body.dark-mode)
   React.useEffect(() => {
     if (isDarkMode) {
       document.documentElement.classList.add('dark')
+      document.body.classList.add('dark-mode')
     } else {
       document.documentElement.classList.remove('dark')
+      document.body.classList.remove('dark-mode')
     }
   }, [isDarkMode])
 
@@ -555,10 +592,63 @@ const App: React.FC = () => {
       console.warn('[VSR_DWGA] Error cargando vistas locales:', err)
     }
 
+    // 3. Extract DWG viewpoints attached to project incidents (Documentation + Chat)
+    try {
+      const incidentKey = `nora_incidents_${currentCompanyId}_${currentProjectId}`
+      const incRaw = localStorage.getItem(incidentKey)
+      if (incRaw) {
+        const issues = JSON.parse(incRaw)
+        if (Array.isArray(issues)) {
+          setIncidenciasCount(issues.length)
+          const existingIds = new Set(loaded.map(v => v.id))
+          const collectFromAttachment = (att: any, issue: any) => {
+            if (!att || att.type !== 'bim_view' || !att.viewpointData) return
+            const vp = att.viewpointData
+            if (vp.type !== '2d_dwg' && !vp.dwgState) return
+            const vpId = vp.id || `vp_dwg_inc_${issue.id}_${att.id || Math.random().toString(36).slice(2, 6)}`
+            if (existingIds.has(vpId)) return
+            existingIds.add(vpId)
+            const participants = [
+              issue.authorEmail,
+              issue.responsableEmail,
+              issue.revisorEmail,
+              issue.assignedToEmail,
+              ...(Array.isArray(vp.sharedWith) ? vp.sharedWith : [])
+            ].filter(Boolean).map((e: any) => String(e).trim().toLowerCase())
+            const uniqueShared = Array.from(new Set(participants))
+            loaded.push({
+              ...vp,
+              id: vpId,
+              type: '2d_dwg',
+              projectId: vp.projectId || currentProjectId,
+              status: 'COMPARTIDO',
+              sharedWith: uniqueShared,
+              sharedAccess: uniqueShared.map(email => ({ userId: email, permission: 'view' })),
+              previewImage: vp.previewImage || att.thumbnail || ''
+            })
+          }
+          issues.forEach((issue: any) => {
+            if (Array.isArray(issue?.attachments)) {
+              issue.attachments.forEach((att: any) => collectFromAttachment(att, issue))
+            }
+            if (Array.isArray(issue?.comments)) {
+              issue.comments.forEach((c: any) => {
+                if (Array.isArray(c?.attachments)) {
+                  c.attachments.forEach((att: any) => collectFromAttachment(att, issue))
+                }
+              })
+            }
+          })
+        }
+      }
+    } catch (err) {
+      console.warn('[VSR_DWGA] Error extrayendo vistas DWG de incidencias:', err)
+    }
+
     loaded.sort((a, b) => (b.date || 0) - (a.date || 0))
     setSavedViewpoints(loaded)
     setIsLoadingViewpoints(false)
-  }, [currentUser, currentProjectId])
+  }, [currentUser, currentProjectId, currentCompanyId])
 
   useEffect(() => {
     loadCloudViewpoints()
@@ -618,7 +708,7 @@ const App: React.FC = () => {
     const updated = [newVp, ...savedViewpoints.filter(v => v.id !== id)]
     setSavedViewpoints(updated)
     setActiveViewpointId(id)
-    setIsViewpointsOpen(true)
+    setActiveRightTab('viewpoints')
     try {
       localStorage.setItem(`nora_dwg_viewpoints_${currentProjectId}`, JSON.stringify(updated))
     } catch {}
@@ -730,6 +820,122 @@ const App: React.FC = () => {
     }
   }, [savedViewpoints, currentUser, currentProjectId])
 
+  // --- Incidencias Integration Callbacks ---
+  const captureCurrentViewForIssue = useCallback(() => {
+    const captured = rendererRef.current?.captureViewState()
+    const thumbnail = rendererRef.current?.captureSnapshot() || ''
+    const userEmail = currentUser?.email || currentUser?.username || currentUser?.userAccount || 'usuario@norabim.com'
+    const drawingTitle = selectedRepoFile?.name || file?.name || 'Plano DWG'
+    const layoutLabel = captured?.layout || 'Modelo'
+
+    const currentViewpoint: DwgViewpointData = {
+      id: `vp_dwg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      userId: userEmail,
+      projectId: currentProjectId,
+      title: `Vista DWG: ${drawingTitle}`,
+      description: `Espacio ${layoutLabel}${captured?.annotations?.length ? ` · ${captured.annotations.length} anotaciones` : ''}`,
+      category: 'General',
+      tags: ['2D', 'DWG', 'Incidencia'],
+      date: Date.now(),
+      type: '2d_dwg',
+      previewImage: thumbnail,
+      sharedWith: [],
+      sharedAccess: [],
+      status: 'EN_PROGRESO',
+      camera: {
+        position: captured?.cameraPosition || [0, 0, 100],
+        target: captured?.controlsTarget || [0, 0, 0],
+        projection: 'Orthographic'
+      },
+      dwgState: {
+        drawingName: drawingTitle,
+        filename: selectedRepoFile?.filename || file?.name,
+        fileId: selectedRepoFile?.fileId,
+        folder: selectedRepoFile?.folder,
+        layout: layoutLabel,
+        cameraPosition: captured?.cameraPosition || [0, 0, 100],
+        controlsTarget: captured?.controlsTarget || [0, 0, 0],
+        zoom: captured?.zoom ?? 1,
+        frustumHeight: captured?.frustumHeight ?? 100,
+        layerVisibility: captured?.layerVisibility || {},
+        calibration: captured?.calibration || null,
+        dimensions: captured?.dimensions || [],
+        areas: captured?.areas || [],
+        annotations: captured?.annotations || []
+      }
+    }
+
+    return {
+      name: currentViewpoint.title,
+      thumbnail,
+      viewpointData: currentViewpoint
+    }
+  }, [currentUser, currentProjectId, selectedRepoFile, file])
+
+  const getSavedViewsForIssue = useCallback(() => {
+    let list = savedViewpoints
+    if (!list || list.length === 0) {
+      try {
+        const raw = localStorage.getItem(`nora_dwg_viewpoints_${currentProjectId}`)
+        if (raw) list = JSON.parse(raw)
+      } catch {}
+    }
+    return (list || []).map(vp => ({
+      id: vp.id,
+      title: vp.title || (vp as any).name || 'Vista DWG',
+      previewImage: vp.previewImage || (vp as any).thumbnail || '',
+      viewpointData: vp
+    }))
+  }, [savedViewpoints, currentProjectId])
+
+  const handleRestoreViewpointFromIssue = useCallback(async (viewpointData: any) => {
+    if (!viewpointData) return
+    await handleApplyViewpoint(viewpointData)
+  }, [handleApplyViewpoint])
+
+  const handleShareViewpointFromIssue = useCallback(async (viewpointData: any, memberEmails: string[]) => {
+    if (!viewpointData) return
+    const vpId = viewpointData.id || `vp_dwg_${Date.now()}`
+    const userEmail = (currentUser?.email || currentUser?.username || currentUser?.userAccount || 'usuario@norabim.com').toLowerCase().trim()
+    const cleanEmails = Array.from(
+      new Set([...(viewpointData.sharedWith || []), ...(memberEmails || [])].map(e => String(e).toLowerCase().trim()).filter(Boolean))
+    )
+
+    const updatedVp: DwgViewpointData = {
+      ...viewpointData,
+      id: vpId,
+      type: '2d_dwg',
+      userId: viewpointData.userId || userEmail,
+      projectId: viewpointData.projectId || currentProjectId,
+      status: 'COMPARTIDO',
+      sharedWith: cleanEmails,
+      sharedAccess: cleanEmails.map(email => ({ userId: email, permission: 'view' }))
+    }
+
+    setSavedViewpoints(prev => {
+      const exists = prev.some(v => v.id === vpId)
+      const next = exists ? prev.map(v => v.id === vpId ? updatedVp : v) : [updatedVp, ...prev]
+      try {
+        localStorage.setItem(`nora_dwg_viewpoints_${currentProjectId}`, JSON.stringify(next))
+      } catch {}
+      return next
+    })
+
+    try {
+      await fetch(VIEWPOINTS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'save',
+          data: updatedVp,
+          requesterUserId: userEmail
+        })
+      })
+    } catch (e) {
+      console.warn('[VSR_DWGA] Error compartiendo vista desde incidencia:', e)
+    }
+  }, [currentUser, currentProjectId])
+
   // Auto-load viewpoint from URL (?viewpointId=...) or pending localStorage
   useEffect(() => {
     if (repoFiles.length === 0 || (window as any)._autoLoadedDwgViewpoint) return
@@ -741,7 +947,7 @@ const App: React.FC = () => {
         if (pendingVp && pendingVp.dwgState) {
           (window as any)._autoLoadedDwgViewpoint = true
           ;(window as any)._autoLoadedFile = true
-          setIsViewpointsOpen(true)
+          setActiveRightTab('viewpoints')
           handleApplyViewpoint(pendingVp)
           return
         }
@@ -756,7 +962,7 @@ const App: React.FC = () => {
         if (matchVp) {
           (window as any)._autoLoadedDwgViewpoint = true
           ;(window as any)._autoLoadedFile = true
-          setIsViewpointsOpen(true)
+          setActiveRightTab('viewpoints')
           handleApplyViewpoint(matchVp)
         }
       }
@@ -983,9 +1189,9 @@ const App: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setIsViewpointsOpen(prev => !prev)}
+              onClick={() => setActiveRightTab(prev => prev === 'viewpoints' ? null : 'viewpoints')}
               className={`h-8 px-2.5 rounded-lg transition flex items-center gap-1.5 text-[11px] font-bold shadow-sm border ${
-                isViewpointsOpen
+                activeRightTab === 'viewpoints'
                   ? 'bg-sky-600 border-sky-600 text-white hover:bg-sky-700'
                   : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
@@ -995,9 +1201,30 @@ const App: React.FC = () => {
               <span>Vistas</span>
               {savedViewpoints.length > 0 && (
                 <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold leading-none ${
-                  isViewpointsOpen ? 'bg-white/25 text-white' : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                  activeRightTab === 'viewpoints' ? 'bg-white/25 text-white' : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
                 }`}>
                   {savedViewpoints.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveRightTab(prev => prev === 'incidencias' ? null : 'incidencias')}
+              className={`h-8 px-2.5 rounded-lg transition flex items-center gap-1.5 text-[11px] font-bold shadow-sm border ${
+                activeRightTab === 'incidencias'
+                  ? 'bg-amber-500 border-amber-500 text-white hover:bg-amber-600'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title="Mostrar u ocultar panel de incidencias"
+            >
+              <i className="fa-solid fa-triangle-exclamation text-xs"></i>
+              <span>Incidencias</span>
+              {incidenciasCount > 0 && (
+                <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold leading-none ${
+                  activeRightTab === 'incidencias' ? 'bg-white/25 text-white' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                }`}>
+                  {incidenciasCount}
                 </span>
               )}
             </button>
@@ -1069,8 +1296,8 @@ const App: React.FC = () => {
           </div>
 
           <DwgViewpointsPanel
-            isOpen={isViewpointsOpen}
-            onClose={() => setIsViewpointsOpen(false)}
+            isOpen={activeRightTab === 'viewpoints'}
+            onClose={() => setActiveRightTab(null)}
             viewpoints={savedViewpoints}
             activeViewpointId={activeViewpointId}
             onApplyViewpoint={handleApplyViewpoint}
@@ -1081,7 +1308,28 @@ const App: React.FC = () => {
             isLoading={isLoadingViewpoints}
             onRefresh={loadCloudViewpoints}
             hasActiveDrawing={Boolean(file)}
+            onSwitchToIncidencias={() => setActiveRightTab('incidencias')}
+            incidenciasCount={incidenciasCount}
             width={rightPanelWidth}
+            onStartResizing={startResizingRight}
+            isResizing={isResizingRight}
+          />
+
+          <IncidenciasPanelReact
+            isOpen={activeRightTab === 'incidencias'}
+            onClose={() => setActiveRightTab(null)}
+            onSwitchToViewpoints={() => setActiveRightTab('viewpoints')}
+            viewpointsCount={savedViewpoints.length}
+            projectId={currentProjectId}
+            companyId={currentCompanyId}
+            driveFolderName={currentDriveFolderName}
+            currentUser={currentUser}
+            onCountsUpdate={(count) => setIncidenciasCount(count)}
+            captureCurrentView={captureCurrentViewForIssue}
+            getSavedViews={getSavedViewsForIssue}
+            onRestoreViewpoint={handleRestoreViewpointFromIssue}
+            onShareViewpoint={handleShareViewpointFromIssue}
+            width={incidenciasPanelWidth}
             onStartResizing={startResizingRight}
             isResizing={isResizingRight}
           />

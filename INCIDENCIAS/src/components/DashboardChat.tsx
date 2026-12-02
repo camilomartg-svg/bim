@@ -27,7 +27,7 @@ import { saveIssue, getProjectAndCompany } from '../services/firebaseService';
 import { VoiceRecorder } from '../utils/audioRecorderUtils';
 import { DriveAudioPlayer, DriveImagePreview, DriveVideoPlayer, registerLocalMediaBlob } from './DriveMediaPreview';
 import { mergeCommentsList, getCachedIncidents } from '../services/driveIncidentsService';
-import { isPdf2DViewAttachment, openAttachmentInAppropriateViewer } from '../utils/viewpointUtils';
+import { getViewAttachmentKind, openAttachmentInAppropriateViewer } from '../utils/viewpointUtils';
 
 const RCD_MATERIALS = [
   { material: "Acero", density: 7800 },
@@ -1830,7 +1830,9 @@ ${textTrimmed ? `\n• **Sustento / Observaciones**: ${textTrimmed}` : ''}`;
 
                               const isBimView = att.category === 'bim_view' || !!(att as any).viewpointData;
                               if (isBimView) {
-                                const is2DPdf = isPdf2DViewAttachment(att);
+                                const viewKind = getViewAttachmentKind(att);
+                                const is2DDwg = viewKind === 'dwg';
+                                const is2DPdf = viewKind === 'pdf';
                                 return (
                                   <button
                                     key={att.id || att.name}
@@ -1841,18 +1843,20 @@ ${textTrimmed ? `\n• **Sustento / Observaciones**: ${textTrimmed}` : ''}`;
                                     }}
                                     className={cn(
                                       "flex items-center gap-3 p-3.5 rounded-2xl border transition-all duration-300 group/att text-left cursor-pointer",
-                                      is2DPdf
-                                        ? (isMe ? "bg-sky-500/15 border-sky-500/30 hover:bg-sky-500/25 text-white" : "bg-sky-500/10 border-sky-500/20 hover:bg-sky-500/15 text-slate-100")
-                                        : (isMe ? "bg-amber-500/15 border-amber-500/30 hover:bg-amber-500/25 text-white" : "bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/15 text-slate-100")
+                                      is2DDwg
+                                        ? (isMe ? "bg-emerald-500/15 border-emerald-500/30 hover:bg-emerald-500/25 text-white" : "bg-emerald-500/10 border-emerald-500/20 hover:bg-emerald-500/15 text-slate-100")
+                                        : is2DPdf
+                                          ? (isMe ? "bg-sky-500/15 border-sky-500/30 hover:bg-sky-500/25 text-white" : "bg-sky-500/10 border-sky-500/20 hover:bg-sky-500/15 text-slate-100")
+                                          : (isMe ? "bg-amber-500/15 border-amber-500/30 hover:bg-amber-500/25 text-white" : "bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/15 text-slate-100")
                                     )}
                                   >
-                                    <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-md group-hover/att:scale-105 transition-transform", is2DPdf ? "bg-sky-500/20 text-sky-400" : "bg-amber-500/20 text-amber-400")}>
-                                      {is2DPdf ? <FileText className="w-4 h-4" /> : <Box className="w-4 h-4" />}
+                                    <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-md group-hover/att:scale-105 transition-transform", is2DDwg ? "bg-emerald-500/20 text-emerald-400" : is2DPdf ? "bg-sky-500/20 text-sky-400" : "bg-amber-500/20 text-amber-400")}>
+                                      {is2DDwg || is2DPdf ? <FileText className="w-4 h-4" /> : <Box className="w-4 h-4" />}
                                     </div>
                                     <div className="flex flex-col overflow-hidden text-left flex-1">
                                       <span className={cn("text-[11px] font-black truncate tracking-tight", isMe ? "text-white" : "text-slate-100")}>{att.name}</span>
-                                      <span className={cn("text-[8px] font-bold uppercase tracking-widest mt-0.5 flex items-center gap-1", is2DPdf ? "text-sky-400" : "text-amber-500")}>
-                                        <span>{is2DPdf ? "📄 Vista 2D PDF • Clic para abrir en Visor PDF" : "🎯 Vista 3D BIM • Clic para aplicar"}</span>
+                                      <span className={cn("text-[8px] font-bold uppercase tracking-widest mt-0.5 flex items-center gap-1", is2DDwg ? "text-emerald-400" : is2DPdf ? "text-sky-400" : "text-amber-500")}>
+                                        <span>{is2DDwg ? "📐 Vista 2D DWG • Clic para abrir en Visor DWG" : is2DPdf ? "📄 Vista 2D PDF • Clic para abrir en Visor PDF" : "🎯 Vista 3D BIM • Clic para aplicar"}</span>
                                       </span>
                                     </div>
                                   </button>

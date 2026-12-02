@@ -1,6 +1,32 @@
+@import './src/incidencias.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --primary-color: #000000;
+  --secondary-color: #f4f4f5;
+  --bg-white: #ffffff;
+  --bg-light-gray: #f4f4f5;
+  --bg-darker: #ecece8;
+  --text-black: #111827;
+  --text-med-gray: #9ca3af;
+  --text-dark-gray: #4b5563;
+  --border-color: #e5e7eb;
+}
+
+.dark,
+body.dark-mode {
+  --primary-color: #ffffff;
+  --secondary-color: #1b2124;
+  --bg-white: #111517;
+  --bg-light-gray: #1b2124;
+  --bg-darker: #0d1012;
+  --text-black: #ffffff;
+  --text-med-gray: #a4aba7;
+  --text-dark-gray: #e4e8e6;
+  --border-color: #2d3538;
+}
 
 @layer utilities {
   .no-scrollbar::-webkit-scrollbar { display: none; }

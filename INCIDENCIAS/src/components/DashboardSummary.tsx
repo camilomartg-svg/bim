@@ -19,7 +19,7 @@ import { es } from 'date-fns/locale';
 import { isMedicionAlertActive, isEficaciaAlertActive } from '../utils/followUpUtils';
 import { getAuthenticatedDriveUrl } from '../utils/googleDriveUtils';
 import { DriveAudioPlayer } from './DriveMediaPreview';
-import { isPdf2DViewAttachment, openAttachmentInAppropriateViewer } from '../utils/viewpointUtils';
+import { getViewAttachmentKind, getParentViewerKind, openAttachmentInAppropriateViewer } from '../utils/viewpointUtils';
 
 interface DashboardSummaryProps {
   onSelectIssue: (issue: Issue) => void;
@@ -62,15 +62,10 @@ export default function DashboardSummary({ onSelectIssue, onOpenReport, selected
 
   const handleOpenBimView = (att: Attachment, issueTarget: Issue) => {
     const vpData = (att as any).viewpointData;
-    const is2DPdf = isPdf2DViewAttachment(att);
+    const viewKind = getViewAttachmentKind(att);
     if (window.parent && window.parent !== window) {
-      const ref = String(document.referrer || '').toLowerCase();
-      const parentIsPdfViewer = ref.includes('vsr_pdf');
-      const parentIs3DViewer = ref.includes('vsr_ifc');
-      const compatibleWithParent =
-        (is2DPdf && parentIsPdfViewer) ||
-        (!is2DPdf && parentIs3DViewer) ||
-        (!parentIsPdfViewer && !parentIs3DViewer);
+      const parentKind = getParentViewerKind();
+      const compatibleWithParent = parentKind === null || parentKind === viewKind;
       if (compatibleWithParent) {
         try {
           window.parent.postMessage({
@@ -1248,7 +1243,9 @@ export default function DashboardSummary({ onSelectIssue, onOpenReport, selected
                                   <div className="space-y-2.5">
                                     {issue.attachments?.map((att, idx) => {
                                       const isBimView = att.category === 'bim_view' || !!(att as any).viewpointData;
-                                      const is2DPdf = isBimView && isPdf2DViewAttachment(att);
+                                      const viewKind = isBimView ? getViewAttachmentKind(att) : null;
+                                      const is2DDwg = viewKind === 'dwg';
+                                      const is2DPdf = viewKind === 'pdf';
                                       const isVid = att.category === 'video' || att.type?.includes('video') || att.name?.toLowerCase().endsWith('.mp4') || att.name?.toLowerCase().endsWith('.mov');
                                       const isAud = att.category === 'audio' || att.type?.includes('audio') || att.name?.toLowerCase().endsWith('.webm') || att.name?.toLowerCase().endsWith('.m4a') || att.name?.toLowerCase().endsWith('.mp3');
                                       const isBlob = att.url?.startsWith('blob:');
@@ -1261,8 +1258,8 @@ export default function DashboardSummary({ onSelectIssue, onOpenReport, selected
                                         <div key={`${att.id || att.name || idx}-${idx}`} className="p-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl hover:border-slate-400 dark:hover:border-slate-700 group transition-all shadow-sm flex flex-col gap-2">
                                           <div className="flex items-center justify-between gap-2">
                                             <div className="flex items-center gap-3 overflow-hidden flex-1">
-                                              <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center shrink-0", is2DPdf ? "bg-sky-500/10 text-sky-500" : isBimView ? "bg-amber-500/10 text-amber-500" : "bg-slate-100 dark:bg-slate-950 text-slate-400 dark:text-slate-600")}>
-                                                {is2DPdf ? <FileIcon className="w-4 h-4 text-sky-500" /> : isBimView ? <Box className="w-4 h-4 text-amber-500" /> : att.type?.includes('image') ? <ImageIcon className="w-3.5 h-3.5 text-emerald-500" /> : isVid ? <Video className="w-3.5 h-3.5 text-purple-500" /> : isAud ? <Mic className="w-3.5 h-3.5 text-amber-500" /> : <FileIcon className="w-3.5 h-3.5" />}
+                                              <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center shrink-0", is2DDwg ? "bg-emerald-500/10 text-emerald-500" : is2DPdf ? "bg-sky-500/10 text-sky-500" : isBimView ? "bg-amber-500/10 text-amber-500" : "bg-slate-100 dark:bg-slate-950 text-slate-400 dark:text-slate-600")}>
+                                                {is2DDwg ? <FileIcon className="w-4 h-4 text-emerald-500" /> : is2DPdf ? <FileIcon className="w-4 h-4 text-sky-500" /> : isBimView ? <Box className="w-4 h-4 text-amber-500" /> : att.type?.includes('image') ? <ImageIcon className="w-3.5 h-3.5 text-emerald-500" /> : isVid ? <Video className="w-3.5 h-3.5 text-purple-500" /> : isAud ? <Mic className="w-3.5 h-3.5 text-amber-500" /> : <FileIcon className="w-3.5 h-3.5" />}
                                               </div>
                                               {isBimView ? (
                                                 <button
@@ -1271,7 +1268,7 @@ export default function DashboardSummary({ onSelectIssue, onOpenReport, selected
                                                     e.stopPropagation();
                                                     handleOpenBimView(att, issue);
                                                   }}
-                                                  className={cn("text-[11px] truncate font-bold hover:underline transition-colors uppercase tracking-tight text-left flex items-center gap-1.5", is2DPdf ? "text-sky-600 dark:text-sky-400" : "text-amber-600 dark:text-amber-400")}
+                                                  className={cn("text-[11px] truncate font-bold hover:underline transition-colors uppercase tracking-tight text-left flex items-center gap-1.5", is2DDwg ? "text-emerald-600 dark:text-emerald-400" : is2DPdf ? "text-sky-600 dark:text-sky-400" : "text-amber-600 dark:text-amber-400")}
                                                 >
                                                   <span>{att.name}</span>
                                                 </button>
@@ -1293,11 +1290,11 @@ export default function DashboardSummary({ onSelectIssue, onOpenReport, selected
                                                   e.stopPropagation();
                                                   handleOpenBimView(att, issue);
                                                 }}
-                                                className={cn("px-2.5 py-1 rounded-lg text-white text-[10px] font-bold flex items-center gap-1 shadow-sm transition-all shrink-0 cursor-pointer", is2DPdf ? "bg-sky-600 hover:bg-sky-700" : "bg-amber-500 hover:bg-amber-600")}
-                                                title={is2DPdf ? "Abrir vista 2D en Visor PDF" : "Ver vista 3D"}
+                                                className={cn("px-2.5 py-1 rounded-lg text-white text-[10px] font-bold flex items-center gap-1 shadow-sm transition-all shrink-0 cursor-pointer", is2DDwg ? "bg-emerald-600 hover:bg-emerald-700" : is2DPdf ? "bg-sky-600 hover:bg-sky-700" : "bg-amber-500 hover:bg-amber-600")}
+                                                title={is2DDwg ? "Abrir vista 2D en Visor DWG" : is2DPdf ? "Abrir vista 2D en Visor PDF" : "Ver vista 3D"}
                                               >
-                                                {is2DPdf ? <FileIcon className="w-3 h-3" /> : <Box className="w-3 h-3" />}
-                                                <span>{is2DPdf ? "Ver PDF" : "Ver 3D"}</span>
+                                                {is2DDwg || is2DPdf ? <FileIcon className="w-3 h-3" /> : <Box className="w-3 h-3" />}
+                                                <span>{is2DDwg ? "Ver DWG" : is2DPdf ? "Ver PDF" : "Ver 3D"}</span>
                                               </button>
                                             ) : canOpen ? (
                                               <a href={effectiveUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors" title="Abrir archivo en pestaña nueva">
@@ -1440,21 +1437,23 @@ export default function DashboardSummary({ onSelectIssue, onOpenReport, selected
         )}
       </div>
 
-      {/* Modal Vista BIM (3D o 2D PDF) */}
+      {/* Modal Vista BIM (3D, 2D PDF o 2D DWG) */}
       {previewBimView && (() => {
-        const isPreview2DPdf = isPdf2DViewAttachment(previewBimView.att);
+        const previewKind = getViewAttachmentKind(previewBimView.att);
+        const isPreview2DDwg = previewKind === 'dwg';
+        const isPreview2DPdf = previewKind === 'pdf';
         return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[2rem] w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
             <div className="flex items-center justify-between p-5 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3">
-                <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center font-black", isPreview2DPdf ? "bg-sky-500/10 text-sky-500" : "bg-amber-500/10 text-amber-500")}>
-                  {isPreview2DPdf ? <FileIcon className="w-5 h-5" /> : <Box className="w-5 h-5" />}
+                <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center font-black", isPreview2DDwg ? "bg-emerald-500/10 text-emerald-500" : isPreview2DPdf ? "bg-sky-500/10 text-sky-500" : "bg-amber-500/10 text-amber-500")}>
+                  {isPreview2DDwg || isPreview2DPdf ? <FileIcon className="w-5 h-5" /> : <Box className="w-5 h-5" />}
                 </div>
                 <div>
                   <h3 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight">{previewBimView.att.name}</h3>
-                  <span className={cn("text-[10px] font-bold uppercase tracking-wider", isPreview2DPdf ? "text-sky-500" : "text-amber-500")}>
-                    {isPreview2DPdf ? "VISTA 2D DE PLANO PDF" : "VISTA 3D DEL MODELO BIM"}
+                  <span className={cn("text-[10px] font-bold uppercase tracking-wider", isPreview2DDwg ? "text-emerald-500" : isPreview2DPdf ? "text-sky-500" : "text-amber-500")}>
+                    {isPreview2DDwg ? "VISTA 2D DE PLANO DWG" : isPreview2DPdf ? "VISTA 2D DE PLANO PDF" : "VISTA 3D DEL MODELO BIM"}
                   </span>
                 </div>
               </div>
@@ -1472,7 +1471,7 @@ export default function DashboardSummary({ onSelectIssue, onOpenReport, selected
                 <img src={previewBimView.att.url} alt={previewBimView.att.name} className="max-h-[50vh] w-auto object-contain rounded-xl shadow-lg border border-slate-800" />
               ) : (
                 <div className="py-12 flex flex-col items-center text-slate-500">
-                  {isPreview2DPdf ? <FileIcon className="w-16 h-16 text-sky-500/50 mb-3" /> : <Box className="w-16 h-16 text-amber-500/50 mb-3" />}
+                  {isPreview2DDwg ? <FileIcon className="w-16 h-16 text-emerald-500/50 mb-3" /> : isPreview2DPdf ? <FileIcon className="w-16 h-16 text-sky-500/50 mb-3" /> : <Box className="w-16 h-16 text-amber-500/50 mb-3" />}
                   <span className="text-xs font-bold uppercase">Sin captura previa disponible</span>
                 </div>
               )}
@@ -1496,10 +1495,10 @@ export default function DashboardSummary({ onSelectIssue, onOpenReport, selected
                   openAttachmentInAppropriateViewer(previewBimView.att, cId, pId);
                   setPreviewBimView(null);
                 }}
-                className={cn("px-6 py-2.5 rounded-xl text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all cursor-pointer", isPreview2DPdf ? "bg-sky-600 hover:bg-sky-700" : "bg-amber-500 hover:bg-amber-600")}
+                className={cn("px-6 py-2.5 rounded-xl text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all cursor-pointer", isPreview2DDwg ? "bg-emerald-600 hover:bg-emerald-700" : isPreview2DPdf ? "bg-sky-600 hover:bg-sky-700" : "bg-amber-500 hover:bg-amber-600")}
               >
-                {isPreview2DPdf ? <FileIcon className="w-4 h-4" /> : <Box className="w-4 h-4" />}
-                {isPreview2DPdf ? "Abrir en Visor PDF" : "Aplicar en Visor 3D"}
+                {isPreview2DDwg || isPreview2DPdf ? <FileIcon className="w-4 h-4" /> : <Box className="w-4 h-4" />}
+                {isPreview2DDwg ? "Abrir en Visor DWG" : isPreview2DPdf ? "Abrir en Visor PDF" : "Aplicar en Visor 3D"}
               </button>
             </div>
           </div>

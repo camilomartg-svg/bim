@@ -21,7 +21,7 @@ import { uploadFileToDrive, getAuthenticatedDriveUrl } from '../utils/googleDriv
 import { DriveAudioPlayer, DriveVideoPlayer } from './DriveMediaPreview';
 import { IssueTypeScope } from '../utils/userScope';
 import AssigneeSelectorModal from './AssigneeSelectorModal';
-import { isPdf2DViewAttachment, openAttachmentInAppropriateViewer } from '../utils/viewpointUtils';
+import { getViewAttachmentKind, getParentViewerKind, openAttachmentInAppropriateViewer } from '../utils/viewpointUtils';
 
 interface IssueDetailProps {
   isSuspended?: boolean;
@@ -60,15 +60,10 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
 
   const handleOpenBimView = (att: Attachment) => {
     const vpData = (att as any).viewpointData;
-    const is2DPdf = isPdf2DViewAttachment(att);
+    const viewKind = getViewAttachmentKind(att);
     if (window.parent && window.parent !== window) {
-      const ref = String(document.referrer || '').toLowerCase();
-      const parentIsPdfViewer = ref.includes('vsr_pdf');
-      const parentIs3DViewer = ref.includes('vsr_ifc');
-      const compatibleWithParent =
-        (is2DPdf && parentIsPdfViewer) ||
-        (!is2DPdf && parentIs3DViewer) ||
-        (!parentIsPdfViewer && !parentIs3DViewer);
+      const parentKind = getParentViewerKind();
+      const compatibleWithParent = parentKind === null || parentKind === viewKind;
       if (compatibleWithParent) {
         window.parent.postMessage({
           type: 'NORA_APPLY_VIEWPOINT',
@@ -2143,43 +2138,55 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
                 </div>
                 
                   {/* Image Previews Section */}
-                  {/* BIM Views Section (3D Models & 2D PDF Plans) */}
+                  {/* BIM Views Section (3D Models, 2D PDF & 2D DWG Plans) */}
                   {(() => {
                     const bimViews = issue.attachments?.filter(a => a.category === 'bim_view' || !!(a as any).viewpointData) || [];
                     if (bimViews.length === 0) return null;
-                    const has2D = bimViews.some(a => isPdf2DViewAttachment(a));
-                    const has3D = bimViews.some(a => !isPdf2DViewAttachment(a));
-                    const sectionTitle = has2D && has3D ? 'Vistas BIM 3D y Planos 2D PDF' : has2D ? 'Vistas 2D de Planos PDF' : 'Vistas 3D del Modelo BIM';
+                    const kinds = new Set(bimViews.map(a => getViewAttachmentKind(a)));
+                    const onlyDwg = kinds.size === 1 && kinds.has('dwg');
+                    const onlyPdf = kinds.size === 1 && kinds.has('pdf');
+                    const only3D = kinds.size === 1 && kinds.has('3d');
+                    const sectionTitle = onlyDwg
+                      ? 'Vistas 2D de Planos DWG'
+                      : onlyPdf
+                        ? 'Vistas 2D de Planos PDF'
+                        : only3D
+                          ? 'Vistas 3D del Modelo BIM'
+                          : 'Vistas Vinculadas (3D / PDF / DWG)';
                     return (
                     <div className="col-span-full space-y-4 mb-6">
                       <div className="flex items-center gap-3">
-                        {has2D && !has3D ? <FileText className="w-4 h-4 text-sky-500" /> : <Box className="w-4 h-4 text-amber-500" />}
-                        <span className={cn("text-[9px] font-black uppercase tracking-widest", has2D && !has3D ? "text-sky-500" : "text-amber-500")}>{sectionTitle}</span>
+                        {onlyDwg ? <FileText className="w-4 h-4 text-emerald-500" /> : onlyPdf ? <FileText className="w-4 h-4 text-sky-500" /> : <Box className="w-4 h-4 text-amber-500" />}
+                        <span className={cn("text-[9px] font-black uppercase tracking-widest", onlyDwg ? "text-emerald-500" : onlyPdf ? "text-sky-500" : "text-amber-500")}>{sectionTitle}</span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         {bimViews.map(att => {
-                          const is2D = isPdf2DViewAttachment(att);
+                          const kind = getViewAttachmentKind(att);
+                          const isDwg = kind === 'dwg';
+                          const isPdf = kind === 'pdf';
                           return (
                           <div
                             key={att.id}
                             onClick={() => handleOpenBimView(att)}
                             className={cn(
                               "group relative cursor-pointer overflow-hidden rounded-[1.5rem] border bg-slate-900/60 p-3 transition-all shadow-md hover:shadow-xl text-left",
-                              is2D ? "border-sky-500/30 hover:border-sky-400" : "border-amber-500/30 hover:border-amber-400"
+                              isDwg ? "border-emerald-500/30 hover:border-emerald-400" : isPdf ? "border-sky-500/30 hover:border-sky-400" : "border-amber-500/30 hover:border-amber-400"
                             )}
                           >
                             <div className="aspect-video w-full rounded-xl overflow-hidden bg-slate-950 relative flex items-center justify-center">
                               {att.url ? (
                                 <img src={att.url} alt={att.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                              ) : is2D ? (
+                              ) : isDwg ? (
+                                <FileText className="w-10 h-10 text-emerald-500/60" />
+                              ) : isPdf ? (
                                 <FileText className="w-10 h-10 text-sky-500/60" />
                               ) : (
                                 <Box className="w-10 h-10 text-amber-500/60" />
                               )}
                               <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 flex items-center justify-center transition-colors">
-                                <span className={cn("px-3 py-1.5 rounded-full text-white font-black text-[10px] tracking-wider uppercase flex items-center gap-1.5 shadow-lg group-hover:scale-105 transition-transform", is2D ? "bg-sky-600/90" : "bg-amber-500/90")}>
-                                  {is2D ? <FileText className="w-3.5 h-3.5" /> : <Box className="w-3.5 h-3.5" />}
-                                  {is2D ? "Ver en Visor PDF" : "Ver Vista 3D"}
+                                <span className={cn("px-3 py-1.5 rounded-full text-white font-black text-[10px] tracking-wider uppercase flex items-center gap-1.5 shadow-lg group-hover:scale-105 transition-transform", isDwg ? "bg-emerald-600/90" : isPdf ? "bg-sky-600/90" : "bg-amber-500/90")}>
+                                  {isDwg || isPdf ? <FileText className="w-3.5 h-3.5" /> : <Box className="w-3.5 h-3.5" />}
+                                  {isDwg ? "Ver en Visor DWG" : isPdf ? "Ver en Visor PDF" : "Ver Vista 3D"}
                                 </span>
                               </div>
                             </div>
@@ -2583,21 +2590,23 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
         }}
       />
 
-      {/* Modal Vista BIM (3D o 2D PDF) */}
+      {/* Modal Vista BIM (3D, 2D PDF o 2D DWG) */}
       {previewBimView && (() => {
-        const isPreview2DPdf = isPdf2DViewAttachment(previewBimView);
+        const previewKind = getViewAttachmentKind(previewBimView);
+        const isPreview2DDwg = previewKind === 'dwg';
+        const isPreview2DPdf = previewKind === 'pdf';
         return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[2rem] w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
             <div className="flex items-center justify-between p-5 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3">
-                <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center font-black", isPreview2DPdf ? "bg-sky-500/10 text-sky-500" : "bg-amber-500/10 text-amber-500")}>
-                  {isPreview2DPdf ? <FileText className="w-5 h-5" /> : <Box className="w-5 h-5" />}
+                <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center font-black", isPreview2DDwg ? "bg-emerald-500/10 text-emerald-500" : isPreview2DPdf ? "bg-sky-500/10 text-sky-500" : "bg-amber-500/10 text-amber-500")}>
+                  {isPreview2DDwg || isPreview2DPdf ? <FileText className="w-5 h-5" /> : <Box className="w-5 h-5" />}
                 </div>
                 <div>
                   <h3 className="text-sm font-black text-slate-800 dark:text-white uppercase tracking-tight">{previewBimView.name}</h3>
-                  <span className={cn("text-[10px] font-bold uppercase tracking-wider", isPreview2DPdf ? "text-sky-500" : "text-amber-500")}>
-                    {isPreview2DPdf ? "VISTA 2D DE PLANO PDF" : "VISTA 3D DEL MODELO BIM"}
+                  <span className={cn("text-[10px] font-bold uppercase tracking-wider", isPreview2DDwg ? "text-emerald-500" : isPreview2DPdf ? "text-sky-500" : "text-amber-500")}>
+                    {isPreview2DDwg ? "VISTA 2D DE PLANO DWG" : isPreview2DPdf ? "VISTA 2D DE PLANO PDF" : "VISTA 3D DEL MODELO BIM"}
                   </span>
                 </div>
               </div>
@@ -2615,7 +2624,7 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
                 <img src={previewBimView.url} alt={previewBimView.name} className="max-h-[50vh] w-auto object-contain rounded-xl shadow-lg border border-slate-800" />
               ) : (
                 <div className="py-12 flex flex-col items-center text-slate-500">
-                  {isPreview2DPdf ? <FileText className="w-16 h-16 text-sky-500/50 mb-3" /> : <Box className="w-16 h-16 text-amber-500/50 mb-3" />}
+                  {isPreview2DDwg ? <FileText className="w-16 h-16 text-emerald-500/50 mb-3" /> : isPreview2DPdf ? <FileText className="w-16 h-16 text-sky-500/50 mb-3" /> : <Box className="w-16 h-16 text-amber-500/50 mb-3" />}
                   <span className="text-xs font-bold uppercase">Sin captura previa disponible</span>
                 </div>
               )}
@@ -2639,10 +2648,10 @@ export default function IssueDetail({ issue: initialIssue, onClose, onOpenReport
                   openAttachmentInAppropriateViewer(previewBimView, cId, pId);
                   setPreviewBimView(null);
                 }}
-                className={cn("px-6 py-2.5 rounded-xl text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all cursor-pointer", isPreview2DPdf ? "bg-sky-600 hover:bg-sky-700" : "bg-amber-500 hover:bg-amber-600")}
+                className={cn("px-6 py-2.5 rounded-xl text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg transition-all cursor-pointer", isPreview2DDwg ? "bg-emerald-600 hover:bg-emerald-700" : isPreview2DPdf ? "bg-sky-600 hover:bg-sky-700" : "bg-amber-500 hover:bg-amber-600")}
               >
-                {isPreview2DPdf ? <FileText className="w-4 h-4" /> : <Box className="w-4 h-4" />}
-                {isPreview2DPdf ? "Abrir en Visor PDF" : "Aplicar en Visor 3D"}
+                {isPreview2DDwg || isPreview2DPdf ? <FileText className="w-4 h-4" /> : <Box className="w-4 h-4" />}
+                {isPreview2DDwg ? "Abrir en Visor DWG" : isPreview2DPdf ? "Abrir en Visor PDF" : "Aplicar en Visor 3D"}
               </button>
             </div>
           </div>

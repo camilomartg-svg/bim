@@ -1,6 +1,6 @@
 import { getCachedIncidents } from '../services/driveIncidentsService';
 import { isIncidentsAdmin } from '../utils/userScope';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { collection, addDoc, getDocs, query, where, orderBy, updateDoc, doc } from 'firebase/firestore';
 import { db } from '../services/firebase';
 import { handleFirestoreError, OperationType } from '../services/firestore-errors';
@@ -229,23 +229,43 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
     return () => window.removeEventListener('message', handleMessage);
   }, []);
 
+  const parentViewerKind = useMemo<'dwg' | 'pdf' | '3d'>(() => {
+    try {
+      const ref = String(document.referrer || '').toLowerCase();
+      if (ref.includes('vsr_dwg')) return 'dwg';
+      if (ref.includes('vsr_pdf')) return 'pdf';
+    } catch {}
+    return '3d';
+  }, []);
+
   const handleRequestBimView = () => {
     if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
       window.parent.postMessage({ type: 'NORA_REQUEST_BIM_VIEW' }, '*');
     } else {
-      alert('Esta función se utiliza cuando el formulario se abre dentro del Visor 3D de nora.');
+      alert('Esta función se utiliza cuando el formulario se abre dentro de un Visor (3D, PDF o DWG) de nora.');
     }
   };
 
   const addBimViewAttachment = (viewObj: any, defaultName: string) => {
     const attId = 'att_bim_' + Date.now();
-    const name = viewObj.title || viewObj.name || defaultName;
+    const rawName = String(viewObj.title || viewObj.name || defaultName || 'Vista').trim();
     const thumb = viewObj.previewImage || viewObj.thumbnail || '';
     const vpData = viewObj.viewpointData || viewObj;
+    const isDwg = vpData?.type === '2d_dwg' || Boolean(vpData?.dwgState) || String(vpData?.id || '').startsWith('vp_dwg_') || parentViewerKind === 'dwg';
+    const isPdf = !isDwg && (vpData?.type === '2d_pdf' || Boolean(vpData?.pdfState) || String(vpData?.id || '').startsWith('vp_2d_') || parentViewerKind === 'pdf');
+
+    let finalName = rawName;
+    if (isDwg) {
+      finalName = /^vista\s*dwg/i.test(rawName) ? rawName : `Vista DWG: ${rawName}`;
+    } else if (isPdf) {
+      finalName = /^vista\s*2d/i.test(rawName) ? rawName : `Vista 2D: ${rawName}`;
+    } else {
+      finalName = /^vista\s*3d/i.test(rawName) ? rawName : `Vista 3D: ${rawName}`;
+    }
 
     const newAtt: Partial<Attachment> = {
       id: attId,
-      name: name.startsWith('Vista 3D') ? name : `Vista 3D: ${name}`,
+      name: finalName,
       url: thumb,
       type: 'application/json',
       category: 'bim_view',
@@ -1740,20 +1760,41 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
           </section>
         )}
 
-          {/* Section 4.5: Vista 3D del Modelo BIM */}
-          {isFieldVisible('viewpoint') && (
+          {/* Section 4.5: Vista del Visor (3D / PDF / DWG) */}
+          {isFieldVisible('viewpoint') && (() => {
+            const viewLabel = parentViewerKind === 'dwg' ? 'Vista 2D DWG' : parentViewerKind === 'pdf' ? 'Vista 2D PDF' : 'Vista 3D del Modelo';
+            const viewShort = parentViewerKind === 'dwg' ? 'Vista DWG' : parentViewerKind === 'pdf' ? 'Vista 2D' : 'Vista 3D';
+            const viewSub = parentViewerKind === 'dwg'
+              ? 'Encuadre, Capas y Anotaciones del Plano DWG'
+              : parentViewerKind === 'pdf'
+                ? 'Página, Zoom y Anotaciones del Plano PDF'
+                : 'Punto de Vista y Estado de Cámara BIM';
+            const badgeText = parentViewerKind === 'dwg' ? 'DWG' : parentViewerKind === 'pdf' ? 'PDF' : '3D';
+            const accentBtn = parentViewerKind === 'dwg'
+              ? 'bg-emerald-600 hover:bg-emerald-700'
+              : parentViewerKind === 'pdf'
+                ? 'bg-sky-600 hover:bg-sky-700'
+                : 'bg-amber-500 hover:bg-amber-600';
+            return (
             <section className="space-y-4 sm:space-y-6">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-1">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 bg-amber-500/10 text-amber-500 rounded-lg flex items-center justify-center border border-amber-500/20">
-                    <Box className="w-4 h-4 text-amber-500" />
+                  <div className={cn(
+                    "w-8 h-8 rounded-lg flex items-center justify-center border",
+                    parentViewerKind === 'dwg'
+                      ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20"
+                      : parentViewerKind === 'pdf'
+                        ? "bg-sky-500/10 text-sky-500 border-sky-500/20"
+                        : "bg-amber-500/10 text-amber-500 border-amber-500/20"
+                  )}>
+                    <Box className="w-4 h-4" />
                   </div>
                   <div>
                     <label className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-900 dark:text-white leading-none">
-                      Vista 3D del Modelo
+                      {viewLabel}
                     </label>
                     <p className="text-[8px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">
-                      Punto de Vista y Estado de Cámara BIM
+                      {viewSub}
                     </p>
                   </div>
                 </div>
@@ -1761,50 +1802,68 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
                 <button
                   type="button"
                   onClick={handleRequestBimView}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[8.5px] font-black uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
-                  title="Capturar o vincular vista 3D"
+                  className={cn("flex items-center justify-center gap-1.5 px-3 py-2 text-white rounded-lg text-[8.5px] font-black uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer", accentBtn)}
+                  title={`Capturar o vincular ${viewShort}`}
                 >
                   <Box className="w-3.5 h-3.5 text-white" />
                   <span>
                     {attachments.some(a => a.category === 'bim_view' || (a as any).viewpointData)
-                      ? 'Cambiar / Vincular Vista 3D'
-                      : 'Vincular Vista 3D'}
+                      ? `Cambiar / Vincular ${viewShort}`
+                      : `Vincular ${viewShort}`}
                   </span>
                 </button>
               </div>
 
-              {/* Attached BIM Views display */}
+              {/* Attached Views display */}
               {attachments.filter(a => a.category === 'bim_view' || (a as any).viewpointData).length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {attachments.map((att, idx) => {
                     if (att.category !== 'bim_view' && !(att as any).viewpointData) return null;
+                    const vp = (att as any).viewpointData;
+                    const isAttDwg = vp?.type === '2d_dwg' || Boolean(vp?.dwgState) || String(att.name || '').toLowerCase().includes('vista dwg');
+                    const isAttPdf = !isAttDwg && (vp?.type === '2d_pdf' || Boolean(vp?.pdfState) || String(att.name || '').toLowerCase().includes('vista 2d'));
+                    const attBadge = isAttDwg ? 'DWG' : isAttPdf ? 'PDF' : '3D';
+                    const attTag = isAttDwg ? 'Vista DWG Anclada' : isAttPdf ? 'Vista 2D PDF Anclada' : 'Vista 3D Anclada';
                     return (
                       <div
                         key={att.id || idx}
-                        className="p-3 bg-white dark:bg-slate-900/90 border-2 border-amber-500/40 rounded-xl shadow-sm flex items-center gap-3"
+                        className={cn(
+                          "p-3 bg-white dark:bg-slate-900/90 border-2 rounded-xl shadow-sm flex items-center gap-3",
+                          isAttDwg ? "border-emerald-500/40" : isAttPdf ? "border-sky-500/40" : "border-amber-500/40"
+                        )}
                       >
                         <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0 overflow-hidden relative">
                           {att.url ? (
-                            <img src={att.url} alt={att.name || 'Vista 3D'} className="w-full h-full object-cover" />
+                            <img src={att.url} alt={att.name || viewShort} className="w-full h-full object-cover" />
                           ) : (
-                            <Box className="w-7 h-7 text-amber-500" />
+                            <Box className={cn("w-7 h-7", isAttDwg ? "text-emerald-500" : isAttPdf ? "text-sky-500" : "text-amber-500")} />
                           )}
-                          <span className="absolute bottom-1 right-1 bg-amber-500 text-slate-950 text-[7px] font-black px-1 rounded shadow-sm">
-                            3D
+                          <span className={cn(
+                            "absolute bottom-1 right-1 text-[7px] font-black px-1 rounded shadow-sm",
+                            isAttDwg ? "bg-emerald-500 text-white" : isAttPdf ? "bg-sky-500 text-white" : "bg-amber-500 text-slate-950"
+                          )}>
+                            {attBadge}
                           </span>
                         </div>
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5 mb-0.5">
-                            <span className="px-1.5 py-0.5 bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 rounded text-[7.5px] font-black uppercase tracking-wider">
-                              Vista 3D Anclada
+                            <span className={cn(
+                              "px-1.5 py-0.5 border rounded text-[7.5px] font-black uppercase tracking-wider",
+                              isAttDwg
+                                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+                                : isAttPdf
+                                  ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20"
+                                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
+                            )}>
+                              {attTag}
                             </span>
                           </div>
                           <p className="text-xs font-black text-slate-800 dark:text-slate-100 truncate">
-                            {att.name || 'Vista 3D del Modelo'}
+                            {att.name || viewLabel}
                           </p>
                           <p className="text-[9px] text-slate-400 truncate">
-                            Cámara y estado de elementos vinculados
+                            {isAttDwg ? 'Encuadre, capas y anotaciones DWG vinculados' : isAttPdf ? 'Página, zoom y anotaciones PDF vinculados' : 'Cámara y estado de elementos vinculados'}
                           </p>
                         </div>
 
@@ -1813,7 +1872,7 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
                             type="button"
                             onClick={handleRequestBimView}
                             className="p-1.5 text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/30 rounded-lg transition-all"
-                            title="Cambiar vista 3D"
+                            title={`Cambiar ${viewShort}`}
                           >
                             <Box className="w-4 h-4" />
                           </button>
@@ -1821,7 +1880,7 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
                             type="button"
                             onClick={() => setAttachments(prev => prev.filter((_, i) => i !== idx))}
                             className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-all"
-                            title="Desvincular vista 3D"
+                            title="Desvincular vista"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1833,28 +1892,50 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
               ) : (
                 <div
                   onClick={handleRequestBimView}
-                  className="p-5 border-2 border-dashed border-amber-500/30 hover:border-amber-500/60 bg-amber-500/[0.03] hover:bg-amber-500/[0.08] rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4 cursor-pointer transition-all group"
+                  className={cn(
+                    "p-5 border-2 border-dashed rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4 cursor-pointer transition-all group",
+                    parentViewerKind === 'dwg'
+                      ? "border-emerald-500/30 hover:border-emerald-500/60 bg-emerald-500/[0.03] hover:bg-emerald-500/[0.08]"
+                      : parentViewerKind === 'pdf'
+                        ? "border-sky-500/30 hover:border-sky-500/60 bg-sky-500/[0.03] hover:bg-sky-500/[0.08]"
+                        : "border-amber-500/30 hover:border-amber-500/60 bg-amber-500/[0.03] hover:bg-amber-500/[0.08]"
+                  )}
                 >
                   <div className="flex items-center gap-3.5">
-                    <div className="w-11 h-11 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
-                      <Box className="w-5 h-5 text-amber-500" />
+                    <div className={cn(
+                      "w-11 h-11 rounded-xl border flex items-center justify-center group-hover:scale-105 transition-transform shrink-0",
+                      parentViewerKind === 'dwg'
+                        ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-500"
+                        : parentViewerKind === 'pdf'
+                          ? "bg-sky-500/10 border-sky-500/20 text-sky-500"
+                          : "bg-amber-500/10 border-amber-500/20 text-amber-500"
+                    )}>
+                      <Box className="w-5 h-5" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 group-hover:text-amber-500 transition-colors">
-                        Vincular Perspectiva o Vista 3D
+                      <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 transition-colors">
+                        Vincular {viewShort} ({badgeText})
                       </h4>
                       <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                         Captura la vista actual del visor o elige entre las vistas guardadas del proyecto
                       </p>
                     </div>
                   </div>
-                  <span className="px-3 py-1.5 bg-amber-500/10 text-amber-500 group-hover:bg-amber-500 group-hover:text-white rounded-lg text-[9px] font-black uppercase tracking-wider transition-all shrink-0 border border-amber-500/30">
-                    + Vincular Vista 3D
+                  <span className={cn(
+                    "px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all shrink-0 border",
+                    parentViewerKind === 'dwg'
+                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:text-white border-emerald-500/30"
+                      : parentViewerKind === 'pdf'
+                        ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 group-hover:bg-sky-600 group-hover:text-white border-sky-500/30"
+                        : "bg-amber-500/10 text-amber-500 group-hover:bg-amber-500 group-hover:text-white border-amber-500/30"
+                  )}>
+                    + Vincular {viewShort}
                   </span>
                 </div>
               )}
             </section>
-          )}
+            );
+          })()}
 
           {/* Section 5: Annexes */}
           {isFieldVisible('attachments') && (
@@ -1919,11 +2000,18 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
                     <button
                       type="button"
                       onClick={handleRequestBimView}
-                      className="flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 border border-amber-500/30 rounded-lg text-[8.5px] font-black uppercase tracking-wider transition-all shadow-sm cursor-pointer active:scale-95"
-                      title="Vincular vista 3D del modelo BIM"
+                      className={cn(
+                        "flex items-center justify-center gap-1.5 px-3 py-2 border rounded-lg text-[8.5px] font-black uppercase tracking-wider transition-all shadow-sm cursor-pointer active:scale-95",
+                        parentViewerKind === 'dwg'
+                          ? "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 border-emerald-500/30"
+                          : parentViewerKind === 'pdf'
+                            ? "bg-sky-500/10 hover:bg-sky-500/20 text-sky-500 border-sky-500/30"
+                            : "bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 border-amber-500/30"
+                      )}
+                      title={parentViewerKind === 'dwg' ? 'Vincular vista 2D del plano DWG' : parentViewerKind === 'pdf' ? 'Vincular vista 2D del plano PDF' : 'Vincular vista 3D del modelo BIM'}
                     >
-                      <Box className="w-3.5 h-3.5 text-amber-500" />
-                      <span>Vista 3D</span>
+                      <Box className="w-3.5 h-3.5" />
+                      <span>{parentViewerKind === 'dwg' ? 'Vista DWG' : parentViewerKind === 'pdf' ? 'Vista 2D' : 'Vista 3D'}</span>
                     </button>
                   )}
                  </div>
@@ -2646,8 +2734,12 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
                   <Box className="w-4 h-4 text-amber-500" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white">Vincular Vista 3D BIM</h3>
-                  <p className="text-[10px] text-slate-500 font-medium">Adjunte la cámara o vista guardada actual del modelo</p>
+                  <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white">
+                    {parentViewerKind === 'dwg' ? 'Vincular Vista 2D DWG' : parentViewerKind === 'pdf' ? 'Vincular Vista 2D PDF' : 'Vincular Vista 3D BIM'}
+                  </h3>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    {parentViewerKind === 'dwg' ? 'Adjunte el encuadre actual o una vista DWG guardada' : parentViewerKind === 'pdf' ? 'Adjunte la vista actual del plano PDF o una vista guardada' : 'Adjunte la cámara o vista guardada actual del modelo'}
+                  </p>
                 </div>
               </div>
               <button 
@@ -2664,7 +2756,10 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
                 <button
                   type="button"
                   onClick={() => {
-                    addBimViewAttachment(availableBimViews.currentView, 'Vista 3D Actual');
+                    addBimViewAttachment(
+                      availableBimViews.currentView,
+                      parentViewerKind === 'dwg' ? 'Vista DWG Actual' : parentViewerKind === 'pdf' ? 'Vista 2D Actual' : 'Vista 3D Actual'
+                    );
                     setIsBimViewPickerOpen(false);
                   }}
                   className="group flex items-center gap-3 p-3 bg-amber-500/5 hover:bg-amber-500/15 border border-amber-500/30 rounded-xl transition-all text-left shadow-sm"
@@ -2677,8 +2772,12 @@ export default function CreateIssueModal({ onClose, onSuccess, isEmbed = false }
                     </div>
                   )}
                   <div className="flex-1 min-w-0">
-                    <span className="text-xs font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 block truncate">📸 Vista 3D Actual en Pantalla</span>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate mt-0.5">Captura la posición de la cámara y visibilidad actual</span>
+                    <span className="text-xs font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 block truncate">
+                      {parentViewerKind === 'dwg' ? '📸 Vista DWG Actual en Pantalla' : parentViewerKind === 'pdf' ? '📸 Vista 2D Actual en Pantalla' : '📸 Vista 3D Actual en Pantalla'}
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate mt-0.5">
+                      {parentViewerKind === 'dwg' ? 'Captura el encuadre, capas y anotaciones del plano DWG' : parentViewerKind === 'pdf' ? 'Captura la página, zoom y anotaciones del plano PDF' : 'Captura la posición de la cámara y visibilidad actual'}
+                    </span>
                   </div>
                 </button>
               )}

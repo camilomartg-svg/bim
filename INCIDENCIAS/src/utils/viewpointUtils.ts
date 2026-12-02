@@ -1,7 +1,24 @@
-export function isPdf2DViewAttachment(att: any): boolean {
+export type ViewAttachmentKind = 'dwg' | 'pdf' | '3d';
+
+export function isDwg2DViewAttachment(att: any): boolean {
   if (!att) return false;
-  const vp = att.viewpointData;
-  const name = String(att.name || '').toLowerCase();
+  const vp = att.viewpointData || att;
+  const name = String(att.name || vp?.title || '').toLowerCase();
+  const vpId = String(vp?.id || att.viewpointId || att.id || '').toLowerCase();
+  return (
+    vp?.type === '2d_dwg' ||
+    Boolean(vp?.dwgState) ||
+    vpId.startsWith('vp_dwg_') ||
+    name.includes('vista dwg') ||
+    name.includes('2d dwg') ||
+    att.category === 'plan_dwg'
+  );
+}
+
+export function isPdf2DViewAttachment(att: any): boolean {
+  if (!att || isDwg2DViewAttachment(att)) return false;
+  const vp = att.viewpointData || att;
+  const name = String(att.name || vp?.title || '').toLowerCase();
   const vpId = String(vp?.id || att.viewpointId || att.id || '').toLowerCase();
   return (
     vp?.type === '2d_pdf' ||
@@ -13,12 +30,28 @@ export function isPdf2DViewAttachment(att: any): boolean {
   );
 }
 
+export function getViewAttachmentKind(att: any): ViewAttachmentKind {
+  if (isDwg2DViewAttachment(att)) return 'dwg';
+  if (isPdf2DViewAttachment(att)) return 'pdf';
+  return '3d';
+}
+
+export function getParentViewerKind(): ViewAttachmentKind | null {
+  try {
+    const ref = String(document.referrer || '').toLowerCase();
+    if (ref.includes('vsr_dwg')) return 'dwg';
+    if (ref.includes('vsr_pdf')) return 'pdf';
+    if (ref.includes('vsr_ifc')) return '3d';
+  } catch {}
+  return null;
+}
+
 export function buildViewerUrlForAttachment(
   att: any,
   companyId?: string,
   projectId?: string
-): { url: string; is2DPdf: boolean } {
-  const is2DPdf = isPdf2DViewAttachment(att);
+): { url: string; kind: ViewAttachmentKind; is2DPdf: boolean; is2DDwg: boolean } {
+  const kind = getViewAttachmentKind(att);
   const vpData = att?.viewpointData || att;
   const currentParams = new URLSearchParams(window.location.search);
 
@@ -35,7 +68,22 @@ export function buildViewerUrlForAttachment(
   if (driveFolderId) targetParams.set('driveFolderId', driveFolderId);
   if (driveScriptUrl) targetParams.set('driveScriptUrl', driveScriptUrl);
 
-  if (is2DPdf) {
+  if (kind === 'dwg') {
+    const vpId = vpData?.id || att?.viewpointId || '';
+    if (vpId) targetParams.set('viewpointId', String(vpId));
+    const dwgFileId = vpData?.dwgState?.fileId || '';
+    const dwgFilename = vpData?.dwgState?.filename || vpData?.dwgState?.drawingName || '';
+    if (dwgFileId) targetParams.set('fileId', String(dwgFileId));
+    if (dwgFilename) targetParams.set('file', String(dwgFilename));
+    return {
+      url: `../VSR_DWGA/?${targetParams.toString()}`,
+      kind: 'dwg',
+      is2DPdf: false,
+      is2DDwg: true
+    };
+  }
+
+  if (kind === 'pdf') {
     const vpId = vpData?.id || att?.viewpointId || '';
     if (vpId) targetParams.set('viewpointId', String(vpId));
     const pdfFileId = vpData?.pdfState?.fileId || '';
@@ -44,13 +92,17 @@ export function buildViewerUrlForAttachment(
     if (pdfFilename) targetParams.set('file', String(pdfFilename));
     return {
       url: `../VSR_PDFA/?${targetParams.toString()}`,
-      is2DPdf: true
+      kind: 'pdf',
+      is2DPdf: true,
+      is2DDwg: false
     };
   }
 
   return {
     url: `../VSR_IFCA/?${targetParams.toString()}`,
-    is2DPdf: false
+    kind: '3d',
+    is2DPdf: false,
+    is2DDwg: false
   };
 }
 
@@ -58,15 +110,20 @@ export function openAttachmentInAppropriateViewer(
   att: any,
   companyId?: string,
   projectId?: string
-): { openedViaParent: boolean; is2DPdf: boolean } {
-  const is2DPdf = isPdf2DViewAttachment(att);
+): { openedViaParent: boolean; kind: ViewAttachmentKind; is2DPdf: boolean; is2DDwg: boolean } {
+  const kind = getViewAttachmentKind(att);
   const vpData = att?.viewpointData;
   const viewpointPayload = vpData || att;
 
   try {
-    if (is2DPdf) {
+    if (kind === 'dwg') {
+      localStorage.setItem('nora_pending_dwg_viewpoint', JSON.stringify(viewpointPayload));
+      localStorage.removeItem('nora_pending_viewpoint');
+      localStorage.removeItem('nora_pending_pdf_viewpoint');
+    } else if (kind === 'pdf') {
       localStorage.setItem('nora_pending_pdf_viewpoint', JSON.stringify(viewpointPayload));
       localStorage.removeItem('nora_pending_viewpoint');
+      localStorage.removeItem('nora_pending_dwg_viewpoint');
     } else {
       localStorage.setItem('nora_pending_viewpoint', JSON.stringify(viewpointPayload));
     }
@@ -78,13 +135,8 @@ export function openAttachmentInAppropriateViewer(
   const inIframe = Boolean(window.parent && window.parent !== window);
 
   if (inIframe) {
-    const ref = String(document.referrer || '').toLowerCase();
-    const parentIsPdfViewer = ref.includes('vsr_pdf');
-    const parentIs3DViewer = ref.includes('vsr_ifc');
-    const compatibleWithParent =
-      (is2DPdf && parentIsPdfViewer) ||
-      (!is2DPdf && parentIs3DViewer) ||
-      (!parentIsPdfViewer && !parentIs3DViewer);
+    const parentKind = getParentViewerKind();
+    const compatibleWithParent = parentKind === null || parentKind === kind;
 
     if (compatibleWithParent) {
       try {
@@ -97,14 +149,14 @@ export function openAttachmentInAppropriateViewer(
       } catch (e) {
         console.warn('postMessage error:', e);
       }
-      return { openedViaParent: true, is2DPdf };
+      return { openedViaParent: true, kind, is2DPdf: kind === 'pdf', is2DDwg: kind === 'dwg' };
     }
 
-    // Embedded in the opposite viewer (e.g. 2D PDF clicked inside 3D viewer): open the right viewer in a new tab
+    // Embedded in a different viewer (e.g. DWG view clicked inside 3D or PDF viewer): open the right viewer in a new tab
     window.open(url, '_blank', 'noopener,noreferrer');
-    return { openedViaParent: false, is2DPdf };
+    return { openedViaParent: false, kind, is2DPdf: kind === 'pdf', is2DDwg: kind === 'dwg' };
   }
 
   window.location.href = url;
-  return { openedViaParent: false, is2DPdf };
+  return { openedViaParent: false, kind, is2DPdf: kind === 'pdf', is2DDwg: kind === 'dwg' };
 }

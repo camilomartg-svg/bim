@@ -616,6 +616,17 @@ export class IncidenciasPanel {
     }
   }
 
+  public isDwgViewer(): boolean {
+    if (this.options.viewerType === 'dwg') return true;
+    try {
+      const cur = this.options.captureCurrentView?.();
+      if (cur?.viewpointData?.type === '2d_dwg' || cur?.viewpointData?.dwgState) return true;
+      const saved = this.options.getSavedViews?.() || [];
+      if (saved.some(s => s.viewpointData?.type === '2d_dwg' || s.viewpointData?.dwgState)) return true;
+    } catch (_) {}
+    return false;
+  }
+
   public is2DViewer(): boolean {
     if (this.options.viewerType === '2d_pdf') return true;
     try {
@@ -625,6 +636,74 @@ export class IncidenciasPanel {
       if (saved.some(s => s.viewpointData?.type === '2d_pdf' || s.viewpointData?.pdfState)) return true;
     } catch (_) {}
     return false;
+  }
+
+  private classifyViewAttachment(att: any): 'dwg' | 'pdf' | '3d' {
+    const vp = att?.viewpointData || att;
+    const name = String(att?.name || '').toLowerCase();
+    const vpId = String(vp?.id || att?.viewpointId || att?.id || '').toLowerCase();
+    if (
+      vp?.type === '2d_dwg' ||
+      Boolean(vp?.dwgState) ||
+      vpId.startsWith('vp_dwg_') ||
+      name.includes('vista dwg') ||
+      name.includes('2d dwg') ||
+      att?.category === 'plan_dwg'
+    ) {
+      return 'dwg';
+    }
+    if (
+      vp?.type === '2d_pdf' ||
+      Boolean(vp?.pdfState) ||
+      vpId.startsWith('vp_2d_') ||
+      name.includes('vista 2d') ||
+      name.includes('2d pdf') ||
+      att?.category === 'plan_pdf'
+    ) {
+      return 'pdf';
+    }
+    return '3d';
+  }
+
+  private openExternalViewerForView(kind: 'dwg' | 'pdf' | '3d', vp: any) {
+    const curParams = new URLSearchParams(window.location.search);
+    const targetParams = new URLSearchParams();
+    ['empresa', 'project', 'driveFolderName', 'driveFolderId', 'driveScriptUrl'].forEach(k => {
+      const v = curParams.get(k);
+      if (v) targetParams.set(k, v);
+    });
+
+    if (kind === 'dwg') {
+      try {
+        localStorage.setItem('nora_pending_dwg_viewpoint', JSON.stringify(vp));
+      } catch {}
+      if (vp?.id) targetParams.set('viewpointId', String(vp.id));
+      if (vp?.dwgState?.fileId) targetParams.set('fileId', String(vp.dwgState.fileId));
+      const dwgFile = vp?.dwgState?.filename || vp?.dwgState?.drawingName || '';
+      if (dwgFile) targetParams.set('file', String(dwgFile));
+      window.open(`../VSR_DWGA/?${targetParams.toString()}`, '_blank', 'noopener,noreferrer');
+      this.showToast('📐 Abriendo vista en el Visor DWG...');
+      return;
+    }
+
+    if (kind === 'pdf') {
+      try {
+        localStorage.setItem('nora_pending_pdf_viewpoint', JSON.stringify(vp));
+      } catch {}
+      if (vp?.id) targetParams.set('viewpointId', String(vp.id));
+      if (vp?.pdfState?.fileId) targetParams.set('fileId', String(vp.pdfState.fileId));
+      const pdfFile = vp?.pdfState?.filename || vp?.pdfState?.drawingName || '';
+      if (pdfFile) targetParams.set('file', String(pdfFile));
+      window.open(`../VSR_PDFA/?${targetParams.toString()}`, '_blank', 'noopener,noreferrer');
+      this.showToast('📄 Abriendo vista 2D en el Visor PDF...');
+      return;
+    }
+
+    try {
+      localStorage.setItem('nora_pending_viewpoint', JSON.stringify(vp));
+    } catch {}
+    window.open(`../VSR_IFCA/?${targetParams.toString()}`, '_blank', 'noopener,noreferrer');
+    this.showToast('🧊 Abriendo vista 3D en el Visor BIM 3D...');
   }
 
   public getContainer(): HTMLElement {
@@ -695,9 +774,18 @@ export class IncidenciasPanel {
         }
       } else if (event.data.type === 'NORA_APPLY_VIEWPOINT') {
         const vp = event.data.viewpoint || event.data.viewpointData;
-        if (vp && this.options.onRestoreViewpoint) {
-          this.options.onRestoreViewpoint(vp);
-          this.showToast('🎯 Vista 3D restaurada');
+        if (vp) {
+          const kind = this.classifyViewAttachment(vp);
+          const canRestoreLocally =
+            (kind === 'dwg' && this.isDwgViewer()) ||
+            (kind === 'pdf' && this.is2DViewer()) ||
+            (kind === '3d' && !this.isDwgViewer() && !this.is2DViewer());
+          if (canRestoreLocally && this.options.onRestoreViewpoint) {
+            this.options.onRestoreViewpoint(vp);
+            this.showToast(kind === 'dwg' ? '📐 Vista DWG restaurada' : kind === 'pdf' ? '📄 Vista 2D restaurada' : '🎯 Vista 3D restaurada');
+          } else {
+            this.openExternalViewerForView(kind, vp);
+          }
         }
       } else if (event.data.type === 'NORA_ISSUE_CREATED') {
         this.isCreatingIssue = false;
@@ -1696,10 +1784,24 @@ export class IncidenciasPanel {
               <span>DOCUMENTACIÓN Y EVIDENCIA (${attachments.length})</span>
             </div>
             <div style="display: flex; gap: 6px; align-items: center;">
-              <button type="button" class="nora-inc-upload-btn" id="btn-doc-add-view" title="${is2d ? 'Vincular o capturar vista 2D del plano' : 'Vincular o capturar vista 3D del modelo'}" style="background: ${is2d ? 'rgba(2, 132, 199, 0.1)' : 'rgba(245, 158, 11, 0.1)'}; border-color: ${is2d ? 'rgba(2, 132, 199, 0.35)' : 'rgba(245, 158, 11, 0.35)'}; color: ${is2d ? '#0284c7' : '#d97706'}; cursor: pointer;">
-                <span class="material-symbols-outlined" style="font-size: 14px; color: ${is2d ? '#0284c7' : '#d97706'};">${is2d ? 'picture_as_pdf' : 'view_in_ar'}</span>
-                <span>${is2d ? '+ Vista 2D' : '+ Vista 3D'}</span>
-              </button>
+              ${(() => {
+                const isDwg = this.isDwgViewer();
+                const isIssueAuthor = this.filterByRole(issue, 'author');
+                const canLinkDocView = !isDwg || isIssueAuthor;
+                if (!canLinkDocView) return '';
+                const btnColor = isDwg ? '#059669' : is2d ? '#0284c7' : '#d97706';
+                const btnBg = isDwg ? 'rgba(5, 150, 105, 0.12)' : is2d ? 'rgba(2, 132, 199, 0.1)' : 'rgba(245, 158, 11, 0.1)';
+                const btnBorder = isDwg ? 'rgba(5, 150, 105, 0.35)' : is2d ? 'rgba(2, 132, 199, 0.35)' : 'rgba(245, 158, 11, 0.35)';
+                const btnIcon = isDwg ? 'architecture' : is2d ? 'picture_as_pdf' : 'view_in_ar';
+                const btnLabel = isDwg ? '+ Vista DWG' : is2d ? '+ Vista 2D' : '+ Vista 3D';
+                const btnTitle = isDwg ? 'Vincular o capturar vista DWG (solo autor de la incidencia)' : is2d ? 'Vincular o capturar vista 2D del plano' : 'Vincular o capturar vista 3D del modelo';
+                return `
+                  <button type="button" class="nora-inc-upload-btn" id="btn-doc-add-view" title="${btnTitle}" style="background: ${btnBg}; border-color: ${btnBorder}; color: ${btnColor}; cursor: pointer;">
+                    <span class="material-symbols-outlined" style="font-size: 14px; color: ${btnColor};">${btnIcon}</span>
+                    <span>${btnLabel}</span>
+                  </button>
+                `;
+              })()}
               <label class="nora-inc-upload-btn" title="Cargar foto, video o documento local">
                 <span class="material-symbols-outlined" style="font-size: 14px;">upload_file</span>
                 <span>+ Cargar Local</span>
@@ -1732,16 +1834,14 @@ export class IncidenciasPanel {
     const directPlayable = cachedBlob || (isPlayableDirectly(att.url) ? att.url : '');
 
     let previewContent = '';
-    let is2DBimView = false;
+    let viewKind: 'dwg' | 'pdf' | '3d' = '3d';
     if (isBimView) {
-      const vp = (att as any).viewpointData;
-      const is2D = vp?.type === '2d_pdf' || !!vp?.pdfState || att.name?.toLowerCase().includes('vista 2d');
-      is2DBimView = is2D;
-      const badgeText = is2D ? 'VISTA 2D PDF' : 'VISTA 3D BIM';
-      const badgeStyle = is2D ? 'background: #0284c7; color: #ffffff;' : '';
-      const iconName = is2D ? 'picture_as_pdf' : 'view_in_ar';
-      const iconColor = is2D ? '#0284c7' : '#f59e0b';
-      const tooltip = is2D ? 'Clic para restaurar vista en el plano' : 'Clic para restaurar vista en el modelo';
+      viewKind = this.classifyViewAttachment(att);
+      const badgeText = viewKind === 'dwg' ? 'VISTA 2D DWG' : viewKind === 'pdf' ? 'VISTA 2D PDF' : 'VISTA 3D BIM';
+      const badgeStyle = viewKind === 'dwg' ? 'background: #059669; color: #ffffff;' : viewKind === 'pdf' ? 'background: #0284c7; color: #ffffff;' : '';
+      const iconName = viewKind === 'dwg' ? 'architecture' : viewKind === 'pdf' ? 'picture_as_pdf' : 'view_in_ar';
+      const iconColor = viewKind === 'dwg' ? '#059669' : viewKind === 'pdf' ? '#0284c7' : '#f59e0b';
+      const tooltip = viewKind === 'dwg' ? 'Clic para abrir vista en el plano DWG' : viewKind === 'pdf' ? 'Clic para restaurar vista en el plano PDF' : 'Clic para restaurar vista en el modelo 3D';
 
       previewContent = `
         <div class="nora-att-bim-thumb" data-att-id="${escapeHtml(att.id)}" title="${tooltip}">
@@ -1809,9 +1909,9 @@ export class IncidenciasPanel {
               <span>Subiendo</span>
             </span>
           ` : isBimView ? `
-            <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" style="${is2DBimView ? 'background: #0284c7; border-color: #0284c7; color: #ffffff;' : ''}" title="${is2DBimView ? 'Restaurar vista 2D en el plano PDF' : 'Abrir vista 3D en Visor BIM 3D'}">
-              <span class="material-symbols-outlined" style="font-size: 14px;">${is2DBimView ? 'picture_as_pdf' : 'view_in_ar'}</span>
-              <span>${is2DBimView ? 'Ver PDF' : 'Ver 3D'}</span>
+            <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" style="${viewKind === 'dwg' ? 'background: #059669; border-color: #059669; color: #ffffff;' : viewKind === 'pdf' ? 'background: #0284c7; border-color: #0284c7; color: #ffffff;' : ''}" title="${viewKind === 'dwg' ? 'Ver vista en Visor DWG' : viewKind === 'pdf' ? 'Abrir vista en Visor PDF' : 'Abrir vista en Visor 3D'}">
+              <span class="material-symbols-outlined" style="font-size: 14px;">${viewKind === 'dwg' ? 'architecture' : viewKind === 'pdf' ? 'picture_as_pdf' : 'view_in_ar'}</span>
+              <span>${viewKind === 'dwg' ? 'Ver DWG' : viewKind === 'pdf' ? 'Ver PDF' : 'Ver 3D'}</span>
             </button>
           ` : isAudio ? `
             <span class="nora-att-audio-chip" title="Reproducción directa en visor">
@@ -1861,8 +1961,8 @@ export class IncidenciasPanel {
             <span class="material-symbols-outlined" style="font-size: 18px;">attach_file</span>
           </button>
 
-          <button type="button" class="nora-chat-btn-icon" id="btn-chat-add-view" title="${is2d ? 'Vincular vista 2D del plano en el chat' : 'Vincular vista 3D en el chat'}" style="color: ${is2d ? '#0284c7' : '#f59e0b'};">
-            <span class="material-symbols-outlined" style="font-size: 18px; color: ${is2d ? '#0284c7' : '#f59e0b'};">${is2d ? 'picture_as_pdf' : 'view_in_ar'}</span>
+          <button type="button" class="nora-chat-btn-icon" id="btn-chat-add-view" title="${this.isDwgViewer() ? 'Vincular vista DWG en el chat' : is2d ? 'Vincular vista 2D del plano en el chat' : 'Vincular vista 3D en el chat'}" style="color: ${this.isDwgViewer() ? '#059669' : is2d ? '#0284c7' : '#f59e0b'};">
+            <span class="material-symbols-outlined" style="font-size: 18px; color: ${this.isDwgViewer() ? '#059669' : is2d ? '#0284c7' : '#f59e0b'};">${this.isDwgViewer() ? 'architecture' : is2d ? 'picture_as_pdf' : 'view_in_ar'}</span>
           </button>
 
           <button type="button" class="nora-chat-btn-icon ${this.isRecording ? 'recording' : ''}" id="btn-chat-mic" title="${this.isRecording ? 'Detener y enviar audio' : 'Grabar nota de voz con micrófono'}">
@@ -1921,13 +2021,13 @@ export class IncidenciasPanel {
                   `;
                 }
                 if (att.category === 'bim_view' || (att as any).viewpointData) {
-                  const vp = (att as any).viewpointData;
-                  const is2D = vp?.type === '2d_pdf' || !!vp?.pdfState || att.name?.toLowerCase().includes('vista 2d');
-                  const tagText = is2D ? 'VISTA 2D PDF' : 'VISTA 3D BIM';
-                  const btnText = is2D ? 'Ver 2D' : 'Ver 3D';
-                  const iconName = is2D ? 'picture_as_pdf' : 'view_in_ar';
-                  const iconColor = is2D ? '#0284c7' : '#f59e0b';
-                  const tagBg = is2D ? '#0284c7' : '#d97706';
+                  const kind = this.classifyViewAttachment(att);
+                  const tagText = kind === 'dwg' ? 'VISTA 2D DWG' : kind === 'pdf' ? 'VISTA 2D PDF' : 'VISTA 3D BIM';
+                  const btnText = kind === 'dwg' ? 'Ver DWG' : kind === 'pdf' ? 'Ver PDF' : 'Ver 3D';
+                  const iconName = kind === 'dwg' ? 'architecture' : kind === 'pdf' ? 'picture_as_pdf' : 'view_in_ar';
+                  const iconColor = kind === 'dwg' ? '#059669' : kind === 'pdf' ? '#0284c7' : '#f59e0b';
+                  const tagBg = kind === 'dwg' ? '#059669' : kind === 'pdf' ? '#0284c7' : '#d97706';
+                  const btnTitle = kind === 'dwg' ? 'Ver en Visor DWG' : kind === 'pdf' ? 'Ver en Visor PDF' : 'Ver en 3D';
                   return `
                     <div class="nora-bim-view-msg-wrap">
                       <div class="nora-bim-view-card" data-att-id="${escapeHtml(att.id)}">
@@ -1935,8 +2035,8 @@ export class IncidenciasPanel {
                         <div class="nora-bim-view-info">
                           <span class="nora-bim-view-tag" style="background: ${tagBg};">${tagText}</span>
                           <span class="nora-bim-view-title">${escapeHtml(att.name)}</span>
-                          <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" title="${is2D ? 'Ver en Plano 2D' : 'Ver en 3D'}">
-                            <span class="material-symbols-outlined" style="font-size: 13px;">visibility</span>
+                          <button type="button" class="nora-att-view-3d-btn" data-att-id="${escapeHtml(att.id)}" style="${kind === 'dwg' ? 'background: #059669; border-color: #059669; color: #ffffff;' : kind === 'pdf' ? 'background: #0284c7; border-color: #0284c7; color: #ffffff;' : ''}" title="${btnTitle}">
+                            <span class="material-symbols-outlined" style="font-size: 13px;">${kind === 'dwg' ? 'architecture' : kind === 'pdf' ? 'picture_as_pdf' : 'visibility'}</span>
                             <span>${btnText}</span>
                           </button>
                         </div>
@@ -2363,24 +2463,18 @@ export class IncidenciasPanel {
           ...(this.selectedIssue.comments || []).flatMap(c => c.attachments || [])
         ];
         const att = allAtts.find(a => a.id === attId);
-        if (att && (att as any).viewpointData) {
-          const vp = (att as any).viewpointData;
-          const is2D = vp.type === '2d_pdf' || !!vp.pdfState || att.name?.toLowerCase().includes('vista 2d');
-          if (is2D) {
+        if (att && ((att as any).viewpointData || att.category === 'bim_view')) {
+          const vp = (att as any).viewpointData || att;
+          const kind = this.classifyViewAttachment(att);
+          const canRestoreLocally =
+            (kind === 'dwg' && this.isDwgViewer()) ||
+            (kind === 'pdf' && this.is2DViewer()) ||
+            (kind === '3d' && !this.isDwgViewer() && !this.is2DViewer());
+          if (canRestoreLocally) {
             this.options.onRestoreViewpoint?.(vp);
-            this.showToast('👁️ Vista 2D restaurada en el plano');
+            this.showToast(kind === 'dwg' ? '📐 Vista DWG restaurada en el plano' : kind === 'pdf' ? '👁️ Vista 2D restaurada en el plano' : '👁️ Vista 3D restaurada en el modelo');
           } else {
-            try {
-              localStorage.setItem('nora_pending_viewpoint', JSON.stringify(vp));
-            } catch {}
-            const curParams = new URLSearchParams(window.location.search);
-            const targetParams = new URLSearchParams();
-            ['empresa', 'project', 'driveFolderName', 'driveFolderId', 'driveScriptUrl'].forEach(k => {
-              const v = curParams.get(k);
-              if (v) targetParams.set(k, v);
-            });
-            window.open(`../VSR_IFCA/?${targetParams.toString()}`, '_blank', 'noopener,noreferrer');
-            this.showToast('🧊 Abriendo vista 3D en el Visor BIM 3D...');
+            this.openExternalViewerForView(kind, vp);
           }
         } else {
           this.showToast('⚠️ No se encontraron datos para restaurar esta vista');
@@ -2600,15 +2694,23 @@ export class IncidenciasPanel {
     card.style.flexDirection = 'column';
     card.style.overflow = 'hidden';
 
+    if (target === 'docs' && this.isDwgViewer() && this.selectedIssue && !this.filterByRole(this.selectedIssue, 'author')) {
+      this.showToast('⚠️ Solo el creador de la incidencia puede vincular vistas DWG en la documentación.');
+      return;
+    }
+
+    const isDwgViewer = this.isDwgViewer();
     const is2dViewer = this.is2DViewer();
-    const primaryColor = is2dViewer ? '#0284c7' : '#d97706';
-    const primaryBg = is2dViewer ? 'rgba(2, 132, 199, 0.12)' : 'rgba(245, 158, 11, 0.12)';
-    const primaryBorder = is2dViewer ? 'rgba(2, 132, 199, 0.25)' : 'rgba(245, 158, 11, 0.25)';
-    const primaryIcon = is2dViewer ? 'picture_as_pdf' : 'view_in_ar';
-    const modalTitle = is2dViewer ? 'Vincular Vista 2D' : 'Vincular Vista 3D';
+    const primaryColor = isDwgViewer ? '#059669' : is2dViewer ? '#0284c7' : '#d97706';
+    const primaryBg = isDwgViewer ? 'rgba(5, 150, 105, 0.12)' : is2dViewer ? 'rgba(2, 132, 199, 0.12)' : 'rgba(245, 158, 11, 0.12)';
+    const primarySoftBg = isDwgViewer ? 'rgba(5, 150, 105, 0.06)' : is2dViewer ? 'rgba(2, 132, 199, 0.06)' : 'rgba(245, 158, 11, 0.06)';
+    const primaryBorder = isDwgViewer ? 'rgba(5, 150, 105, 0.25)' : is2dViewer ? 'rgba(2, 132, 199, 0.25)' : 'rgba(245, 158, 11, 0.25)';
+    const primaryTextDark = isDwgViewer ? '#047857' : is2dViewer ? '#0369a1' : '#b45309';
+    const primaryIcon = isDwgViewer ? 'architecture' : is2dViewer ? 'picture_as_pdf' : 'view_in_ar';
+    const modalTitle = isDwgViewer ? 'Vincular Vista DWG' : is2dViewer ? 'Vincular Vista 2D' : 'Vincular Vista 3D';
     const modalSubtitle = target === 'chat'
-      ? (is2dViewer ? 'Adjuntar vista 2D del plano al chat' : 'Adjuntar punto de vista al chat')
-      : (is2dViewer ? 'Agregar vista 2D a documentación' : 'Agregar vista 3D a documentación');
+      ? (isDwgViewer ? 'Adjuntar vista DWG al chat de trazabilidad' : is2dViewer ? 'Adjuntar vista 2D del plano al chat' : 'Adjuntar punto de vista al chat')
+      : (isDwgViewer ? 'Agregar vista DWG a documentación de la incidencia' : is2dViewer ? 'Agregar vista 2D a documentación' : 'Agregar vista 3D a documentación');
 
     const header = document.createElement('div');
     header.style.padding = '16px 20px';
@@ -2650,7 +2752,7 @@ export class IncidenciasPanel {
       currentBtn.style.padding = '12px 14px';
       currentBtn.style.borderRadius = '12px';
       currentBtn.style.border = `1px solid ${primaryBorder}`;
-      currentBtn.style.background = is2dViewer ? 'rgba(2, 132, 199, 0.06)' : 'rgba(245, 158, 11, 0.06)';
+      currentBtn.style.background = primarySoftBg;
       currentBtn.style.cursor = 'pointer';
       currentBtn.style.display = 'flex';
       currentBtn.style.alignItems = 'center';
@@ -2658,18 +2760,18 @@ export class IncidenciasPanel {
       currentBtn.style.transition = 'all 0.15s ease';
 
       currentBtn.onmouseenter = () => { currentBtn.style.background = primaryBg; currentBtn.style.borderColor = primaryColor; };
-      currentBtn.onmouseleave = () => { currentBtn.style.background = is2dViewer ? 'rgba(2, 132, 199, 0.06)' : 'rgba(245, 158, 11, 0.06)'; currentBtn.style.borderColor = primaryBorder; };
+      currentBtn.onmouseleave = () => { currentBtn.style.background = primarySoftBg; currentBtn.style.borderColor = primaryBorder; };
 
       currentBtn.innerHTML = `
         <div style="width: 52px; height: 52px; border-radius: 8px; overflow: hidden; background: ${primaryBg}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid ${primaryBorder};">
-          ${currentView.thumbnail ? `<img src="${escapeHtml(currentView.thumbnail)}" style="width: 100%; height: 100%; object-fit: cover;" alt="Preview" />` : `<span class="material-symbols-outlined" style="font-size: 24px; color: ${primaryColor};">${is2dViewer ? 'picture_as_pdf' : 'photo_camera'}</span>`}
+          ${currentView.thumbnail ? `<img src="${escapeHtml(currentView.thumbnail)}" style="width: 100%; height: 100%; object-fit: cover;" alt="Preview" />` : `<span class="material-symbols-outlined" style="font-size: 24px; color: ${primaryColor};">${primaryIcon}</span>`}
         </div>
         <div style="flex: 1; min-width: 0;">
-          <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; color: ${is2dViewer ? '#0369a1' : '#b45309'}; letter-spacing: 0.02em;">📸 ${is2dViewer ? 'Vista 2D Actual del Plano' : 'Vista 3D Actual en Pantalla'}</div>
-          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">${is2dViewer ? 'Captura el encuadre, escala y anotaciones actuales del plano' : 'Captura la perspectiva y elementos visibles actuales del modelo'}</div>
+          <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; color: ${primaryTextDark}; letter-spacing: 0.02em;">📸 ${isDwgViewer ? 'Vista DWG Actual del Plano' : is2dViewer ? 'Vista 2D Actual del Plano' : 'Vista 3D Actual en Pantalla'}</div>
+          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">${isDwgViewer ? 'Captura el encuadre, capas, cotas y anotaciones actuales del DWG' : is2dViewer ? 'Captura el encuadre, escala y anotaciones actuales del plano' : 'Captura la perspectiva y elementos visibles actuales del modelo'}</div>
         </div>
       `;
-      currentBtn.onclick = () => onSelectView(currentView, is2dViewer ? 'Vista 2D Actual' : 'Vista 3D Actual');
+      currentBtn.onclick = () => onSelectView(currentView, isDwgViewer ? 'Vista DWG Actual' : is2dViewer ? 'Vista 2D Actual' : 'Vista 3D Actual');
       body.appendChild(currentBtn);
     }
 
@@ -2681,7 +2783,7 @@ export class IncidenciasPanel {
       savedTitle.style.letterSpacing = '0.08em';
       savedTitle.style.color = '#94a3b8';
       savedTitle.style.marginTop = '6px';
-      savedTitle.textContent = is2dViewer ? 'Vistas 2D Guardadas en el Plano' : 'Vistas Guardadas en el Proyecto';
+      savedTitle.textContent = isDwgViewer ? 'Vistas DWG Guardadas' : is2dViewer ? 'Vistas 2D Guardadas en el Plano' : 'Vistas Guardadas en el Proyecto';
       body.appendChild(savedTitle);
 
       savedViews.forEach(sv => {
@@ -2705,7 +2807,7 @@ export class IncidenciasPanel {
           </div>
           <div style="flex: 1; min-width: 0;">
             <div style="font-size: 12px; font-weight: 700; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(sv.title)}</div>
-            <div style="font-size: 10px; color: #94a3b8;">${is2dViewer ? 'Vista 2D guardada del plano' : 'Vista guardada del proyecto'}</div>
+            <div style="font-size: 10px; color: #94a3b8;">${isDwgViewer ? 'Vista DWG guardada' : is2dViewer ? 'Vista 2D guardada del plano' : 'Vista guardada del proyecto'}</div>
           </div>
         `;
         item.onclick = () => onSelectView(sv, sv.title);
@@ -2732,10 +2834,11 @@ export class IncidenciasPanel {
     const name = viewObj.title || viewObj.name || defaultTitle;
     const thumb = viewObj.previewImage || viewObj.thumbnail || '';
     const vpData = viewObj.viewpointData || viewObj;
-    const is2D = vpData?.type === '2d_pdf' || !!vpData?.pdfState || this.is2DViewer();
-    const prefix = is2D ? 'Vista 2D' : 'Vista 3D';
+    const isDwg = vpData?.type === '2d_dwg' || !!vpData?.dwgState || this.isDwgViewer();
+    const is2D = !isDwg && (vpData?.type === '2d_pdf' || !!vpData?.pdfState || this.is2DViewer());
+    const prefix = isDwg ? 'Vista DWG' : is2D ? 'Vista 2D' : 'Vista 3D';
     let finalName = name;
-    if (!finalName.startsWith('Vista 2D') && !finalName.startsWith('Vista 3D')) {
+    if (!finalName.startsWith('Vista DWG') && !finalName.startsWith('Vista 2D') && !finalName.startsWith('Vista 3D')) {
       finalName = `${prefix}: ${finalName}`;
     }
 
@@ -2763,7 +2866,7 @@ export class IncidenciasPanel {
         id: 'cmt_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
         userId: this.currentUser?.email || 'user',
         userName: this.currentUser?.name || this.currentUser?.email || 'Usuario',
-        text: is2D ? `👁️ Vista 2D vinculada: ${newAtt.name}` : `👁️ Vista 3D vinculada: ${newAtt.name}`,
+        text: isDwg ? `📐 Vista DWG vinculada: ${newAtt.name}` : is2D ? `👁️ Vista 2D vinculada: ${newAtt.name}` : `👁️ Vista 3D vinculada: ${newAtt.name}`,
         createdAt: new Date().toISOString(),
         attachments: [newAtt]
       };
@@ -2783,9 +2886,9 @@ export class IncidenciasPanel {
 
     const updatedIssues = this.issues.map(i => i.id === updatedIssue.id ? updatedIssue : i);
     this.persistAndBroadcast(updatedIssues, updatedIssue);
-    this.showToast(target === 'chat' 
-      ? (is2D ? '👁️ Vista 2D enviada en el chat' : '👁️ Vista 3D enviada en el chat')
-      : (is2D ? '🎯 Vista 2D vinculada a documentación' : '🎯 Vista 3D vinculada a documentación'));
+    this.showToast(target === 'chat'
+      ? (isDwg ? '📐 Vista DWG enviada en el chat' : is2D ? '👁️ Vista 2D enviada en el chat' : '👁️ Vista 3D enviada en el chat')
+      : (isDwg ? '📐 Vista DWG vinculada a documentación' : is2D ? '🎯 Vista 2D vinculada a documentación' : '🎯 Vista 3D vinculada a documentación'));
     this.render();
   }
 
