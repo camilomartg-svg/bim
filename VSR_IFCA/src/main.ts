@@ -25,6 +25,15 @@ import {
     computeElementPartialSummary,
     computeElementStatusBreakdown
 } from './partial-progress-manager';
+import {
+    EstadosAnalyticsState,
+    EstadosGroupTab,
+    EstadosMetricKey,
+    EstadosSortKey,
+    GROUP_TAB_LABELS,
+    computeGroupedEstadosStats,
+    renderEstadosAnalyticsHtml
+} from './status-estados-analytics';
 import { AnnotationManager, AnnotationType, AnnotationData } from './annotations/annotation-manager';
 import {
     parseAndNormalizeModelJson,
@@ -12488,6 +12497,12 @@ function initStatusPanel() {
 
     let isPanelOpen = false;
     let activeTab: 'detalle' | 'estados' | 'historial' = 'detalle';
+    const estadosAnalyticsState: EstadosAnalyticsState = {
+        groupTab: 'categoria',
+        metric: 'volume',
+        sortBy: 'total',
+        search: ''
+    };
     let searchQuery = '';
 
     // Filters state
@@ -14228,6 +14243,7 @@ function initStatusPanel() {
                 </tr>
                     </tbody>
                 </table>
+                <div id="s-estados-analytics-host"></div>
             `;
 
             contentArea.innerHTML = html;
@@ -14251,6 +14267,76 @@ function initStatusPanel() {
                     }
                 });
             });
+
+            const analyticsHost = contentArea.querySelector('#s-estados-analytics-host') as HTMLElement | null;
+            const renderAnalyticsHost = (restoreSearchFocus = false) => {
+                if (!analyticsHost) return;
+                const prevSearchEl = analyticsHost.querySelector('#s-est-search') as HTMLInputElement | null;
+                const prevCaret = prevSearchEl ? prevSearchEl.selectionStart : null;
+
+                const { html: analyticsHtml, groups } = renderEstadosAnalyticsHtml(
+                    filtered,
+                    estadosAnalyticsState,
+                    (el) => getElementStatusBreakdownForEl(el, selectedTimelineDate)
+                );
+                analyticsHost.innerHTML = analyticsHtml;
+
+                analyticsHost.querySelectorAll('.s-est-subtab').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const tab = btn.getAttribute('data-est-tab') as EstadosGroupTab;
+                        if (tab) {
+                            estadosAnalyticsState.groupTab = tab;
+                            estadosAnalyticsState.search = '';
+                            renderAnalyticsHost(false);
+                        }
+                    });
+                });
+
+                analyticsHost.querySelectorAll('.s-est-metric-btn').forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const mk = btn.getAttribute('data-est-metric') as EstadosMetricKey;
+                        if (mk) {
+                            estadosAnalyticsState.metric = mk;
+                            renderAnalyticsHost(false);
+                        }
+                    });
+                });
+
+                const sortSel = analyticsHost.querySelector('#s-est-sort') as HTMLSelectElement | null;
+                sortSel?.addEventListener('change', () => {
+                    estadosAnalyticsState.sortBy = (sortSel.value as EstadosSortKey) || 'total';
+                    renderAnalyticsHost(false);
+                });
+
+                const estSearchInput = analyticsHost.querySelector('#s-est-search') as HTMLInputElement | null;
+                estSearchInput?.addEventListener('input', () => {
+                    estadosAnalyticsState.search = estSearchInput.value;
+                    renderAnalyticsHost(true);
+                });
+                if (restoreSearchFocus && estSearchInput) {
+                    estSearchInput.focus();
+                    const pos = prevCaret !== null ? prevCaret : estSearchInput.value.length;
+                    estSearchInput.setSelectionRange(pos, pos);
+                }
+
+                analyticsHost.querySelectorAll('tr.s-est-group-row').forEach((row) => {
+                    row.addEventListener('click', () => {
+                        const idx = parseInt(row.getAttribute('data-est-group-idx') || '-1', 10);
+                        const grp = groups[idx];
+                        if (!grp || !grp.elements.length) return;
+                        const map: Record<string, number[]> = {};
+                        grp.elements.forEach((el) => {
+                            if (!map[el.modelUUID]) map[el.modelUUID] = [];
+                            map[el.modelUUID].push(el.expressID);
+                        });
+                        const hl = components.get(OBF.Highlighter);
+                        if (hl) {
+                            hl.highlightByID('select', map as any, true, true);
+                        }
+                    });
+                });
+            };
+            renderAnalyticsHost(false);
 
         } else if (activeTab === 'historial') {
             let html = `
@@ -14428,6 +14514,54 @@ function initStatusPanel() {
                 grandTotal.volume.toFixed(3)
             ];
             csvContent += totalRow.map(escapeCsvValue).join(',') + '\r\n';
+
+            // Append active ESTADOS breakdown sub-tab (Categoría / Nivel / Material / Nombre)
+            const tabMeta = GROUP_TAB_LABELS[estadosAnalyticsState.groupTab];
+            const { groups: groupedExport } = computeGroupedEstadosStats(
+                filtered,
+                estadosAnalyticsState.groupTab,
+                estadosAnalyticsState.metric,
+                (el) => getElementStatusBreakdownForEl(el, selectedTimelineDate),
+                { sortBy: estadosAnalyticsState.sortBy, search: estadosAnalyticsState.search }
+            );
+            csvContent += '\r\n';
+            csvContent += [
+                tabMeta.colTitle,
+                'Elementos',
+                '% Avance Ejecutado',
+                'Ejecutado Area (m2)',
+                'Ejecutado Longitud (m)',
+                'Ejecutado Volumen (m3)',
+                'En Proceso Area (m2)',
+                'En Proceso Longitud (m)',
+                'En Proceso Volumen (m3)',
+                'Pendiente Area (m2)',
+                'Pendiente Longitud (m)',
+                'Pendiente Volumen (m3)',
+                'Total Area (m2)',
+                'Total Longitud (m)',
+                'Total Volumen (m3)'
+            ].map(escapeCsvValue).join(',') + '\r\n';
+
+            groupedExport.forEach((g) => {
+                csvContent += [
+                    g.key,
+                    g.elementCount,
+                    g.pctExecuted.toFixed(1),
+                    g.executed.area.toFixed(2),
+                    g.executed.length.toFixed(2),
+                    g.executed.volume.toFixed(3),
+                    g.inProcess.area.toFixed(2),
+                    g.inProcess.length.toFixed(2),
+                    g.inProcess.volume.toFixed(3),
+                    g.pending.area.toFixed(2),
+                    g.pending.length.toFixed(2),
+                    g.pending.volume.toFixed(3),
+                    g.totals.area.toFixed(2),
+                    g.totals.length.toFixed(2),
+                    g.totals.volume.toFixed(3)
+                ].map(escapeCsvValue).join(',') + '\r\n';
+            });
 
         } else if (activeTab === 'historial') {
             const headers = ['ID Express', 'Nombre', 'Ninguno', 'En Progreso', 'Para Inspeccion', 'Aprobado', 'Cerrado', 'Rechazado'];
