@@ -8675,12 +8675,14 @@ if (viewDropdownBtn && viewDropdownMenu) {
 
         // 1. Probar estado expandido en PC
         topBar.classList.remove('pc-grouped-toolbar', 'pc-ultra-compact');
-        const needsGrouping = topControls.scrollWidth > topControls.clientWidth + 2;
+        const needsGrouping = window.innerWidth <= 1700
+            || topControls.scrollWidth > topControls.clientWidth + 2
+            || topBar.scrollWidth > topBar.clientWidth + 2;
 
         if (needsGrouping) {
             topBar.classList.add('pc-grouped-toolbar');
             // 2. Si aún con Medidas y Anotar agrupados no cabe en una ventana PC muy angosta, compactar textos
-            if (topControls.scrollWidth > topControls.clientWidth + 2) {
+            if (topControls.scrollWidth > topControls.clientWidth + 2 || topBar.scrollWidth > topBar.clientWidth + 2) {
                 topBar.classList.add('pc-ultra-compact');
             }
         } else {
