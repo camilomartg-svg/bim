@@ -12815,6 +12815,11 @@ function initStatusPanel() {
         sortBy: 'total',
         search: ''
     };
+    type TimelineFrequency = 'diario' | 'semanal' | 'catorcenal' | 'quincenal' | 'mensual' | 'bimestral' | 'trimestral' | 'semestral';
+    let timelineFrequency: TimelineFrequency = 'diario';
+    let timelineCollapsed = false;
+    let estadosSummaryCollapsed = false;
+    let estadosAnalyticsCollapsed = false;
     let searchQuery = '';
 
     // Filters state
@@ -13392,8 +13397,43 @@ function initStatusPanel() {
         }
 
         const days: string[] = [];
-        for (let t = minT; t <= maxT; t += 86400000) {
-            days.push(new Date(t).toISOString().slice(0, 10));
+        const addMonthsUtc = (ts: number, months: number) => {
+            const d = new Date(ts);
+            const origDay = d.getUTCDate();
+            d.setUTCDate(1);
+            d.setUTCMonth(d.getUTCMonth() + months);
+            const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+            d.setUTCDate(Math.min(origDay, lastDay));
+            return d.getTime();
+        };
+
+        const stepMsByFreq: Record<string, number> = {
+            diario: 1 * 86400000,
+            semanal: 7 * 86400000,
+            catorcenal: 14 * 86400000,
+            quincenal: 15 * 86400000
+        };
+        const monthsByFreq: Record<string, number> = {
+            mensual: 1,
+            bimestral: 2,
+            trimestral: 3,
+            semestral: 6
+        };
+
+        let cur = minT;
+        let guard = 0;
+        while (cur <= maxT && guard < 5000) {
+            days.push(new Date(cur).toISOString().slice(0, 10));
+            if (monthsByFreq[timelineFrequency]) {
+                cur = addMonthsUtc(cur, monthsByFreq[timelineFrequency]);
+            } else {
+                cur += stepMsByFreq[timelineFrequency] || 86400000;
+            }
+            guard++;
+        }
+        const maxDateStr = new Date(maxT).toISOString().slice(0, 10);
+        if (days.length === 0 || days[days.length - 1] !== maxDateStr) {
+            days.push(maxDateStr);
         }
         timelineDays = days;
     }
@@ -13475,20 +13515,41 @@ function initStatusPanel() {
         });
 
         const isPlaying = timelinePlayInterval !== null;
+        const freqOptions: Array<{ v: TimelineFrequency; l: string }> = [
+            { v: 'diario', l: 'Diario' },
+            { v: 'semanal', l: 'Semanal' },
+            { v: 'catorcenal', l: 'Catorcenal' },
+            { v: 'quincenal', l: 'Quincenal' },
+            { v: 'mensual', l: 'Mensual' },
+            { v: 'bimestral', l: 'Bimestral' },
+            { v: 'trimestral', l: 'Trimestral' },
+            { v: 'semestral', l: 'Semestral' }
+        ];
 
         timelineBar.innerHTML = `
-            <div class="q-timeline-row" style="display: flex; align-items: center; justify-content: space-between; gap: 15px; background: var(--bg-hover); padding: 8px 15px; border-bottom: 1px solid var(--border-color); margin-bottom: 10px;">
-                <div class="q-timeline-left" style="display: flex; align-items: center; gap: 8px;">
-                    <button type="button" id="s-timeline-play-btn" class="q-btn-xs ${isPlaying ? 'active' : ''}" style="display: flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg); font-weight: bold; cursor: pointer;">
-                        <i class="fa-solid ${isPlaying ? 'fa-pause' : 'fa-play'}"></i> ${isPlaying ? 'Pausar' : 'Simular'}
+            <div class="q-timeline-row" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--bg-hover); padding: 6px 15px; border-bottom: 1px solid var(--border-color); margin-bottom: ${timelineCollapsed ? '4px' : '10px'};">
+                <div class="q-timeline-left" style="display: flex; align-items: center; gap: 6px;">
+                    <button type="button" id="s-timeline-collapse-btn" class="q-btn-xs" title="${timelineCollapsed ? 'Abrir línea de tiempo' : 'Recoger línea de tiempo'}" style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg); font-weight: bold; cursor: pointer;">
+                        <i class="fa-solid ${timelineCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}"></i>
+                        <span style="font-size:10px;">Línea de tiempo</span>
                     </button>
-                    <button type="button" id="s-timeline-today-btn" class="q-btn-xs" style="padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border-color); background: ${selectedTimelineDate === null ? 'var(--primary-color)' : 'var(--card-bg)'}; color: ${selectedTimelineDate === null ? '#fff' : 'inherit'}; font-weight: bold; cursor: pointer;">
-                        Hoy
-                    </button>
+                    ${!timelineCollapsed ? `
+                        <button type="button" id="s-timeline-play-btn" class="q-btn-xs ${isPlaying ? 'active' : ''}" style="display: flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg); font-weight: bold; cursor: pointer;">
+                            <i class="fa-solid ${isPlaying ? 'fa-pause' : 'fa-play'}"></i> ${isPlaying ? 'Pausar' : 'Simular'}
+                        </button>
+                        <button type="button" id="s-timeline-today-btn" class="q-btn-xs" style="padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border-color); background: ${selectedTimelineDate === null ? 'var(--primary-color)' : 'var(--card-bg)'}; color: ${selectedTimelineDate === null ? '#fff' : 'inherit'}; font-weight: bold; cursor: pointer;">
+                            Hoy
+                        </button>
+                        <select id="s-timeline-freq" class="q-select" title="Frecuencia de avance automático" style="font-size: 10px; font-weight: 700; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg);">
+                            ${freqOptions.map(o => `<option value="${o.v}" ${timelineFrequency === o.v ? 'selected' : ''}>${o.l}</option>`).join('')}
+                        </select>
+                    ` : ''}
                 </div>
-                <div class="q-timeline-center" style="flex: 1; display: flex; align-items: center;">
-                    <input type="range" id="s-timeline-range-input" min="0" max="${timelineDays.length - 1}" value="${activeIndex}" style="width: 100%; cursor: pointer;" />
-                </div>
+                ${!timelineCollapsed ? `
+                    <div class="q-timeline-center" style="flex: 1; display: flex; align-items: center;">
+                        <input type="range" id="s-timeline-range-input" min="0" max="${timelineDays.length - 1}" value="${activeIndex}" style="width: 100%; cursor: pointer;" />
+                    </div>
+                ` : '<div style="flex:1;"></div>'}
                 <div class="q-timeline-right">
                     <span class="q-timeline-date-text" style="font-size: 11px; font-weight: bold; color: var(--text-dark-gray); display: flex; align-items: center; gap: 6px;">
                         <i class="fa-solid fa-calendar-alt" style="color: var(--primary-color);"></i> ${selectedTimelineDate ? formattedDate : 'Hoy (Actual)'}
@@ -13496,6 +13557,33 @@ function initStatusPanel() {
                 </div>
             </div>
         `;
+
+        timelineBar.querySelector('#s-timeline-collapse-btn')?.addEventListener('click', () => {
+            timelineCollapsed = !timelineCollapsed;
+            renderTimelineBar(elements);
+        });
+
+        const freqSel = timelineBar.querySelector('#s-timeline-freq') as HTMLSelectElement | null;
+        freqSel?.addEventListener('change', () => {
+            stopTimelinePlayback();
+            timelineFrequency = (freqSel.value as TimelineFrequency) || 'diario';
+            updateTimelineData();
+            if (selectedTimelineDate && timelineDays.length > 0) {
+                let nearestIdx = 0;
+                for (let i = 0; i < timelineDays.length; i++) {
+                    if (timelineDays[i] <= selectedTimelineDate) nearestIdx = i;
+                }
+                timelineIndex = nearestIdx;
+                selectedTimelineDate = timelineDays[nearestIdx];
+            } else {
+                timelineIndex = null;
+                selectedTimelineDate = null;
+            }
+            renderStatusContent();
+            if (typeof (window as any).refreshStatusCharts === 'function') {
+                (window as any).refreshStatusCharts();
+            }
+        });
 
         const playBtn = timelineBar.querySelector('#s-timeline-play-btn');
         playBtn?.addEventListener('click', () => {
@@ -14514,17 +14602,23 @@ function initStatusPanel() {
             });
 
             let html = `
-                <table class="q-table">
-                    <thead>
-                        <tr>
-                            <th>Estado de Construcción</th>
-                            <th style="text-align: right;">Cantidad</th>
-                            <th style="text-align: right;">Área Total (m²)</th>
-                            <th style="text-align: right;">Longitud Total (m)</th>
-                            <th style="text-align: right;">Volumen Total (m³)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
+                <div class="s-collapsible-segment" style="border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden; margin-bottom: 12px; background: var(--card-bg);">
+                    <button type="button" id="s-seg-summary-toggle" style="width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--bg-hover); border: none; border-bottom: ${estadosSummaryCollapsed ? 'none' : '1px solid var(--border-color)'}; cursor: pointer; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-dark-gray);">
+                        <span><i class="fa-solid ${estadosSummaryCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}" style="margin-right: 6px;"></i> Resumen por Estado de Construcción</span>
+                        <span style="font-family: monospace; font-weight: 700; font-size: 10px; opacity: 0.8;">${formatCount(grandTotal.count)} elem · ${grandTotal.area.toFixed(2)} m² · ${grandTotal.volume.toFixed(3)} m³</span>
+                    </button>
+                    <div id="s-seg-summary-body" style="display: ${estadosSummaryCollapsed ? 'none' : 'block'};">
+                        <table class="q-table" style="margin: 0;">
+                            <thead>
+                                <tr>
+                                    <th>Estado de Construcción</th>
+                                    <th style="text-align: right;">Cantidad</th>
+                                    <th style="text-align: right;">Área Total (m²)</th>
+                                    <th style="text-align: right;">Longitud Total (m)</th>
+                                    <th style="text-align: right;">Volumen Total (m³)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
             `;
 
             STATUS_ORDER.forEach(st => {
@@ -14555,10 +14649,29 @@ function initStatusPanel() {
                 </tr>
                     </tbody>
                 </table>
-                <div id="s-estados-analytics-host"></div>
+                    </div>
+                </div>
+                <div class="s-collapsible-segment" style="border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden; background: var(--card-bg);">
+                    <button type="button" id="s-seg-analytics-toggle" style="width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: var(--bg-hover); border: none; border-bottom: ${estadosAnalyticsCollapsed ? 'none' : '1px solid var(--border-color)'}; cursor: pointer; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-dark-gray);">
+                        <span><i class="fa-solid ${estadosAnalyticsCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}" style="margin-right: 6px;"></i> Estadísticas por Categoría, Nivel, Material y Nombre</span>
+                        <span style="font-size: 10px; font-weight: 700; opacity: 0.75;">${estadosAnalyticsCollapsed ? 'Abrir' : 'Recoger'}</span>
+                    </button>
+                    <div id="s-seg-analytics-body" style="display: ${estadosAnalyticsCollapsed ? 'none' : 'block'}; padding: 10px;">
+                        <div id="s-estados-analytics-host"></div>
+                    </div>
+                </div>
             `;
 
             contentArea.innerHTML = html;
+
+            contentArea.querySelector('#s-seg-summary-toggle')?.addEventListener('click', () => {
+                estadosSummaryCollapsed = !estadosSummaryCollapsed;
+                renderTableData(elements);
+            });
+            contentArea.querySelector('#s-seg-analytics-toggle')?.addEventListener('click', () => {
+                estadosAnalyticsCollapsed = !estadosAnalyticsCollapsed;
+                renderTableData(elements);
+            });
 
             contentArea.querySelectorAll('tbody tr[data-status-row]').forEach(row => {
                 row.addEventListener('click', () => {
