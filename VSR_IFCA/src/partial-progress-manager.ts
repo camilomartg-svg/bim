@@ -255,6 +255,110 @@ export function computePartialQuantities(
     };
 }
 
+export interface ElementPartialSummary {
+    usedRatio: number;
+    usedArea: number;
+    usedVolume: number;
+    usedLength: number;
+    remRatio: number;
+    remArea: number;
+    remVolume: number;
+    remLength: number;
+    normalizedPartials: Array<{
+        record: PartialProgressRecord;
+        ratio: number;
+        area: number;
+        volume: number;
+        length: number;
+    }>;
+}
+
+/**
+ * Single source of truth for splitting an element into its partial zones and exact
+ * subtracted remainder across all applicable dimensions (area, volume, length, ratio).
+ */
+export function computeElementPartialSummary(
+    element: { area?: number; volume?: number; length?: number },
+    partials: PartialProgressRecord[]
+): ElementPartialSummary {
+    const elArea = Math.max(0, Number(element?.area) || 0);
+    const elVol = Math.max(0, Number(element?.volume) || 0);
+    const elLen = Math.max(0, Number(element?.length) || 0);
+
+    if (!partials || partials.length === 0) {
+        return {
+            usedRatio: 0,
+            usedArea: 0,
+            usedVolume: 0,
+            usedLength: 0,
+            remRatio: 1,
+            remArea: elArea,
+            remVolume: elVol,
+            remLength: elLen,
+            normalizedPartials: []
+        };
+    }
+
+    const rawItems = partials.map((p) => {
+        let r = Number(p.ratio);
+        if (!Number.isFinite(r) || r <= 0) {
+            if (elArea > 0 && p.area > 0) r = p.area / elArea;
+            else if (elVol > 0 && p.volume > 0) r = p.volume / elVol;
+            else if (elLen > 0 && p.length > 0) r = p.length / elLen;
+            else r = 0;
+        }
+        r = Math.max(0, r);
+        const a = (Number(p.area) > 0) ? Number(p.area) : (elArea > 0 && r > 0 ? elArea * r : 0);
+        const v = (Number(p.volume) > 0) ? Number(p.volume) : (elVol > 0 && r > 0 ? elVol * r : 0);
+        const l = (Number(p.length) > 0) ? Number(p.length) : (elLen > 0 && r > 0 ? elLen * r : 0);
+        return { record: p, r, a, v, l };
+    });
+
+    const rawSumRatio = rawItems.reduce((acc, it) => acc + it.r, 0);
+    const rawSumArea = rawItems.reduce((acc, it) => acc + it.a, 0);
+    const rawSumVol = rawItems.reduce((acc, it) => acc + it.v, 0);
+    const rawSumLen = rawItems.reduce((acc, it) => acc + it.l, 0);
+
+    const ratioScale = rawSumRatio > 1 ? 1 / rawSumRatio : 1;
+    const areaScale = (elArea > 0 && rawSumArea > elArea) ? elArea / rawSumArea : 1;
+    const volScale = (elVol > 0 && rawSumVol > elVol) ? elVol / rawSumVol : 1;
+    const lenScale = (elLen > 0 && rawSumLen > elLen) ? elLen / rawSumLen : 1;
+
+    let usedRatio = 0;
+    let usedArea = 0;
+    let usedVolume = 0;
+    let usedLength = 0;
+
+    const normalizedPartials = rawItems.map((it) => {
+        const ratio = it.r * ratioScale;
+        const area = it.a * areaScale;
+        const volume = it.v * volScale;
+        const length = it.l * lenScale;
+        usedRatio += ratio;
+        usedArea += area;
+        usedVolume += volume;
+        usedLength += length;
+        return { record: it.record, ratio, area, volume, length };
+    });
+
+    const remRatio = Math.max(0, 1 - usedRatio);
+    const remArea = elArea > 0 ? Math.max(0, elArea - usedArea) : 0;
+    const remVolume = elVol > 0 ? Math.max(0, elVol - usedVolume) : 0;
+    const remLength = elLen > 0 ? Math.max(0, elLen - usedLength) : 0;
+
+    return {
+        usedRatio,
+        usedArea,
+        usedVolume,
+        usedLength,
+        remRatio,
+        remArea,
+        remVolume,
+        remLength,
+        normalizedPartials
+    };
+}
+
 /**
  * Splits a single element's quantities cleanly across its active partial zones and
  * its remaining base status so sums never exceed 100% of the element.
@@ -279,92 +383,43 @@ export function computeElementStatusBreakdown(
         }];
     }
 
-    let rawSumRatio = 0;
-    let rawSumArea = 0;
-    let rawSumVol = 0;
-    let rawSumLen = 0;
-
-    for (const p of partials) {
-        let r = Number(p.ratio);
-        if (!Number.isFinite(r) || r <= 0) {
-            if (elArea > 0 && p.area > 0) r = p.area / elArea;
-            else if (elVol > 0 && p.volume > 0) r = p.volume / elVol;
-            else if (elLen > 0 && p.length > 0) r = p.length / elLen;
-            else r = 0;
-        }
-        rawSumRatio += Math.max(0, r);
-        rawSumArea += Math.max(0, Number(p.area) || 0);
-        rawSumVol += Math.max(0, Number(p.volume) || 0);
-        rawSumLen += Math.max(0, Number(p.length) || 0);
-    }
-
-    const ratioScale = rawSumRatio > 1 ? 1 / rawSumRatio : 1;
-    const areaScale = (elArea > 0 && rawSumArea > elArea) ? elArea / rawSumArea : 1;
-    const volScale = (elVol > 0 && rawSumVol > elVol) ? elVol / rawSumVol : 1;
-    const lenScale = (elLen > 0 && rawSumLen > elLen) ? elLen / rawSumLen : 1;
-
+    const summary = computeElementPartialSummary(element, partials);
     const byStatus = new Map<ConstructionStatus, ElementStatusSlice>();
-    let usedRatio = 0;
-    let usedArea = 0;
-    let usedVol = 0;
-    let usedLen = 0;
 
-    for (const p of partials) {
-        const st = p.status || 'APROBADO';
-        let r = Number(p.ratio);
-        if (!Number.isFinite(r) || r <= 0) {
-            if (elArea > 0 && p.area > 0) r = p.area / elArea;
-            else if (elVol > 0 && p.volume > 0) r = p.volume / elVol;
-            else if (elLen > 0 && p.length > 0) r = p.length / elLen;
-            else r = 0;
-        }
-        const frac = Math.max(0, r) * ratioScale;
-        const a = Math.max(0, Number(p.area) || 0) * areaScale;
-        const v = Math.max(0, Number(p.volume) || 0) * volScale;
-        const l = Math.max(0, Number(p.length) || 0) * lenScale;
-
-        usedRatio += frac;
-        usedArea += a;
-        usedVol += v;
-        usedLen += l;
-
+    for (const item of summary.normalizedPartials) {
+        const st = item.record.status || 'APROBADO';
         const existing = byStatus.get(st);
         if (existing) {
-            existing.fraction += frac;
-            existing.area += a;
-            existing.volume += v;
-            existing.length += l;
+            existing.fraction += item.ratio;
+            existing.area += item.area;
+            existing.volume += item.volume;
+            existing.length += item.length;
         } else {
             byStatus.set(st, {
                 status: st,
-                fraction: frac,
-                area: a,
-                volume: v,
-                length: l,
+                fraction: item.ratio,
+                area: item.area,
+                volume: item.volume,
+                length: item.length,
                 isPartial: true
             });
         }
     }
 
-    const remRatio = Math.max(0, 1 - usedRatio);
-    const remArea = elArea > 0 ? Math.max(0, elArea - usedArea) : 0;
-    const remVol = elVol > 0 ? Math.max(0, elVol - usedVol) : 0;
-    const remLen = elLen > 0 ? Math.max(0, elLen - usedLen) : 0;
-
-    if (remRatio > 1e-4 || remArea > 1e-4 || remVol > 1e-4 || remLen > 1e-4) {
+    if (summary.remRatio > 1e-4 || summary.remArea > 1e-4 || summary.remVolume > 1e-4 || summary.remLength > 1e-4) {
         const existing = byStatus.get(baseStatus);
         if (existing) {
-            existing.fraction += remRatio;
-            existing.area += remArea;
-            existing.volume += remVol;
-            existing.length += remLen;
+            existing.fraction += summary.remRatio;
+            existing.area += summary.remArea;
+            existing.volume += summary.remVolume;
+            existing.length += summary.remLength;
         } else {
             byStatus.set(baseStatus, {
                 status: baseStatus,
-                fraction: remRatio,
-                area: remArea,
-                volume: remVol,
-                length: remLen,
+                fraction: summary.remRatio,
+                area: summary.remArea,
+                volume: summary.remVolume,
+                length: summary.remLength,
                 isPartial: false
             });
         }

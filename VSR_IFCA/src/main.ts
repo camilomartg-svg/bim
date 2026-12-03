@@ -22,6 +22,7 @@ import {
     ElementStatusSlice,
     PartialElementInfo,
     SnappedHit,
+    computeElementPartialSummary,
     computeElementStatusBreakdown
 } from './partial-progress-manager';
 import { AnnotationManager, AnnotationType, AnnotationData } from './annotations/annotation-manager';
@@ -13333,6 +13334,9 @@ function initStatusPanel() {
 
         // Visual refresh
         renderStatusContent();
+        if (typeof (window as any).refreshStatusCharts === 'function') {
+            (window as any).refreshStatusCharts();
+        }
     }
 
     function handleChangeStatusMany(idsOrEls: any[], newStatus: ConstructionStatus) {
@@ -13359,6 +13363,9 @@ function initStatusPanel() {
         syncWithRemote().catch(console.error);
 
         renderStatusContent();
+        if (typeof (window as any).refreshStatusCharts === 'function') {
+            (window as any).refreshStatusCharts();
+        }
     }
 
     // 3D Highlighter integration
@@ -13967,16 +13974,32 @@ function initStatusPanel() {
                 shownElements.forEach(el => {
                     const st = getElementStatusAtDate(el.id, selectedTimelineDate);
                     const elPartials = getPartialsForElement(el, selectedTimelineDate);
-                    const totalPartialPct = Math.min(100, Math.round(elPartials.reduce((acc, p) => acc + (Number(p.ratio) || 0), 0) * 100));
+                    const hasPartials = elPartials.length > 0;
+                    const summary = hasPartials ? computeElementPartialSummary(el, elPartials) : null;
+                    const remPct = summary ? Math.round(summary.remRatio * 1000) / 10 : 100;
+                    const dispArea = summary ? summary.remArea : (el.area || 0);
+                    const dispLen = summary ? summary.remLength : (el.length || 0);
+                    const dispVol = summary ? summary.remVolume : (el.volume || 0);
                     const isSelected = selectedElementIds.includes(el.expressID);
                     const cleanStKey = st.toLowerCase().replace(/ /g, '-').normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+                    const remMatchesFilter = filterStatus === 'Todos' || st === filterStatus;
+
+                    const formatDimCell = (val: number, orig: number, decimals: number, bold = false) => {
+                        if (orig <= 0 && val <= 0) return '-';
+                        const mainTxt = val.toFixed(decimals);
+                        if (!hasPartials) return mainTxt;
+                        return `<div style="line-height:1.15;">
+                            <div style="${bold ? 'font-weight:bold;' : ''}">${mainTxt}</div>
+                            <div style="font-size:9px; color:#64748b; font-weight:normal;">de ${orig.toFixed(decimals)}</div>
+                        </div>`;
+                    };
 
                     html += `
-                        <tr class="status-row-${cleanStKey} ${isSelected ? 'q-table-row-selected' : ''}" data-id="${el.id}" data-model="${el.modelUUID}">
+                        <tr class="status-row-${cleanStKey} ${isSelected ? 'q-table-row-selected' : ''}" data-id="${el.id}" data-model="${el.modelUUID}" style="${!remMatchesFilter ? 'opacity: 0.45;' : ''}">
                             <td class="px-2 py-1">
                                 <div style="display:flex; align-items:center; gap:4px;">
-                                    <button type="button" class="status-pill-${cleanStKey} q-row-status-btn" data-id="${el.id}" style="padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; border: none; cursor: pointer; text-transform: uppercase; flex: 1;">
-                                        ${elPartials.length > 0 ? `PARCIAL ${totalPartialPct}%` : st}
+                                    <button type="button" class="status-pill-${cleanStKey} q-row-status-btn" data-id="${el.id}" style="padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; border: none; cursor: pointer; text-transform: uppercase; flex: 1;" title="${hasPartials ? `Estado del saldo restante (${remPct}%) — los cortes parciales se descuentan en todas sus dimensiones` : 'Cambiar estado del elemento'}">
+                                        ${hasPartials ? `${st} (${remPct}%)` : st}
                                     </button>
                                     <button type="button" class="q-row-partial-btn" data-id="${el.id}" title="Dibujar avance parcial en este elemento" style="padding:2px 5px; border-radius:4px; border:1px solid #0d9488; background:rgba(13,148,136,0.12); color:#0f766e; font-size:10px; cursor:pointer; flex-shrink:0;">
                                         <i class="fa-solid fa-draw-polygon"></i>
@@ -13986,45 +14009,49 @@ function initStatusPanel() {
                             <td>${el.classification}</td>
                             <td>${el.name}</td>
                             <td>${el.category}</td>
-                            <td>${el.name}</td>
+                            <td>${el.name}${hasPartials ? ' <span style="font-size:9px; font-weight:700; color:#0f766e; background:rgba(13,148,136,0.12); padding:1px 5px; border-radius:4px; margin-left:4px;">RESTO</span>' : ''}</td>
                             <td>${el.detail}</td>
                             <td>${el.material}</td>
                             <td>${el.level}</td>
-                            <td style="text-align: right; font-family: monospace;">${el.area > 0 ? el.area.toFixed(2) : '-'}</td>
-                            <td style="text-align: right; font-family: monospace;">${el.length > 0 ? el.length.toFixed(2) : '-'}</td>
-                            <td style="text-align: right; font-family: monospace; font-weight: bold;">${el.volume > 0 ? el.volume.toFixed(3) : '-'}</td>
+                            <td style="text-align: right; font-family: monospace;">${formatDimCell(dispArea, el.area || 0, 2)}</td>
+                            <td style="text-align: right; font-family: monospace;">${formatDimCell(dispLen, el.length || 0, 2)}</td>
+                            <td style="text-align: right; font-family: monospace; font-weight: bold;">${formatDimCell(dispVol, el.volume || 0, 3, true)}</td>
                         </tr>
                     `;
 
-                    // Sub-rows for each partial zone on this element
-                    elPartials.forEach((p) => {
-                        const pCleanKey = p.status.toLowerCase().replace(/ /g, '-').normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-                        const pPct = Math.round((Number(p.ratio) || 0) * 1000) / 10;
-                        html += `
-                            <tr class="q-partial-subrow" data-partial-id="${p.id}" style="background: rgba(13, 148, 136, 0.06); font-size: 11px;">
-                                <td class="px-2 py-1" style="padding-left: 14px;">
-                                    <button type="button" class="status-pill-${pCleanKey} q-partial-status-btn" data-partial-id="${p.id}" style="padding: 2px 6px; border-radius: 4px; font-size: 9px; font-weight: bold; border: none; cursor: pointer; text-transform: uppercase; width: 100%;" title="Cambiar estado de este corte parcial">
-                                        ${p.status} (${pPct}%)
-                                    </button>
-                                </td>
-                                <td colspan="5" style="color: #0f766e; font-weight: 600;">
-                                    <i class="fa-solid fa-turn-up" style="transform: rotate(90deg); margin-right: 5px; opacity: 0.7;"></i>
-                                    ${p.label} <span style="color:#64748b; font-weight:500; font-family:monospace; margin-left:6px;">[${p.date}]</span>
-                                </td>
-                                <td colspan="2" style="text-align: right;">
-                                    <button type="button" class="q-partial-focus-btn" data-partial-id="${p.id}" title="Enfocar zona parcial en 3D" style="padding:2px 6px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; border-radius:4px; cursor:pointer; font-size:10px; margin-right:4px;">
-                                        <i class="fa-solid fa-crosshairs"></i> Ver
-                                    </button>
-                                    <button type="button" class="q-partial-del-btn" data-partial-id="${p.id}" title="Eliminar corte parcial" style="padding:2px 6px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; border-radius:4px; cursor:pointer; font-size:10px;">
-                                        <i class="fa-solid fa-trash"></i>
-                                    </button>
-                                </td>
-                                <td style="text-align: right; font-family: monospace; color: #0f766e; font-weight: 700;">${p.area > 0 ? p.area.toFixed(2) : '-'}</td>
-                                <td style="text-align: right; font-family: monospace; color: #0f766e; font-weight: 700;">${p.length > 0 ? p.length.toFixed(2) : '-'}</td>
-                                <td style="text-align: right; font-family: monospace; color: #0f766e; font-weight: 700;">${p.volume > 0 ? p.volume.toFixed(3) : '-'}</td>
-                            </tr>
-                        `;
-                    });
+                    // Sub-rows for each partial zone on this element (using normalized non-overflowing quantities)
+                    if (summary) {
+                        summary.normalizedPartials.forEach((item) => {
+                            const p = item.record;
+                            const pCleanKey = p.status.toLowerCase().replace(/ /g, '-').normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+                            const pPct = Math.round(item.ratio * 1000) / 10;
+                            const pMatchesFilter = filterStatus === 'Todos' || p.status === filterStatus;
+                            html += `
+                                <tr class="q-partial-subrow" data-partial-id="${p.id}" style="background: rgba(13, 148, 136, 0.06); font-size: 11px; ${!pMatchesFilter ? 'opacity: 0.45;' : ''}">
+                                    <td class="px-2 py-1" style="padding-left: 14px;">
+                                        <button type="button" class="status-pill-${pCleanKey} q-partial-status-btn" data-partial-id="${p.id}" style="padding: 2px 6px; border-radius: 4px; font-size: 9px; font-weight: bold; border: none; cursor: pointer; text-transform: uppercase; width: 100%;" title="Cambiar estado de este corte parcial">
+                                            ${p.status} (${pPct}%)
+                                        </button>
+                                    </td>
+                                    <td colspan="5" style="color: #0f766e; font-weight: 600;">
+                                        <i class="fa-solid fa-turn-up" style="transform: rotate(90deg); margin-right: 5px; opacity: 0.7;"></i>
+                                        ${p.label} <span style="color:#64748b; font-weight:500; font-family:monospace; margin-left:6px;">[${p.date}]</span>
+                                    </td>
+                                    <td colspan="2" style="text-align: right;">
+                                        <button type="button" class="q-partial-focus-btn" data-partial-id="${p.id}" title="Enfocar zona parcial en 3D" style="padding:2px 6px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; border-radius:4px; cursor:pointer; font-size:10px; margin-right:4px;">
+                                            <i class="fa-solid fa-crosshairs"></i> Ver
+                                        </button>
+                                        <button type="button" class="q-partial-del-btn" data-partial-id="${p.id}" title="Eliminar corte parcial" style="padding:2px 6px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; border-radius:4px; cursor:pointer; font-size:10px;">
+                                            <i class="fa-solid fa-trash"></i>
+                                        </button>
+                                    </td>
+                                    <td style="text-align: right; font-family: monospace; color: #0f766e; font-weight: 700;">${item.area > 0 ? item.area.toFixed(2) : '-'}</td>
+                                    <td style="text-align: right; font-family: monospace; color: #0f766e; font-weight: 700;">${item.length > 0 ? item.length.toFixed(2) : '-'}</td>
+                                    <td style="text-align: right; font-family: monospace; color: #0f766e; font-weight: 700;">${item.volume > 0 ? item.volume.toFixed(3) : '-'}</td>
+                                </tr>
+                            `;
+                        });
+                    }
                 });
             }
 
@@ -14329,24 +14356,25 @@ function initStatusPanel() {
                     const row = [st, 'COMPLETO', '', '', '100', el.classification, el.name, el.category, el.name, el.detail, el.material, el.level, el.area.toFixed(2), el.length.toFixed(2), el.volume.toFixed(3)];
                     csvContent += row.map(escapeCsvValue).join(',') + '\r\n';
                 } else {
-                    const slices = getElementStatusBreakdownForEl(el, selectedTimelineDate);
-                    elPartials.forEach(p => {
+                    const st = getElementStatusAtDate(el.id, selectedTimelineDate);
+                    const summary = computeElementPartialSummary(el, elPartials);
+                    if (summary.remRatio > 1e-4 || summary.remArea > 1e-4 || summary.remVolume > 1e-4 || summary.remLength > 1e-4) {
                         const row = [
-                            p.status, 'PARCIAL', p.label, p.date, (p.ratio * 100).toFixed(1),
+                            st, 'SALDO / RESTO', 'Resto del elemento', '', (summary.remRatio * 100).toFixed(1),
                             el.classification, el.name, el.category, el.name, el.detail, el.material, el.level,
-                            p.area.toFixed(2), p.length.toFixed(2), p.volume.toFixed(3)
-                        ];
-                        csvContent += row.map(escapeCsvValue).join(',') + '\r\n';
-                    });
-                    const remSlice = slices.find(s => !s.isPartial);
-                    if (remSlice && (remSlice.fraction > 1e-4 || remSlice.area > 1e-4 || remSlice.volume > 1e-4)) {
-                        const row = [
-                            remSlice.status, 'SALDO PENDIENTE', 'Pendiente del elemento', '', (remSlice.fraction * 100).toFixed(1),
-                            el.classification, el.name, el.category, el.name, el.detail, el.material, el.level,
-                            remSlice.area.toFixed(2), remSlice.length.toFixed(2), remSlice.volume.toFixed(3)
+                            summary.remArea.toFixed(2), summary.remLength.toFixed(2), summary.remVolume.toFixed(3)
                         ];
                         csvContent += row.map(escapeCsvValue).join(',') + '\r\n';
                     }
+                    summary.normalizedPartials.forEach(item => {
+                        const p = item.record;
+                        const row = [
+                            p.status, 'PARCIAL', p.label, p.date, (item.ratio * 100).toFixed(1),
+                            el.classification, el.name, el.category, el.name, el.detail, el.material, el.level,
+                            item.area.toFixed(2), item.length.toFixed(2), item.volume.toFixed(3)
+                        ];
+                        csvContent += row.map(escapeCsvValue).join(',') + '\r\n';
+                    });
                 }
             });
         } else if (activeTab === 'estados') {
