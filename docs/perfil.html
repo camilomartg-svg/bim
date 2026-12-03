@@ -84,9 +84,20 @@
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
         }
+
+        #sig-draw-canvas {
+            touch-action: none;
+            cursor: crosshair;
+        }
+
+        .sig-qr-pixelated {
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
     </style>
   <script src="nora-drive-store.js"></script>
     <script src="nora-navigation.js"></script>
+    <script src="nora-user-signature.js"></script>
 </head>
 
 <body class="bg-background-light dark:bg-background-dark text-text-light dark:text-text-dark min-h-screen w-full flex flex-col relative">
@@ -133,31 +144,83 @@
             </div>
 
             <!-- Profile Overview Card -->
-            <div class="glass-card border border-border-light dark:border-border-dark rounded-3xl p-6 shadow-sm flex flex-col md:flex-row items-center gap-6">
-                <!-- Avatar Container -->
-                <div id="avatar-container" class="w-24 h-24 rounded-full bg-zinc-200 dark:bg-zinc-800 border-2 border-border-light dark:border-border-dark flex items-center justify-center text-3xl font-black text-zinc-700 dark:text-zinc-300 shadow-inner overflow-hidden select-none">
-                    <!-- Initial will be placed here dynamically -->
-                </div>
-                
-                <!-- Info Summary -->
-                <div class="flex-1 text-center md:text-left space-y-2">
-                    <div>
-                        <h2 id="summary-name" class="text-xl font-bold">--</h2>
-                        <p id="summary-email" class="text-xs text-zinc-500 dark:text-zinc-400">--</p>
+            <div class="glass-card border border-border-light dark:border-border-dark rounded-3xl p-6 shadow-sm flex flex-col lg:flex-row items-center gap-6">
+                <!-- Left: Avatar + User Summary -->
+                <div class="flex flex-col sm:flex-row items-center gap-5 flex-1 min-w-0 w-full">
+                    <!-- Avatar Container -->
+                    <div id="avatar-container" class="w-24 h-24 rounded-full bg-zinc-200 dark:bg-zinc-800 border-2 border-border-light dark:border-border-dark flex items-center justify-center text-3xl font-black text-zinc-700 dark:text-zinc-300 shadow-inner overflow-hidden select-none shrink-0">
+                        <!-- Initial will be placed here dynamically -->
                     </div>
-                    
-                    <div class="flex flex-wrap items-center justify-center md:justify-start gap-2 pt-1">
-                        <!-- Role Badge -->
-                        <span id="role-badge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700">
-                            <span class="material-symbols-outlined text-[12px]">shield_person</span>
-                            <span id="role-text">--</span>
+
+                    <!-- Info Summary -->
+                    <div class="flex-1 min-w-0 text-center sm:text-left space-y-2">
+                        <div>
+                            <h2 id="summary-name" class="text-xl font-bold truncate">--</h2>
+                            <p id="summary-email" class="text-xs text-zinc-500 dark:text-zinc-400 truncate">--</p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+                            <!-- Role Badge -->
+                            <span id="role-badge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700">
+                                <span class="material-symbols-outlined text-[12px]">shield_person</span>
+                                <span id="role-text">--</span>
+                            </span>
+
+                            <!-- Status Badge -->
+                            <span id="status-badge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50">
+                                <span class="material-symbols-outlined text-[12px]">verified_user</span>
+                                <span id="status-text">--</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right: Digital Signature + Unique QR Block -->
+                <div id="profile-signature-card" class="w-full lg:w-[370px] shrink-0 rounded-2xl border border-border-light dark:border-border-dark bg-white/95 dark:bg-zinc-900/80 p-3.5 shadow-sm flex flex-col gap-2.5">
+                    <div class="flex items-center gap-3.5">
+                        <!-- QR Único a la izquierda -->
+                        <div class="flex flex-col items-center shrink-0">
+                            <div class="p-1.5 rounded-xl bg-white border border-zinc-200 shadow-xs">
+                                <canvas id="sig-card-qr" class="w-[78px] h-[78px] block sig-qr-pixelated" title="QR único de identificación del usuario"></canvas>
+                            </div>
+                            <span id="sig-card-uid" class="mt-1 text-[8px] font-mono font-bold tracking-tight text-zinc-500 dark:text-zinc-400 select-all">NORA----</span>
+                        </div>
+
+                        <!-- Firma digital a la derecha, Nombre abajo, Correo debajo -->
+                        <div class="flex-1 min-w-0 flex flex-col justify-center">
+                            <div id="sig-card-preview-trigger" role="button" tabindex="0" title="Haz clic para firmar en pantalla o subir tu firma"
+                                class="h-[56px] w-full flex items-center justify-center rounded-xl cursor-pointer transition-colors bg-white border border-zinc-100 hover:border-zinc-300 px-2 overflow-hidden">
+                                <img id="sig-card-img" alt="Firma digital" class="max-h-[50px] max-w-full object-contain hidden" />
+                                <div id="sig-card-empty" class="w-full h-full border border-dashed border-zinc-300 rounded-lg flex flex-col items-center justify-center text-zinc-400 gap-0.5">
+                                    <span class="material-symbols-outlined text-[16px]">draw</span>
+                                    <span class="text-[10px] font-semibold">Firmar o subir firma</span>
+                                </div>
+                            </div>
+                            <div class="mt-1.5 pt-1.5 border-t border-zinc-200 dark:border-zinc-700 leading-tight">
+                                <div id="sig-card-name" class="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">--</div>
+                                <div id="sig-card-email" class="text-[10px] text-zinc-500 dark:text-zinc-400 truncate">--</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Compact Signature Controls -->
+                    <div class="flex items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                        <span class="text-[9px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[12px]">qr_code_2</span>
+                            <span>Firma Digital</span>
                         </span>
-                        
-                        <!-- Status Badge -->
-                        <span id="status-badge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50">
-                            <span class="material-symbols-outlined text-[12px]">verified_user</span>
-                            <span id="status-text">--</span>
-                        </span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" id="btn-open-sig-modal"
+                                class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-black text-white dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 text-[10px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[13px]">ink_pen</span>
+                                <span id="btn-open-sig-label">Firmar / Subir</span>
+                            </button>
+                            <button type="button" id="btn-download-sig-png" title="Descargar sello completo (QR + Firma + Nombre + Correo) en PNG"
+                                class="px-2 py-1 rounded-lg border border-border-light dark:border-border-dark bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-[10px] font-bold text-zinc-700 dark:text-zinc-200 transition-colors flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[13px]">download</span>
+                                <span>PNG</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -269,6 +332,141 @@
             </form>
         </div>
     </main>
+
+    <!-- Digital Signature Editor Modal -->
+    <div id="signature-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/55 backdrop-blur-sm p-4">
+        <div class="w-full max-w-xl rounded-3xl bg-white dark:bg-zinc-900 border border-border-light dark:border-border-dark shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b border-border-light dark:border-border-dark flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 flex items-center justify-center">
+                        <span class="material-symbols-outlined text-[20px]">ink_pen</span>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-extrabold tracking-tight text-zinc-900 dark:text-white">Mi Firma Digital</h3>
+                        <p class="text-[11px] text-zinc-500 dark:text-zinc-400">Dibuja tu firma en pantalla o sube una imagen; irá acompañada de tu QR único.</p>
+                    </div>
+                </div>
+                <button type="button" id="btn-close-sig-modal" aria-label="Cerrar"
+                    class="w-8 h-8 rounded-xl border border-border-light dark:border-border-dark flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">
+                    <span class="material-symbols-outlined text-[18px]">close</span>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-6 space-y-5 overflow-y-auto">
+                <!-- Mode Tabs -->
+                <div class="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-zinc-100 dark:bg-zinc-800">
+                    <button type="button" id="sig-tab-draw"
+                        class="py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-sm">
+                        <span class="material-symbols-outlined text-[16px]">draw</span>
+                        <span>Firmar en pantalla</span>
+                    </button>
+                    <button type="button" id="sig-tab-upload"
+                        class="py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white">
+                        <span class="material-symbols-outlined text-[16px]">upload_file</span>
+                        <span>Subir imagen</span>
+                    </button>
+                </div>
+
+                <!-- Panel 1: Draw on Screen -->
+                <div id="sig-panel-draw" class="space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-2">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Tinta:</span>
+                            <button type="button" data-ink="#18181B" class="sig-ink-btn w-6 h-6 rounded-full bg-zinc-900 ring-2 ring-offset-2 ring-zinc-900 dark:ring-offset-zinc-900" title="Negro"></button>
+                            <button type="button" data-ink="#1D4ED8" class="sig-ink-btn w-6 h-6 rounded-full bg-blue-700 border border-blue-900/20" title="Azul tinta"></button>
+                            <button type="button" data-ink="#3F3F46" class="sig-ink-btn w-6 h-6 rounded-full bg-zinc-600 border border-zinc-800/20" title="Gris oscuro"></button>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Grosor:</span>
+                            <input type="range" id="sig-stroke-width" min="1.5" max="5" step="0.5" value="2.5" class="w-20 accent-zinc-900 dark:accent-white cursor-pointer" />
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" id="btn-sig-undo"
+                                class="px-2.5 py-1 rounded-lg border border-border-light dark:border-border-dark text-[11px] font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[14px]">undo</span>
+                                <span>Deshacer</span>
+                            </button>
+                            <button type="button" id="btn-sig-clear"
+                                class="px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 text-[11px] font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[14px]">delete_sweep</span>
+                                <span>Limpiar</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="relative rounded-2xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 bg-white overflow-hidden">
+                        <canvas id="sig-draw-canvas" width="600" height="200" class="w-full h-[180px] block"></canvas>
+                        <div class="pointer-events-none absolute inset-x-8 bottom-7 border-b border-zinc-200"></div>
+                        <span id="sig-draw-hint" class="pointer-events-none absolute inset-0 flex items-center justify-center text-xs font-medium text-zinc-300 select-none">
+                            Firma aquí con el mouse, lápiz o pantalla táctil
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Panel 2: Upload Image -->
+                <div id="sig-panel-upload" class="hidden space-y-3">
+                    <label id="sig-upload-dropzone" for="sig-upload-input"
+                        class="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/40 p-6 cursor-pointer hover:border-zinc-500 transition-colors text-center">
+                        <span class="material-symbols-outlined text-[32px] text-zinc-400">cloud_upload</span>
+                        <div class="text-xs font-bold text-zinc-700 dark:text-zinc-200">Haz clic para seleccionar o arrastra tu firma aquí</div>
+                        <div class="text-[11px] text-zinc-400">PNG, JPG o WebP (fondo transparente o papel blanco)</div>
+                        <input type="file" id="sig-upload-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" class="hidden" />
+                    </label>
+                    <label class="inline-flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-300 cursor-pointer select-none">
+                        <input type="checkbox" id="sig-remove-white-bg" checked class="rounded border-zinc-300 text-zinc-900 focus:ring-zinc-500" />
+                        <span>Quitar fondo blanco automáticamente (ideal para fotos o escaneos en papel)</span>
+                    </label>
+                </div>
+
+                <!-- Live Final Composite Preview (QR Left + Signature Right + Name + Email) -->
+                <div class="space-y-1.5">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center justify-between">
+                        <span>Vista previa del sello digital</span>
+                        <span id="sig-modal-uid-tag" class="font-mono text-zinc-400">NORA----</span>
+                    </div>
+                    <div class="rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white p-4 flex items-center gap-4 shadow-inner">
+                        <div class="flex flex-col items-center shrink-0">
+                            <canvas id="sig-modal-qr" class="w-[84px] h-[84px] block sig-qr-pixelated"></canvas>
+                            <span id="sig-modal-uid" class="mt-1 text-[8px] font-mono font-bold text-zinc-500">NORA----</span>
+                        </div>
+                        <div class="w-px self-stretch bg-zinc-200"></div>
+                        <div class="flex-1 min-w-0 flex flex-col justify-center">
+                            <div class="h-[62px] flex items-center justify-start overflow-hidden">
+                                <img id="sig-modal-preview-img" alt="Vista previa firma" class="max-h-[58px] max-w-full object-contain hidden" />
+                                <span id="sig-modal-preview-empty" class="text-xs italic text-zinc-400">Tu firma aparecerá aquí</span>
+                            </div>
+                            <div class="mt-1.5 pt-1.5 border-t border-zinc-300 leading-tight">
+                                <div id="sig-modal-name" class="text-sm font-bold text-zinc-900 truncate">--</div>
+                                <div id="sig-modal-email" class="text-[11px] text-zinc-500 truncate">--</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t border-border-light dark:border-border-dark bg-zinc-50/70 dark:bg-zinc-800/40 flex items-center justify-between gap-3">
+                <button type="button" id="btn-sig-delete"
+                    class="hidden px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-bold transition-colors flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[15px]">delete</span>
+                    <span>Eliminar firma</span>
+                </button>
+                <div class="flex items-center gap-2 ml-auto">
+                    <button type="button" id="btn-sig-cancel"
+                        class="px-4 py-2 rounded-xl border border-border-light dark:border-border-dark bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-xs font-bold uppercase tracking-wider transition-colors">
+                        Cancelar
+                    </button>
+                    <button type="button" id="btn-sig-save"
+                        class="px-5 py-2 rounded-xl bg-zinc-900 hover:bg-black text-white dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 text-xs font-bold uppercase tracking-wider transition-all shadow-md flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px]">check</span>
+                        <span>Guardar Firma</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- Notification Toast -->
     <div id="toast-banner" class="fixed bottom-6 right-6 z-50 transform translate-y-20 opacity-0 transition-all duration-300 max-w-sm w-full rounded-2xl p-4 shadow-xl flex items-start gap-3 border bg-white dark:bg-zinc-800 border-border-light dark:border-border-dark">
@@ -479,6 +677,9 @@
                     // Update UI immediately
                     summaryName.textContent = dataToSend.nombre;
                     updateAvatar(userSession.name, userSession.picture);
+                    if (typeof refreshSignatureCard === 'function') {
+                        refreshSignatureCard();
+                    }
 
                     showToast("Perfil actualizado exitosamente");
                 } catch(err) {
@@ -489,6 +690,437 @@
                     btnSubmit.innerHTML = origContent;
                 }
             });
+
+            // --- FIRMA DIGITAL Y QR ÚNICO DEL USUARIO ---
+            const sigCardQr = document.getElementById('sig-card-qr');
+            const sigCardUid = document.getElementById('sig-card-uid');
+            const sigCardImg = document.getElementById('sig-card-img');
+            const sigCardEmpty = document.getElementById('sig-card-empty');
+            const sigCardName = document.getElementById('sig-card-name');
+            const sigCardEmail = document.getElementById('sig-card-email');
+            const sigCardTrigger = document.getElementById('sig-card-preview-trigger');
+            const btnOpenSigModal = document.getElementById('btn-open-sig-modal');
+            const btnOpenSigLabel = document.getElementById('btn-open-sig-label');
+            const btnDownloadSigPng = document.getElementById('btn-download-sig-png');
+
+            const sigModal = document.getElementById('signature-modal');
+            const btnCloseSigModal = document.getElementById('btn-close-sig-modal');
+            const btnSigCancel = document.getElementById('btn-sig-cancel');
+            const btnSigSave = document.getElementById('btn-sig-save');
+            const btnSigDelete = document.getElementById('btn-sig-delete');
+
+            const sigTabDraw = document.getElementById('sig-tab-draw');
+            const sigTabUpload = document.getElementById('sig-tab-upload');
+            const sigPanelDraw = document.getElementById('sig-panel-draw');
+            const sigPanelUpload = document.getElementById('sig-panel-upload');
+
+            const sigDrawCanvas = document.getElementById('sig-draw-canvas');
+            const sigDrawHint = document.getElementById('sig-draw-hint');
+            const sigStrokeWidthInput = document.getElementById('sig-stroke-width');
+            const btnSigUndo = document.getElementById('btn-sig-undo');
+            const btnSigClear = document.getElementById('btn-sig-clear');
+
+            const sigUploadDropzone = document.getElementById('sig-upload-dropzone');
+            const sigUploadInput = document.getElementById('sig-upload-input');
+            const sigRemoveWhiteBg = document.getElementById('sig-remove-white-bg');
+
+            const sigModalQr = document.getElementById('sig-modal-qr');
+            const sigModalUid = document.getElementById('sig-modal-uid');
+            const sigModalUidTag = document.getElementById('sig-modal-uid-tag');
+            const sigModalPreviewImg = document.getElementById('sig-modal-preview-img');
+            const sigModalPreviewEmpty = document.getElementById('sig-modal-preview-empty');
+            const sigModalName = document.getElementById('sig-modal-name');
+            const sigModalEmail = document.getElementById('sig-modal-email');
+
+            const sigUserEmail = String(userSession.username || '').toLowerCase().trim();
+            let currentSigRecord = {
+                uid: window.NoraSignature ? window.NoraSignature.computeUserUniqueIdSync(sigUserEmail) : 'NORA-0000-0000-0000',
+                email: sigUserEmail,
+                name: inputNombre.value.trim() || userSession.name || 'Usuario',
+                signatureDataUrl: '',
+                source: ''
+            };
+
+            let modalMode = 'draw';
+            let draftSigDataUrl = '';
+            let draftSource = '';
+            let lastUploadedFile = null;
+            let activeInkColor = '#18181B';
+            let activeStrokeWidth = 2.5;
+            let strokes = [];
+            let currentStroke = null;
+            let isDrawingStroke = false;
+
+            const getLiveProfileName = () => {
+                return (inputNombre.value || '').trim() || summaryName.textContent.trim() || userSession.name || 'Usuario';
+            };
+
+            function refreshSignatureCard() {
+                if (!window.NoraSignature) return;
+                const liveName = getLiveProfileName();
+                const uid = currentSigRecord.uid || window.NoraSignature.computeUserUniqueIdSync(sigUserEmail);
+                const payload = window.NoraSignature.buildQrPayload({ uid, name: liveName, email: sigUserEmail });
+
+                if (sigCardQr) {
+                    window.NoraSignature.QR.drawToCanvas(sigCardQr, payload, { size: 164, quietZone: 2, darkColor: '#18181B', lightColor: '#FFFFFF' });
+                }
+                if (sigCardUid) sigCardUid.textContent = uid;
+                if (sigCardName) sigCardName.textContent = liveName;
+                if (sigCardEmail) sigCardEmail.textContent = sigUserEmail;
+
+                if (currentSigRecord.signatureDataUrl) {
+                    if (sigCardImg) {
+                        sigCardImg.src = currentSigRecord.signatureDataUrl;
+                        sigCardImg.classList.remove('hidden');
+                    }
+                    if (sigCardEmpty) sigCardEmpty.classList.add('hidden');
+                    if (btnOpenSigLabel) btnOpenSigLabel.textContent = 'Editar';
+                } else {
+                    if (sigCardImg) {
+                        sigCardImg.src = '';
+                        sigCardImg.classList.add('hidden');
+                    }
+                    if (sigCardEmpty) sigCardEmpty.classList.remove('hidden');
+                    if (btnOpenSigLabel) btnOpenSigLabel.textContent = 'Firmar / Subir';
+                }
+            }
+
+            function refreshModalPreview() {
+                if (!window.NoraSignature) return;
+                const liveName = getLiveProfileName();
+                const uid = currentSigRecord.uid || window.NoraSignature.computeUserUniqueIdSync(sigUserEmail);
+                const payload = window.NoraSignature.buildQrPayload({ uid, name: liveName, email: sigUserEmail });
+
+                if (sigModalQr) {
+                    window.NoraSignature.QR.drawToCanvas(sigModalQr, payload, { size: 168, quietZone: 2, darkColor: '#18181B', lightColor: '#FFFFFF' });
+                }
+                if (sigModalUid) sigModalUid.textContent = uid;
+                if (sigModalUidTag) sigModalUidTag.textContent = uid;
+                if (sigModalName) sigModalName.textContent = liveName;
+                if (sigModalEmail) sigModalEmail.textContent = sigUserEmail;
+
+                if (draftSigDataUrl) {
+                    if (sigModalPreviewImg) {
+                        sigModalPreviewImg.src = draftSigDataUrl;
+                        sigModalPreviewImg.classList.remove('hidden');
+                    }
+                    if (sigModalPreviewEmpty) sigModalPreviewEmpty.classList.add('hidden');
+                } else {
+                    if (sigModalPreviewImg) {
+                        sigModalPreviewImg.src = '';
+                        sigModalPreviewImg.classList.add('hidden');
+                    }
+                    if (sigModalPreviewEmpty) sigModalPreviewEmpty.classList.remove('hidden');
+                }
+
+                if (btnSigDelete) {
+                    if (currentSigRecord.signatureDataUrl) btnSigDelete.classList.remove('hidden');
+                    else btnSigDelete.classList.add('hidden');
+                }
+            }
+
+            // Redraw freehand strokes cleanly on high-DPI canvas
+            function redrawSignatureCanvas() {
+                if (!sigDrawCanvas) return;
+                const ctx = sigDrawCanvas.getContext('2d');
+                if (!ctx) return;
+                ctx.clearRect(0, 0, sigDrawCanvas.width, sigDrawCanvas.height);
+
+                for (const st of strokes) {
+                    if (!st.points || st.points.length === 0) continue;
+                    ctx.save();
+                    ctx.strokeStyle = st.color;
+                    ctx.fillStyle = st.color;
+                    ctx.lineWidth = st.width;
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    if (st.points.length === 1) {
+                        ctx.beginPath();
+                        ctx.arc(st.points[0].x, st.points[0].y, st.width * 0.5, 0, Math.PI * 2);
+                        ctx.fill();
+                    } else {
+                        ctx.beginPath();
+                        ctx.moveTo(st.points[0].x, st.points[0].y);
+                        for (let i = 1; i < st.points.length - 1; i++) {
+                            const midX = (st.points[i].x + st.points[i + 1].x) / 2;
+                            const midY = (st.points[i].y + st.points[i + 1].y) / 2;
+                            ctx.quadraticCurveTo(st.points[i].x, st.points[i].y, midX, midY);
+                        }
+                        const last = st.points[st.points.length - 1];
+                        ctx.lineTo(last.x, last.y);
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+
+                if (sigDrawHint) {
+                    if (strokes.length > 0) sigDrawHint.classList.add('hidden');
+                    else sigDrawHint.classList.remove('hidden');
+                }
+            }
+
+            function exportDrawnCanvasToDraft() {
+                if (!sigDrawCanvas || !window.NoraSignature) return;
+                if (strokes.length === 0) {
+                    draftSigDataUrl = '';
+                    draftSource = '';
+                } else {
+                    const trimmed = window.NoraSignature.trimTransparentCanvas(sigDrawCanvas, 10);
+                    draftSigDataUrl = trimmed ? trimmed.toDataURL('image/png') : sigDrawCanvas.toDataURL('image/png');
+                    draftSource = 'draw';
+                }
+                refreshModalPreview();
+            }
+
+            function getCanvasCoords(ev) {
+                const rect = sigDrawCanvas.getBoundingClientRect();
+                const scaleX = sigDrawCanvas.width / (rect.width || 1);
+                const scaleY = sigDrawCanvas.height / (rect.height || 1);
+                return {
+                    x: (ev.clientX - rect.left) * scaleX,
+                    y: (ev.clientY - rect.top) * scaleY
+                };
+            }
+
+            if (sigDrawCanvas) {
+                sigDrawCanvas.addEventListener('pointerdown', (ev) => {
+                    if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+                    ev.preventDefault();
+                    sigDrawCanvas.setPointerCapture?.(ev.pointerId);
+                    isDrawingStroke = true;
+                    const pt = getCanvasCoords(ev);
+                    currentStroke = { color: activeInkColor, width: activeStrokeWidth * 1.4, points: [pt] };
+                    strokes.push(currentStroke);
+                    redrawSignatureCanvas();
+                });
+
+                sigDrawCanvas.addEventListener('pointermove', (ev) => {
+                    if (!isDrawingStroke || !currentStroke) return;
+                    ev.preventDefault();
+                    const pt = getCanvasCoords(ev);
+                    const prev = currentStroke.points[currentStroke.points.length - 1];
+                    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 1.5) {
+                        currentStroke.points.push(pt);
+                        redrawSignatureCanvas();
+                    }
+                });
+
+                const finishStroke = () => {
+                    if (!isDrawingStroke) return;
+                    isDrawingStroke = false;
+                    currentStroke = null;
+                    exportDrawnCanvasToDraft();
+                };
+                sigDrawCanvas.addEventListener('pointerup', finishStroke);
+                sigDrawCanvas.addEventListener('pointercancel', finishStroke);
+            }
+
+            document.querySelectorAll('.sig-ink-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    activeInkColor = btn.getAttribute('data-ink') || '#18181B';
+                    document.querySelectorAll('.sig-ink-btn').forEach((b) => {
+                        b.classList.remove('ring-2', 'ring-offset-2', 'ring-zinc-900', 'dark:ring-offset-zinc-900');
+                    });
+                    btn.classList.add('ring-2', 'ring-offset-2', 'ring-zinc-900', 'dark:ring-offset-zinc-900');
+                });
+            });
+
+            sigStrokeWidthInput?.addEventListener('input', () => {
+                activeStrokeWidth = parseFloat(sigStrokeWidthInput.value) || 2.5;
+            });
+
+            btnSigUndo?.addEventListener('click', () => {
+                if (strokes.length === 0) return;
+                strokes.pop();
+                redrawSignatureCanvas();
+                exportDrawnCanvasToDraft();
+            });
+
+            btnSigClear?.addEventListener('click', () => {
+                strokes = [];
+                redrawSignatureCanvas();
+                exportDrawnCanvasToDraft();
+            });
+
+            function switchModalTab(mode) {
+                modalMode = mode;
+                if (mode === 'draw') {
+                    sigPanelDraw?.classList.remove('hidden');
+                    sigPanelUpload?.classList.add('hidden');
+                    sigTabDraw.className = 'py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-sm';
+                    sigTabUpload.className = 'py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white';
+                } else {
+                    sigPanelUpload?.classList.remove('hidden');
+                    sigPanelDraw?.classList.add('hidden');
+                    sigTabUpload.className = 'py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-sm';
+                    sigTabDraw.className = 'py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white';
+                }
+            }
+            sigTabDraw?.addEventListener('click', () => switchModalTab('draw'));
+            sigTabUpload?.addEventListener('click', () => switchModalTab('upload'));
+
+            async function handleSignatureFileSelection(file) {
+                if (!file || !window.NoraSignature) return;
+                lastUploadedFile = file;
+                try {
+                    const dataUrl = await window.NoraSignature.processUploadedSignatureFile(file, sigRemoveWhiteBg ? sigRemoveWhiteBg.checked : true);
+                    draftSigDataUrl = dataUrl;
+                    draftSource = 'upload';
+                    refreshModalPreview();
+                } catch (err) {
+                    console.error(err);
+                    showToast('No se pudo procesar la imagen de firma', false);
+                }
+            }
+
+            sigUploadInput?.addEventListener('change', (ev) => {
+                const file = ev.target.files && ev.target.files[0];
+                if (file) handleSignatureFileSelection(file);
+            });
+
+            sigRemoveWhiteBg?.addEventListener('change', () => {
+                if (lastUploadedFile) handleSignatureFileSelection(lastUploadedFile);
+            });
+
+            if (sigUploadDropzone) {
+                sigUploadDropzone.addEventListener('dragover', (ev) => {
+                    ev.preventDefault();
+                    sigUploadDropzone.classList.add('border-zinc-900', 'dark:border-white');
+                });
+                sigUploadDropzone.addEventListener('dragleave', () => {
+                    sigUploadDropzone.classList.remove('border-zinc-900', 'dark:border-white');
+                });
+                sigUploadDropzone.addEventListener('drop', (ev) => {
+                    ev.preventDefault();
+                    sigUploadDropzone.classList.remove('border-zinc-900', 'dark:border-white');
+                    const file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+                    if (file) handleSignatureFileSelection(file);
+                });
+            }
+
+            function openSignatureModal() {
+                if (!sigModal) return;
+                strokes = [];
+                lastUploadedFile = null;
+                if (sigUploadInput) sigUploadInput.value = '';
+                draftSigDataUrl = currentSigRecord.signatureDataUrl || '';
+                draftSource = currentSigRecord.source || '';
+                redrawSignatureCanvas();
+                switchModalTab('draw');
+                refreshModalPreview();
+                sigModal.classList.remove('hidden');
+                sigModal.classList.add('flex');
+            }
+
+            function closeSignatureModal() {
+                if (!sigModal) return;
+                sigModal.classList.add('hidden');
+                sigModal.classList.remove('flex');
+            }
+
+            btnOpenSigModal?.addEventListener('click', openSignatureModal);
+            sigCardTrigger?.addEventListener('click', openSignatureModal);
+            sigCardTrigger?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openSignatureModal();
+                }
+            });
+            btnCloseSigModal?.addEventListener('click', closeSignatureModal);
+            btnSigCancel?.addEventListener('click', closeSignatureModal);
+            sigModal?.addEventListener('click', (e) => {
+                if (e.target === sigModal) closeSignatureModal();
+            });
+
+            btnSigSave?.addEventListener('click', async () => {
+                if (!window.NoraSignature) return;
+                if (!draftSigDataUrl) {
+                    showToast('Dibuja tu firma en pantalla o sube una imagen antes de guardar.', false);
+                    return;
+                }
+                btnSigSave.disabled = true;
+                const origHtml = btnSigSave.innerHTML;
+                btnSigSave.innerHTML = `<span class="material-symbols-outlined text-[16px] animate-spin">refresh</span><span>Guardando...</span>`;
+                try {
+                    const liveName = getLiveProfileName();
+                    const res = await window.NoraSignature.saveUserSignature(sigUserEmail, {
+                        uid: currentSigRecord.uid,
+                        name: liveName,
+                        signatureDataUrl: draftSigDataUrl,
+                        source: draftSource || modalMode
+                    });
+                    currentSigRecord = res.record;
+                    refreshSignatureCard();
+                    closeSignatureModal();
+                    showToast(res.remoteSynced ? 'Firma digital guardada y sincronizada' : 'Firma digital guardada en tu perfil');
+                } catch (err) {
+                    console.error(err);
+                    showToast('Error al guardar la firma digital.', false);
+                } finally {
+                    btnSigSave.disabled = false;
+                    btnSigSave.innerHTML = origHtml;
+                }
+            });
+
+            btnSigDelete?.addEventListener('click', async () => {
+                if (!window.NoraSignature) return;
+                if (!confirm('¿Eliminar tu firma digital actual? Tu código QR único se conservará.')) return;
+                try {
+                    const res = await window.NoraSignature.saveUserSignature(sigUserEmail, {
+                        uid: currentSigRecord.uid,
+                        name: getLiveProfileName(),
+                        signatureDataUrl: '',
+                        source: ''
+                    });
+                    currentSigRecord = res.record;
+                    draftSigDataUrl = '';
+                    strokes = [];
+                    redrawSignatureCanvas();
+                    refreshSignatureCard();
+                    refreshModalPreview();
+                    showToast('Firma digital eliminada');
+                } catch (err) {
+                    console.error(err);
+                    showToast('No se pudo eliminar la firma.', false);
+                }
+            });
+
+            btnDownloadSigPng?.addEventListener('click', async () => {
+                if (!window.NoraSignature) return;
+                try {
+                    const liveName = getLiveProfileName();
+                    const canvas = await window.NoraSignature.renderCompositeStampCanvas({
+                        uid: currentSigRecord.uid,
+                        name: liveName,
+                        email: sigUserEmail,
+                        signatureDataUrl: currentSigRecord.signatureDataUrl,
+                        background: '#FFFFFF'
+                    });
+                    const safeName = liveName.toLowerCase().replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'usuario';
+                    const a = document.createElement('a');
+                    a.download = `firma_${safeName}_nora.png`;
+                    a.href = canvas.toDataURL('image/png');
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    showToast('Sello de firma descargado en PNG');
+                } catch (err) {
+                    console.error(err);
+                    showToast('No se pudo descargar la firma en PNG.', false);
+                }
+            });
+
+            // Sync signature card immediately on name typing + load saved signature from local/Drive
+            inputNombre?.addEventListener('input', refreshSignatureCard);
+            refreshSignatureCard();
+            if (window.NoraSignature) {
+                window.NoraSignature.loadUserSignature(sigUserEmail).then((loaded) => {
+                    if (loaded) {
+                        currentSigRecord = loaded;
+                        refreshSignatureCard();
+                    }
+                }).catch(() => {});
+            }
 
             // --- GESTIÓN DE EMPRESA REPRESENTADA EN ESTE PROYECTO ---
             const urlParamsProfile = new URLSearchParams(window.location.search);
