@@ -281,13 +281,33 @@ export function renderEstadosAnalyticsHtml(
     const kpiStripHtml = `
         <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:8px; margin-bottom:10px;">
             ${kpiCard('Ejecutado (Aprob + Cerr)', pct(execVal, totalVal), formatMetricWithUnit(execVal, m), '#10b981', 'rgba(16,185,129,0.14)', `de ${formatMetricWithUnit(totalVal, m)}`)}
-            ${kpiCard('En Proceso / Insp.', pct(procVal, totalVal), formatMetricWithUnit(procVal, m), '#f59e0b', 'rgba(245,158,11,0.14)', `Área: ${formatMetricNumber(overall.inProcess.area, 'area')} m² · Vol: ${formatMetricNumber(overall.inProcess.volume, 'volume')} m³`)}
+            ${kpiCard('En Proceso / Insp.', pct(procVal, totalVal), formatMetricWithUnit(procVal, m), '#f59e0b', 'rgba(245,158,11,0.14)', `de ${formatMetricWithUnit(totalVal, m)}`)}
             ${kpiCard('Pendiente (Ninguno)', pct(pendVal, totalVal), formatMetricWithUnit(pendVal, m), '#64748b', 'rgba(100,116,139,0.14)', `${groups.length} grupo(s) en esta vista`)}
-            ${kpiCard('Rechazado', pct(rejVal, totalVal), formatMetricWithUnit(rejVal, m), '#ef4444', 'rgba(239,68,68,0.14)', `Vol ejec.: ${formatMetricNumber(overall.executed.volume, 'volume')} m³ · Área ejec.: ${formatMetricNumber(overall.executed.area, 'area')} m²`)}
+            ${kpiCard('Rechazado', pct(rejVal, totalVal), formatMetricWithUnit(rejVal, m), '#ef4444', 'rgba(239,68,68,0.14)', `de ${formatMetricWithUnit(totalVal, m)}`)}
         </div>
     `;
 
     const meta = GROUP_TAB_LABELS[state.groupTab];
+    const unit = METRIC_LABELS[m].unit;
+
+    const statusColDefs: Array<{ status: ConstructionStatus; label: string; color: string; bold?: boolean }> = [
+        { status: 'NINGUNO', label: 'Ninguno', color: textSub },
+        { status: 'EN PROGRESO', label: 'En Progreso', color: '#d97706' },
+        { status: 'PARA INSPECCIÓN', label: 'Para Inspección', color: '#2563eb' },
+        { status: 'APROBADO', label: 'Aprobado', color: '#059669', bold: true },
+        { status: 'CERRADO', label: 'Cerrado', color: '#15803d', bold: true },
+        { status: 'RECHAZADO', label: 'Rechazado', color: '#dc2626' }
+    ];
+
+    const colTotals: Record<ConstructionStatus, number> = {
+        'NINGUNO': 0,
+        'EN PROGRESO': 0,
+        'PARA INSPECCIÓN': 0,
+        'APROBADO': 0,
+        'CERRADO': 0,
+        'RECHAZADO': 0
+    };
+    let filteredTotalMetric = 0;
 
     let rowsHtml = '';
     if (groups.length === 0) {
@@ -307,13 +327,19 @@ export function renderEstadosAnalyticsHtml(
 
             const barTooltip = `Aprobado: ${pAprob.toFixed(1)}% | Cerrado: ${pCerr.toFixed(1)}% | Inspección: ${pInsp.toFixed(1)}% | En Progreso: ${pProg.toFixed(1)}% | Rechazado: ${pRech.toFixed(1)}% | Pendiente: ${pPend.toFixed(1)}%`;
 
+            filteredTotalMetric += g.totals[m];
+            const statusCellsHtml = statusColDefs.map((col) => {
+                const v = g.byStatus[col.status][m];
+                colTotals[col.status] += v;
+                return `<td style="text-align:right; font-family:monospace; color:${v > 0 ? col.color : textSub}; ${col.bold && v > 0 ? 'font-weight:700;' : ''}">${formatMetricNumber(v, m)}</td>`;
+            }).join('');
+
             return `
                 <tr class="s-est-group-row" data-est-group-idx="${idx}" style="cursor:pointer;" title="Haz clic para seleccionar este grupo en 3D">
                     <td style="font-weight:700; color:${textMain}; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(g.key)}">
                         ${escapeHtml(g.key)}
                     </td>
-                    <td style="text-align:right; font-family:monospace; font-weight:700;">${g.elementCount}</td>
-                    <td style="min-width:150px;">
+                    <td style="min-width:145px;">
                         <div style="display:flex; align-items:center; gap:7px;" title="${barTooltip}">
                             <div style="flex:1; height:8px; border-radius:999px; background:${isDark ? '#1e293b' : '#e2e8f0'}; overflow:hidden; display:flex;">
                                 ${pAprob > 0 ? `<div style="width:${pAprob.toFixed(2)}%; background:#10b981;"></div>` : ''}
@@ -325,15 +351,27 @@ export function renderEstadosAnalyticsHtml(
                             <span style="min-width:38px; text-align:right; font-size:10px; font-weight:800; font-family:monospace; color:${g.pctExecuted > 0 ? '#059669' : textSub};">${g.pctExecuted.toFixed(1)}%</span>
                         </div>
                     </td>
-                    <td style="text-align:right; font-family:monospace; color:#059669; font-weight:700;">${formatMetricNumber(g.executed[m], m)}</td>
-                    <td style="text-align:right; font-family:monospace; color:#d97706;">${formatMetricNumber(g.inProcess[m], m)}</td>
-                    <td style="text-align:right; font-family:monospace; color:${textSub};">${formatMetricNumber(g.pending[m], m)}</td>
-                    <td style="text-align:right; font-family:monospace;">${formatMetricNumber(g.totals.area, 'area')}</td>
-                    <td style="text-align:right; font-family:monospace;">${formatMetricNumber(g.totals.length, 'length')}</td>
-                    <td style="text-align:right; font-family:monospace; font-weight:700;">${formatMetricNumber(g.totals.volume, 'volume')}</td>
+                    ${statusCellsHtml}
+                    <td style="text-align:right; font-family:monospace; font-weight:800; color:${textMain};">${formatMetricNumber(g.totals[m], m)}</td>
                 </tr>
             `;
         }).join('');
+
+        const totalExecMetric = colTotals['APROBADO'] + colTotals['CERRADO'];
+        const totalPctExec = filteredTotalMetric > 0 ? Math.round((totalExecMetric / filteredTotalMetric) * 1000) / 10 : 0;
+        const totalStatusCellsHtml = statusColDefs.map((col) => {
+            const v = colTotals[col.status];
+            return `<td style="text-align:right; font-family:monospace; color:${v > 0 ? col.color : textSub};">${formatMetricNumber(v, m)}</td>`;
+        }).join('');
+
+        rowsHtml += `
+            <tr style="background:${isDark ? '#1e293b' : '#e2e8f0'}; font-weight:800; border-top:2px solid ${borderCol};">
+                <td>TOTAL (${groups.length})</td>
+                <td style="text-align:right; font-family:monospace; font-size:10px; color:#059669;">${totalPctExec.toFixed(1)}% ejec.</td>
+                ${totalStatusCellsHtml}
+                <td style="text-align:right; font-family:monospace; color:${textMain};">${formatMetricNumber(filteredTotalMetric, m)}</td>
+            </tr>
+        `;
     }
 
     const html = `
@@ -380,14 +418,9 @@ export function renderEstadosAnalyticsHtml(
                     <thead>
                         <tr>
                             <th>${meta.colTitle}</th>
-                            <th style="text-align:right;">Elem.</th>
-                            <th style="min-width:165px;">Distribución y % Avance</th>
-                            <th style="text-align:right;">Ejecutado (${METRIC_LABELS[m].unit})</th>
-                            <th style="text-align:right;">En Proceso (${METRIC_LABELS[m].unit})</th>
-                            <th style="text-align:right;">Pendiente (${METRIC_LABELS[m].unit})</th>
-                            <th style="text-align:right;">Área Total (m²)</th>
-                            <th style="text-align:right;">Long. Total (m)</th>
-                            <th style="text-align:right;">Vol. Total (m³)</th>
+                            <th style="min-width:145px;">Distribución y % Avance</th>
+                            ${statusColDefs.map((col) => `<th style="text-align:right; color:${col.color};">${col.label} (${unit})</th>`).join('')}
+                            <th style="text-align:right;">Total (${unit})</th>
                         </tr>
                     </thead>
                     <tbody>

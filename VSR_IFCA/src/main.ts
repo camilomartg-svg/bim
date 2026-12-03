@@ -31,6 +31,7 @@ import {
     EstadosMetricKey,
     EstadosSortKey,
     GROUP_TAB_LABELS,
+    METRIC_LABELS,
     computeGroupedEstadosStats,
     renderEstadosAnalyticsHtml
 } from './status-estados-analytics';
@@ -14515,51 +14516,41 @@ function initStatusPanel() {
             ];
             csvContent += totalRow.map(escapeCsvValue).join(',') + '\r\n';
 
-            // Append active ESTADOS breakdown sub-tab (Categoría / Nivel / Material / Nombre)
+            // Append active ESTADOS breakdown sub-tab (Categoría / Nivel / Material / Nombre) in active metric only
             const tabMeta = GROUP_TAB_LABELS[estadosAnalyticsState.groupTab];
+            const activeM = estadosAnalyticsState.metric;
+            const mInfo = METRIC_LABELS[activeM];
             const { groups: groupedExport } = computeGroupedEstadosStats(
                 filtered,
                 estadosAnalyticsState.groupTab,
-                estadosAnalyticsState.metric,
+                activeM,
                 (el) => getElementStatusBreakdownForEl(el, selectedTimelineDate),
                 { sortBy: estadosAnalyticsState.sortBy, search: estadosAnalyticsState.search }
             );
             csvContent += '\r\n';
             csvContent += [
                 tabMeta.colTitle,
-                'Elementos',
                 '% Avance Ejecutado',
-                'Ejecutado Area (m2)',
-                'Ejecutado Longitud (m)',
-                'Ejecutado Volumen (m3)',
-                'En Proceso Area (m2)',
-                'En Proceso Longitud (m)',
-                'En Proceso Volumen (m3)',
-                'Pendiente Area (m2)',
-                'Pendiente Longitud (m)',
-                'Pendiente Volumen (m3)',
-                'Total Area (m2)',
-                'Total Longitud (m)',
-                'Total Volumen (m3)'
+                `Ninguno (${mInfo.unit})`,
+                `En Progreso (${mInfo.unit})`,
+                `Para Inspeccion (${mInfo.unit})`,
+                `Aprobado (${mInfo.unit})`,
+                `Cerrado (${mInfo.unit})`,
+                `Rechazado (${mInfo.unit})`,
+                `Total (${mInfo.unit})`
             ].map(escapeCsvValue).join(',') + '\r\n';
 
             groupedExport.forEach((g) => {
                 csvContent += [
                     g.key,
-                    g.elementCount,
                     g.pctExecuted.toFixed(1),
-                    g.executed.area.toFixed(2),
-                    g.executed.length.toFixed(2),
-                    g.executed.volume.toFixed(3),
-                    g.inProcess.area.toFixed(2),
-                    g.inProcess.length.toFixed(2),
-                    g.inProcess.volume.toFixed(3),
-                    g.pending.area.toFixed(2),
-                    g.pending.length.toFixed(2),
-                    g.pending.volume.toFixed(3),
-                    g.totals.area.toFixed(2),
-                    g.totals.length.toFixed(2),
-                    g.totals.volume.toFixed(3)
+                    g.byStatus['NINGUNO'][activeM].toFixed(mInfo.decimals),
+                    g.byStatus['EN PROGRESO'][activeM].toFixed(mInfo.decimals),
+                    g.byStatus['PARA INSPECCIÓN'][activeM].toFixed(mInfo.decimals),
+                    g.byStatus['APROBADO'][activeM].toFixed(mInfo.decimals),
+                    g.byStatus['CERRADO'][activeM].toFixed(mInfo.decimals),
+                    g.byStatus['RECHAZADO'][activeM].toFixed(mInfo.decimals),
+                    g.totals[activeM].toFixed(mInfo.decimals)
                 ].map(escapeCsvValue).join(',') + '\r\n';
             });
 
