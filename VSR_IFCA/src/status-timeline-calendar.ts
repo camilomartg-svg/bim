@@ -76,27 +76,44 @@ export function getIsoWeekNumberUtc(date: Date): number {
 const MONTH_SHORT_ES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 /**
- * Renders a 4-tier calendar ruler (Years -> Months -> Weeks -> Days) aligned to timelineDays.
+ * Renders an adaptive 4-tier calendar ruler (Years -> Months -> Weeks -> Days)
+ * zoomed to [zoomStartIdx, zoomEndIdx].
  */
 export function renderCalendarRulerHtml(
     timelineDays: string[],
     activeIndex: number,
-    cfg: WorkCalendarConfig
+    cfg: WorkCalendarConfig,
+    zoomStartIdx: number = 0,
+    zoomEndIdx: number = -1
 ): string {
     if (!timelineDays || timelineDays.length === 0) return '';
 
-    // Cap rendered day cells to keep DOM snappy on multi-year daily timelines (sample evenly if > 90)
+    const zStart = Math.max(0, Math.min(timelineDays.length - 1, zoomStartIdx));
+    const zEnd = zoomEndIdx < 0
+        ? timelineDays.length - 1
+        : Math.max(zStart, Math.min(timelineDays.length - 1, zoomEndIdx));
+
+    const visibleSpan = zEnd - zStart + 1;
+
+    // Adaptive zoom granularity:
+    // - Far (> 180 steps): Years + Months
+    // - Mid (46..180 steps): Years + Months + Weeks
+    // - Close (<= 45 steps): Meses + Semanas + Días
+    const showDays = visibleSpan <= 45;
+    const showWeeks = visibleSpan <= 180;
+    const showYears = visibleSpan > 45;
+
     let indices: number[] = [];
     const maxCells = 75;
-    if (timelineDays.length <= maxCells) {
-        indices = timelineDays.map((_, i) => i);
+    if (visibleSpan <= maxCells) {
+        for (let i = zStart; i <= zEnd; i++) indices.push(i);
     } else {
-        const step = (timelineDays.length - 1) / (maxCells - 1);
+        const step = (visibleSpan - 1) / (maxCells - 1);
         const used = new Set<number>();
         for (let k = 0; k < maxCells; k++) {
-            used.add(Math.round(k * step));
+            used.add(zStart + Math.round(k * step));
         }
-        used.add(activeIndex);
+        if (activeIndex >= zStart && activeIndex <= zEnd) used.add(activeIndex);
         indices = Array.from(used).sort((a, b) => a - b);
     }
 
@@ -105,17 +122,18 @@ export function renderCalendarRulerHtml(
     interface SpanBucket {
         label: string;
         count: number;
+        firstIdx: number;
     }
 
     const years: SpanBucket[] = [];
     const months: SpanBucket[] = [];
     const weeks: SpanBucket[] = [];
 
-    const pushBucket = (arr: SpanBucket[], label: string) => {
+    const pushBucket = (arr: SpanBucket[], label: string, origIdx: number) => {
         if (arr.length > 0 && arr[arr.length - 1].label === label) {
             arr[arr.length - 1].count++;
         } else {
-            arr.push({ label, count: 1 });
+            arr.push({ label, count: 1, firstIdx: origIdx });
         }
     };
 
@@ -124,15 +142,17 @@ export function renderCalendarRulerHtml(
         const d = new Date(ds + 'T00:00:00Z');
         const y = String(d.getUTCFullYear());
         const m = `${MONTH_SHORT_ES[d.getUTCMonth()]} ${y.slice(-2)}`;
-        const w = `S${getIsoWeekNumberUtc(d)}`;
+        const w = `Sem ${getIsoWeekNumberUtc(d)}`;
         const dayNum = String(d.getUTCDate()).padStart(2, '0');
         const isActive = origIdx === activeIndex;
         const isWork = isWorkingDateStr(ds, cfg);
         const sched = getDayScheduleLabel(ds, cfg);
 
-        pushBucket(years, y);
-        pushBucket(months, m);
-        pushBucket(weeks, w);
+        pushBucket(years, y, origIdx);
+        pushBucket(months, m, origIdx);
+        pushBucket(weeks, w, origIdx);
+
+        if (!showDays) return '';
 
         return `
             <button type="button" class="s-cal-day-btn" data-cal-idx="${origIdx}" title="${ds} · ${sched}" style="
@@ -145,32 +165,64 @@ export function renderCalendarRulerHtml(
         `;
     }).join('');
 
-    const renderTier = (buckets: SpanBucket[], bg: string, fontSize: string, fontWeight: string) =>
+    const renderTier = (buckets: SpanBucket[], bg: string, fontSize: string, fontWeight: string, clickable: boolean) =>
         buckets.map((b) => `
-            <div style="
+            <div ${clickable ? `class="s-cal-day-btn" data-cal-idx="${b.firstIdx}"` : ''} style="
                 flex: ${b.count} 0 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
                 text-align: center; font-size: ${fontSize}; font-weight: ${fontWeight};
                 padding: 2px 4px; border-right: 1px solid var(--border-color); background: ${bg};
-                color: var(--text-dark-gray);
+                color: var(--text-dark-gray); ${clickable ? 'cursor: pointer;' : ''}
             ">${b.label}</div>
         `).join('');
 
     return `
         <div class="s-calendar-ruler" style="margin-top: 6px; border: 1px solid var(--border-color); border-radius: 6px; overflow-x: auto; background: var(--card-bg);">
-            <div style="min-width: ${Math.max(420, total * 20)}px; display: flex; flex-direction: column;">
-                <div style="display: flex; border-bottom: 1px solid var(--border-color);">
-                    ${renderTier(years, 'rgba(15, 23, 42, 0.06)', '9px', '800')}
+            <div style="min-width: ${Math.max(420, total * (showDays ? 20 : 10))}px; display: flex; flex-direction: column;">
+                ${showYears ? `<div style="display: flex; border-bottom: 1px solid var(--border-color);">${renderTier(years, 'rgba(15, 23, 42, 0.06)', '9px', '800', !showWeeks)}</div>` : ''}
+                <div style="display: flex; ${showWeeks || showDays ? 'border-bottom: 1px solid var(--border-color);' : ''}">
+                    ${renderTier(months, 'rgba(37, 99, 235, 0.05)', '9px', '700', !showWeeks && !showDays)}
                 </div>
-                <div style="display: flex; border-bottom: 1px solid var(--border-color);">
-                    ${renderTier(months, 'rgba(37, 99, 235, 0.05)', '9px', '700')}
-                </div>
-                <div style="display: flex; border-bottom: 1px solid var(--border-color);">
-                    ${renderTier(weeks, 'rgba(16, 185, 129, 0.05)', '8px', '700')}
-                </div>
-                <div style="display: flex;">
-                    ${dayCells}
-                </div>
+                ${showWeeks ? `<div style="display: flex; ${showDays ? 'border-bottom: 1px solid var(--border-color);' : ''}">${renderTier(weeks, 'rgba(16, 185, 129, 0.05)', '8px', '700', !showDays)}</div>` : ''}
+                ${showDays ? `<div style="display: flex;">${dayCells}</div>` : ''}
             </div>
+        </div>
+    `;
+}
+
+export function renderTimelineZoomSliderHtml(
+    timelineDays: string[],
+    zoomStartIdx: number,
+    zoomEndIdx: number
+): string {
+    if (!timelineDays || timelineDays.length < 2) return '';
+    const maxIdx = timelineDays.length - 1;
+    const zStart = Math.max(0, Math.min(maxIdx, zoomStartIdx));
+    const zEnd = Math.max(zStart, Math.min(maxIdx, zoomEndIdx));
+
+    const leftPct = (zStart / maxIdx) * 100;
+    const rightPct = (zEnd / maxIdx) * 100;
+    const fmt = (ds: string) => new Date(ds + 'T00:00:00Z').toLocaleDateString('es-CO', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC'
+    });
+    const isZoomed = zStart > 0 || zEnd < maxIdx;
+
+    return `
+        <div class="s-zoom-slider-wrap" style="margin-top: 6px; display: flex; align-items: center; gap: 12px; padding: 2px 4px;">
+            <div style="font-size: 10px; color: var(--text-med-gray); white-space: nowrap; display: flex; align-items: center; gap: 6px;">
+                <i class="fa-solid fa-magnifying-glass" style="font-size: 10px; opacity: 0.7;"></i>
+                <span>Zoom: <strong style="color: var(--text-dark-gray);">${fmt(timelineDays[zStart])}</strong> – <strong style="color: var(--text-dark-gray);">${fmt(timelineDays[zEnd])}</strong></span>
+            </div>
+            <div id="s-zoom-track" style="position: relative; flex: 1; height: 20px; display: flex; align-items: center; user-select: none; touch-action: none;">
+                <div style="position: absolute; left: 0; right: 0; height: 2px; background: #e2e8f0; border-radius: 2px;"></div>
+                <div id="s-zoom-range-bar" style="position: absolute; left: ${leftPct.toFixed(2)}%; width: ${Math.max(0, rightPct - leftPct).toFixed(2)}%; height: 3px; background: #64748b; border-radius: 2px; cursor: grab;"></div>
+                <button type="button" id="s-zoom-handle-start" title="Acercar/alejar inicio" style="position: absolute; left: ${leftPct.toFixed(2)}%; transform: translateX(-50%); width: 14px; height: 14px; border-radius: 50%; background: #ffffff; border: 2px solid #475569; box-shadow: 0 1px 3px rgba(0,0,0,0.2); cursor: ew-resize; padding: 0;"></button>
+                <button type="button" id="s-zoom-handle-end" title="Acercar/alejar fin" style="position: absolute; left: ${rightPct.toFixed(2)}%; transform: translateX(-50%); width: 14px; height: 14px; border-radius: 50%; background: #ffffff; border: 2px solid #475569; box-shadow: 0 1px 3px rgba(0,0,0,0.2); cursor: ew-resize; padding: 0;"></button>
+            </div>
+            ${isZoomed ? `<button type="button" id="s-zoom-reset-btn" class="q-btn-xs" style="font-size: 10px; padding: 2px 7px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg); cursor: pointer; font-weight: 700;">Ver todo</button>` : ''}
         </div>
     `;
 }

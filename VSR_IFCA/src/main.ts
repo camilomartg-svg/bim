@@ -41,6 +41,7 @@ import {
     isWorkingDateStr,
     getDayScheduleLabel,
     renderCalendarRulerHtml,
+    renderTimelineZoomSliderHtml,
     openWorkCalendarModal
 } from './status-timeline-calendar';
 import { AnnotationManager, AnnotationType, AnnotationData } from './annotations/annotation-manager';
@@ -12826,6 +12827,8 @@ function initStatusPanel() {
     type TimelineFrequency = 'diario' | 'semanal' | 'catorcenal' | 'quincenal' | 'mensual' | 'bimestral' | 'trimestral' | 'semestral';
     let timelineFrequency: TimelineFrequency = 'diario';
     let timelineCollapsed = false;
+    let timelineZoomStartIdx = 0;
+    let timelineZoomEndIdx = -1;
     let estadosSummaryCollapsed = false;
     let estadosAnalyticsCollapsed = false;
     const calendarConfigLsKey = `status:${STATUS_PROJECT_KEY}:calendar_config`;
@@ -13558,8 +13561,19 @@ function initStatusPanel() {
 
         const calModeShort = workCalendarConfig.mode === 'oficina' ? 'L-V' : workCalendarConfig.mode === 'obra' ? 'L-S' : 'L-D';
         const activeSchedLabel = getDayScheduleLabel(activeDateStr, workCalendarConfig);
+        const maxTimelineIdx = Math.max(0, timelineDays.length - 1);
+        const zStart = Math.max(0, Math.min(maxTimelineIdx, timelineZoomStartIdx));
+        const zEnd = timelineZoomEndIdx < 0 || timelineZoomEndIdx > maxTimelineIdx
+            ? maxTimelineIdx
+            : Math.max(zStart, timelineZoomEndIdx);
+        timelineZoomStartIdx = zStart;
+        timelineZoomEndIdx = zEnd;
+
+        const zoomSliderHtml = !timelineCollapsed
+            ? renderTimelineZoomSliderHtml(timelineDays, zStart, zEnd)
+            : '';
         const calendarRulerHtml = !timelineCollapsed
-            ? renderCalendarRulerHtml(timelineDays, activeIndex, workCalendarConfig)
+            ? renderCalendarRulerHtml(timelineDays, activeIndex, workCalendarConfig, zStart, zEnd)
             : '';
 
         timelineBar.innerHTML = `
@@ -13599,6 +13613,7 @@ function initStatusPanel() {
                         </span>
                     </div>
                 </div>
+                ${zoomSliderHtml}
                 ${calendarRulerHtml}
             </div>
         `;
@@ -13625,6 +13640,65 @@ function initStatusPanel() {
                 }
             });
         });
+
+        timelineBar.querySelector('#s-zoom-reset-btn')?.addEventListener('click', () => {
+            timelineZoomStartIdx = 0;
+            timelineZoomEndIdx = Math.max(0, timelineDays.length - 1);
+            renderTimelineBar(elements);
+        });
+
+        const zoomTrack = timelineBar.querySelector('#s-zoom-track') as HTMLElement | null;
+        const bindZoomDrag = (mode: 'start' | 'end' | 'range', el: Element | null) => {
+            if (!el || !zoomTrack || timelineDays.length < 2) return;
+            el.addEventListener('pointerdown', (ev: Event) => {
+                const pe = ev as PointerEvent;
+                pe.preventDefault();
+                pe.stopPropagation();
+                const rect = zoomTrack.getBoundingClientRect();
+                if (!rect.width) return;
+                const initStart = timelineZoomStartIdx;
+                const initEnd = timelineZoomEndIdx;
+                const span = initEnd - initStart;
+                const downX = pe.clientX;
+                const maxIdx = timelineDays.length - 1;
+
+                const onMove = (me: PointerEvent) => {
+                    const ratioDelta = (me.clientX - downX) / rect.width;
+                    const idxDelta = Math.round(ratioDelta * maxIdx);
+                    if (mode === 'start') {
+                        timelineZoomStartIdx = Math.max(0, Math.min(timelineZoomEndIdx - 1, initStart + idxDelta));
+                    } else if (mode === 'end') {
+                        timelineZoomEndIdx = Math.min(maxIdx, Math.max(timelineZoomStartIdx + 1, initEnd + idxDelta));
+                    } else {
+                        let nextStart = Math.max(0, Math.min(maxIdx - span, initStart + idxDelta));
+                        timelineZoomStartIdx = nextStart;
+                        timelineZoomEndIdx = nextStart + span;
+                    }
+                    // Live visual update of track handles
+                    const lPct = (timelineZoomStartIdx / maxIdx) * 100;
+                    const rPct = (timelineZoomEndIdx / maxIdx) * 100;
+                    const hS = timelineBar.querySelector('#s-zoom-handle-start') as HTMLElement | null;
+                    const hE = timelineBar.querySelector('#s-zoom-handle-end') as HTMLElement | null;
+                    const bar = timelineBar.querySelector('#s-zoom-range-bar') as HTMLElement | null;
+                    if (hS) hS.style.left = `${lPct.toFixed(2)}%`;
+                    if (hE) hE.style.left = `${rPct.toFixed(2)}%`;
+                    if (bar) {
+                        bar.style.left = `${lPct.toFixed(2)}%`;
+                        bar.style.width = `${Math.max(0, rPct - lPct).toFixed(2)}%`;
+                    }
+                };
+                const onUp = () => {
+                    window.removeEventListener('pointermove', onMove);
+                    window.removeEventListener('pointerup', onUp);
+                    renderTimelineBar(elements);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+            });
+        };
+        bindZoomDrag('start', timelineBar.querySelector('#s-zoom-handle-start'));
+        bindZoomDrag('end', timelineBar.querySelector('#s-zoom-handle-end'));
+        bindZoomDrag('range', timelineBar.querySelector('#s-zoom-range-bar'));
 
         timelineBar.querySelector('#s-timeline-collapse-btn')?.addEventListener('click', () => {
             timelineCollapsed = !timelineCollapsed;
