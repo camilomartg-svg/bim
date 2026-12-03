@@ -888,22 +888,28 @@ body.dark-mode .viewer-project-badge .material-symbols-outlined,
 /* PC screens where extended toolbar overflows: group Medidas & Anotaciones into dropdowns */
 @media (min-width: 1025px) {
     .top-bar {
-        gap: 10px;
+        gap: 12px;
     }
 
     .logo-container {
-        flex: 0 1 auto;
+        flex: 0 0 auto;
         min-width: 0;
+        position: relative;
+        z-index: 2;
     }
 
     .viewer-project-badge {
-        max-width: clamp(100px, 13vw, 240px);
+        max-width: clamp(100px, 13vw, 220px);
     }
 
     .top-bar.pc-grouped-toolbar .top-controls {
-        overflow: visible !important;
-        justify-content: flex-end;
-        min-width: 0;
+        flex: 1 1 0% !important;
+        min-width: 0 !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        justify-content: safe flex-end !important;
+        scrollbar-width: thin;
+        padding-bottom: 2px;
     }
 
     .top-bar.pc-grouped-toolbar .toolbar-group.measure-group .toolbar-group-toggle,
