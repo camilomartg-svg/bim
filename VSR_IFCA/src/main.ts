@@ -991,6 +991,177 @@ world.camera.threeOrtho.updateProjectionMatrix();
 // 5. Click derecho (Right click drag): Zoom auxiliar (DOLLY)
 if (world.camera && world.camera.controls) {
     world.camera.controls.mouseButtons.left = CameraControls.ACTION.NONE;
+
+    // --- WINDOW (L->R, solid) & CROSSING (R->L, dashed) BOX SELECTION ---
+    (function initBoxSelection() {
+        const canvasEl = world.renderer?.three?.domElement as HTMLCanvasElement | undefined;
+        if (!canvasEl) return;
+
+        let isDraggingBox = false;
+        let hasExceededThreshold = false;
+        let startX = 0;
+        let startY = 0;
+        let lastEndX = 0;
+        let lastEndY = 0;
+        let suppressNextClick = false;
+        let boxEl: HTMLDivElement | null = null;
+
+        const ensureBoxEl = () => {
+            if (boxEl) return boxEl;
+            boxEl = document.createElement('div');
+            boxEl.id = 'nora-box-selection-overlay';
+            boxEl.style.cssText = `
+                position: fixed;
+                pointer-events: none;
+                z-index: 9400;
+                display: none;
+                box-sizing: border-box;
+                border-radius: 2px;
+            `;
+            document.body.appendChild(boxEl);
+            return boxEl;
+        };
+
+        const canStartBoxSelection = (e: PointerEvent) => {
+            if (e.button !== 0) return false;
+            if (measurementMode || partialProgressSnapEnabled) return false;
+            if (annotationManager && (annotationManager.isDrawing || (annotationManager as any).activeTool !== 'none')) return false;
+            const clipper = components.get(OBC.Clipper);
+            if (clipper && clipper.enabled) return false;
+            const target = e.target as HTMLElement | null;
+            if (!target || target !== canvasEl) return false;
+            return true;
+        };
+
+        canvasEl.addEventListener('pointerdown', (e: PointerEvent) => {
+            if (!canStartBoxSelection(e)) return;
+            isDraggingBox = true;
+            hasExceededThreshold = false;
+            startX = e.clientX;
+            startY = e.clientY;
+            lastEndX = e.clientX;
+            lastEndY = e.clientY;
+        });
+
+        window.addEventListener('pointermove', (e: PointerEvent) => {
+            if (!isDraggingBox) return;
+            lastEndX = e.clientX;
+            lastEndY = e.clientY;
+            const dx = lastEndX - startX;
+            const dy = lastEndY - startY;
+
+            if (!hasExceededThreshold) {
+                if (Math.hypot(dx, dy) < 6) return;
+                hasExceededThreshold = true;
+            }
+
+            const el = ensureBoxEl();
+            const left = Math.min(startX, lastEndX);
+            const top = Math.min(startY, lastEndY);
+            const width = Math.abs(dx);
+            const height = Math.abs(dy);
+            const isCrossing = lastEndX < startX; // Derecha -> Izquierda = Crossing (punteado); Izquierda -> Derecha = Window (continuo)
+
+            el.style.display = 'block';
+            el.style.left = `${left}px`;
+            el.style.top = `${top}px`;
+            el.style.width = `${width}px`;
+            el.style.height = `${height}px`;
+
+            if (isCrossing) {
+                el.style.border = '2px dashed #10b981';
+                el.style.background = 'rgba(16, 185, 129, 0.12)';
+            } else {
+                el.style.border = '2px solid #2563eb';
+                el.style.background = 'rgba(37, 99, 235, 0.10)';
+            }
+        });
+
+        window.addEventListener('pointerup', async (e: PointerEvent) => {
+            if (!isDraggingBox) return;
+            isDraggingBox = false;
+            if (boxEl) boxEl.style.display = 'none';
+
+            if (!hasExceededThreshold) return;
+            hasExceededThreshold = false;
+            suppressNextClick = true;
+            setTimeout(() => { suppressNextClick = false; }, 120);
+
+            const rect = canvasEl.getBoundingClientRect();
+            const minX = Math.max(0, Math.min(startX, lastEndX) - rect.left);
+            const maxX = Math.min(rect.width, Math.max(startX, lastEndX) - rect.left);
+            const minY = Math.max(0, Math.min(startY, lastEndY) - rect.top);
+            const maxY = Math.min(rect.height, Math.max(startY, lastEndY) - rect.top);
+
+            if (maxX - minX < 4 || maxY - minY < 4) return;
+
+            const isCrossing = lastEndX < startX;
+            const fullyIncluded = !isCrossing; // Window = 100% encerrado; Crossing = toca/cruza o dentro
+
+            try {
+                const camera = world.camera.three as THREE.PerspectiveCamera | THREE.OrthographicCamera;
+                const topLeft = new THREE.Vector2(minX, minY);
+                const bottomRight = new THREE.Vector2(maxX, maxY);
+
+                const modelIdMap: Record<string, Set<number>> = {};
+                const addAdditive = e.shiftKey || e.ctrlKey || e.metaKey || multiSelectModeActive;
+                const hl = components.get(OBF.Highlighter);
+
+                if (addAdditive && hl?.selection?.select) {
+                    for (const [mId, idSet] of Object.entries(hl.selection.select)) {
+                        if (idSet instanceof Set && idSet.size > 0) {
+                            modelIdMap[mId] = new Set(Array.from(idSet).map(Number));
+                        }
+                    }
+                }
+
+                const tasks: Promise<void>[] = [];
+                for (const [modelId, model] of fragments.list) {
+                    if (!model || typeof (model as any).rectangleRaycast !== 'function') continue;
+                    tasks.push(
+                        (model as any).rectangleRaycast({
+                            camera,
+                            dom: canvasEl,
+                            topLeft,
+                            bottomRight,
+                            fullyIncluded
+                        }).then((res: any) => {
+                            if (res && Array.isArray(res.localIds) && res.localIds.length > 0) {
+                                const targetId = res.fragments?.modelId || modelId;
+                                if (!modelIdMap[targetId]) modelIdMap[targetId] = new Set();
+                                for (const id of res.localIds) {
+                                    modelIdMap[targetId].add(Number(id));
+                                }
+                            }
+                        }).catch(() => {})
+                    );
+                }
+
+                await Promise.all(tasks);
+
+                if (hl) {
+                    const totalSelected = Object.values(modelIdMap).reduce((acc, s) => acc + s.size, 0);
+                    if (totalSelected > 0) {
+                        await hl.highlightByID('select', modelIdMap as any, !addAdditive, false);
+                    } else if (!addAdditive) {
+                        await hl.clear('select');
+                    }
+                }
+                requestOnDemandRender(700);
+            } catch (err) {
+                console.warn('[BoxSelection] Error during rectangleRaycast:', err);
+            }
+        });
+
+        canvasEl.addEventListener('click', (e: MouseEvent) => {
+            if (suppressNextClick) {
+                suppressNextClick = false;
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+            }
+        }, true);
+    })();
     world.camera.controls.mouseButtons.middle = CameraControls.ACTION.TRUCK;
     world.camera.controls.mouseButtons.right = CameraControls.ACTION.DOLLY;
     world.camera.controls.mouseButtons.wheel = CameraControls.ACTION.DOLLY;
