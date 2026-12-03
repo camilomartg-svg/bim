@@ -870,7 +870,7 @@ body.dark-mode .viewer-project-badge .material-symbols-outlined,
 }
 
 .toolbar-group-toggle {
-    display: none;
+    display: none !important;
     align-items: center;
     gap: 4px;
     font-weight: 600;
