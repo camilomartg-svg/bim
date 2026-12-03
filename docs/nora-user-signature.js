@@ -10,6 +10,8 @@
 
   var STORAGE_PREFIX = 'nora_user_sig_v1_';
   var DRIVE_SIG_FILE = 'config-user-signatures.json';
+  var USERS_ASSETS_FOLDER_ID = '10qTWx6HIMhxRx3fmA_SFDaSbStRmJTL7';
+  var DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
 
   // =========================================================================
   // 1. IDENTIFICADOR ÚNICO DETERMINÍSTICO POR USUARIO
@@ -554,6 +556,37 @@
     });
   }
 
+  function processProfilePhotoFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) {
+        reject(new Error('No se seleccionó foto'));
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('No se pudo leer la foto')); };
+      reader.onload = function (ev) {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('Formato de imagen inválido')); };
+        img.onload = function () {
+          var size = 320;
+          var side = Math.min(img.width, img.height);
+          var sx = Math.round((img.width - side) / 2);
+          var sy = Math.round((img.height - side) / 2);
+          var c = document.createElement('canvas');
+          c.width = size;
+          c.height = size;
+          var ctx = c.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, size, size);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          resolve(c.toDataURL('image/jpeg', 0.84));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   // =========================================================================
   // 4. COMPOSICIÓN DEL SELLO COMPLETO PNG (QR IZQ + FIRMA DER + NOMBRE + CORREO)
   // =========================================================================
@@ -696,102 +729,230 @@
     } catch (e) {}
   }
 
+  function getApiUrl() {
+    return (global.NoraDriveStore && global.NoraDriveStore.API_URL) || DEFAULT_API_URL;
+  }
+
+  function syncUserAccountFlags(email, record) {
+    try {
+      var norm = String(email || '').toLowerCase().trim();
+      var locs = [];
+      if (global.localStorage && global.localStorage.getItem('userAccount')) locs.push(global.localStorage);
+      if (global.sessionStorage && global.sessionStorage.getItem('userAccount')) locs.push(global.sessionStorage);
+      locs.forEach(function (loc) {
+        try {
+          var acct = JSON.parse(loc.getItem('userAccount') || 'null');
+          if (!acct) return;
+          var acctEmail = String(acct.username || acct.email || '').toLowerCase().trim();
+          if (acctEmail !== norm) return;
+          var photo = record.photoDataUrl || record.photoUrl || acct.picture || '';
+          var sig = record.signatureDataUrl || record.signatureUrl || '';
+          acct.signatureUid = record.uid || acct.signatureUid || '';
+          if (photo) acct.picture = photo;
+          acct.hasPhoto = Boolean(photo);
+          acct.hasSignature = Boolean(sig);
+          loc.setItem('userAccount', JSON.stringify(acct));
+        } catch (e) {}
+      });
+    } catch (e) {}
+  }
+
+  function hasCompletedIdentity(record) {
+    if (!record || typeof record !== 'object') return false;
+    var hasPhoto = Boolean(record.photoDataUrl || record.photoUrl);
+    var hasSig = Boolean(record.signatureDataUrl || record.signatureUrl);
+    return hasPhoto && hasSig;
+  }
+
   async function loadUserSignature(email) {
     var norm = String(email || '').toLowerCase().trim();
     var uid = await computeUserUniqueId(norm);
     var localRec = readLocalSignature(norm);
 
     var remoteRec = null;
+
+    // 1. Intentar leer desde la carpeta dedicada 10qTWx6HIMhxRx3fmA_SFDaSbStRmJTL7 (getUserIdentityAssets)
     try {
-      if (global.NoraDriveStore && typeof global.NoraDriveStore.getJson === 'function') {
-        var map = await global.NoraDriveStore.getJson(DRIVE_SIG_FILE, { preferCache: true });
-        if (map && typeof map === 'object' && map[norm]) {
-          remoteRec = map[norm];
+      var fetchFn = (global.NoraDriveStore && global.NoraDriveStore.originalFetch) || global.fetch;
+      if (fetchFn) {
+        var r = await fetchFn(getApiUrl() + '?action=getUserIdentityAssets&email=' + encodeURIComponent(norm) + '&_t=' + Date.now(), {
+          method: 'GET',
+          cache: 'no-store'
+        });
+        if (r && r.ok) {
+          var j = await r.json();
+          if (j && j.status === 'success' && j.source === 'users_assets_drive' && j.record) {
+            remoteRec = j.record;
+          }
         }
       }
-    } catch (e) {
-      // File may not exist yet in Drive — safe to ignore
+    } catch (e) {}
+
+    // 2. Respaldo compatible si Apps Script aún usa config-user-signatures.json
+    if (!remoteRec) {
+      try {
+        if (global.NoraDriveStore && typeof global.NoraDriveStore.getJson === 'function') {
+          var map = await global.NoraDriveStore.getJson(DRIVE_SIG_FILE, { preferCache: true });
+          if (map && typeof map === 'object' && map[norm]) {
+            remoteRec = map[norm];
+          }
+        }
+      } catch (e) {}
     }
 
     var chosen = remoteRec || localRec || {};
     if (localRec && remoteRec && (localRec.updatedAt || 0) > (remoteRec.updatedAt || 0)) {
-      chosen = localRec;
+      chosen = Object.assign({}, remoteRec, localRec);
     }
+
+    // Fallback de foto desde userAccount (ej. foto de Google)
+    var sessionPic = '';
+    try {
+      var acct = JSON.parse((global.sessionStorage && global.sessionStorage.getItem('userAccount')) || (global.localStorage && global.localStorage.getItem('userAccount')) || 'null');
+      if (acct && String(acct.username || acct.email || '').toLowerCase().trim() === norm && acct.picture) {
+        sessionPic = acct.picture;
+      }
+    } catch (e) {}
 
     var merged = {
       uid: chosen.uid || uid,
       email: norm,
       name: chosen.name || '',
-      signatureDataUrl: chosen.signatureDataUrl || '',
+      photoDataUrl: chosen.photoDataUrl || chosen.photoUrl || sessionPic || '',
+      photoUrl: chosen.photoUrl || '',
+      photoFileId: chosen.photoFileId || '',
+      signatureDataUrl: chosen.signatureDataUrl || chosen.signatureUrl || '',
+      signatureUrl: chosen.signatureUrl || '',
+      signatureFileId: chosen.signatureFileId || '',
+      stampUrl: chosen.stampUrl || '',
       source: chosen.source || '',
       updatedAt: chosen.updatedAt || 0
     };
     writeLocalSignature(norm, merged);
+    syncUserAccountFlags(norm, merged);
     return merged;
   }
 
   async function saveUserSignature(email, payload) {
     var norm = String(email || '').toLowerCase().trim();
-    var uid = (payload && payload.uid) || (await computeUserUniqueId(norm));
+    var prev = readLocalSignature(norm) || {};
+    var uid = (payload && payload.uid) || prev.uid || (await computeUserUniqueId(norm));
+    var p = payload || {};
+
+    var nextPhoto = p.photoDataUrl !== undefined ? String(p.photoDataUrl || '') : String(prev.photoDataUrl || prev.photoUrl || '');
+    var nextSig = p.signatureDataUrl !== undefined ? String(p.signatureDataUrl || '') : String(prev.signatureDataUrl || '');
+    var nextName = String(p.name !== undefined ? p.name : (prev.name || '')).trim();
+    var nextSource = p.source !== undefined ? String(p.source || '') : String(prev.source || '');
+
     var record = {
       uid: uid,
       email: norm,
-      name: String((payload && payload.name) || '').trim(),
-      signatureDataUrl: String((payload && payload.signatureDataUrl) || ''),
-      source: String((payload && payload.source) || ''),
+      name: nextName,
+      photoDataUrl: nextPhoto,
+      photoUrl: p.photoDataUrl === '' ? '' : (prev.photoUrl || ''),
+      photoFileId: p.photoDataUrl === '' ? '' : (prev.photoFileId || ''),
+      signatureDataUrl: nextSig,
+      signatureUrl: p.signatureDataUrl === '' ? '' : (prev.signatureUrl || ''),
+      signatureFileId: p.signatureDataUrl === '' ? '' : (prev.signatureFileId || ''),
+      stampUrl: prev.stampUrl || '',
+      source: nextSource,
       updatedAt: Date.now()
     };
 
-    // 1. Local immediate save
-    writeLocalSignature(norm, record);
+    // Generar sello completo (QR + Firma + Nombre + Correo) en PNG si hay firma
+    var stampDataUrl = '';
+    if (nextSig) {
+      try {
+        var stampCanvas = await renderCompositeStampCanvas({
+          uid: uid,
+          name: nextName || norm,
+          email: norm,
+          signatureDataUrl: nextSig,
+          background: '#FFFFFF'
+        });
+        stampDataUrl = stampCanvas.toDataURL('image/png');
+      } catch (e) {}
+    }
 
-    // 2. Also update userAccount session if matching email
+    // 1. Guardado local inmediato
+    writeLocalSignature(norm, record);
+    syncUserAccountFlags(norm, record);
+
+    // 2. Sincronización en la carpeta dedicada de Google Drive (10qTWx6HIMhxRx3fmA_SFDaSbStRmJTL7)
+    var remoteSynced = false;
     try {
-      var loc = global.localStorage && global.localStorage.getItem('userAccount') ? global.localStorage : global.sessionStorage;
-      if (loc) {
-        var acct = JSON.parse(loc.getItem('userAccount') || 'null');
-        if (acct && String(acct.username || '').toLowerCase().trim() === norm) {
-          acct.signatureUid = record.uid;
-          acct.hasSignature = Boolean(record.signatureDataUrl);
-          loc.setItem('userAccount', JSON.stringify(acct));
+      var reqBody = {
+        action: 'saveUserIdentityAssets',
+        folderId: USERS_ASSETS_FOLDER_ID,
+        uid: uid,
+        email: norm,
+        name: nextName,
+        source: nextSource,
+        photoDataUrl: p.photoDataUrl !== undefined ? nextPhoto : undefined,
+        signatureDataUrl: p.signatureDataUrl !== undefined ? nextSig : undefined,
+        stampDataUrl: stampDataUrl || undefined
+      };
+      var postRes = null;
+      if (global.NoraDriveStore && typeof global.NoraDriveStore.postAction === 'function') {
+        postRes = await global.NoraDriveStore.postAction(reqBody);
+      } else if (global.fetch) {
+        var r = await global.fetch(getApiUrl(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(reqBody)
+        });
+        if (r && r.ok) postRes = await r.json();
+      }
+      if (postRes && postRes.status === 'success' && postRes.source === 'users_assets_drive') {
+        remoteSynced = true;
+        if (postRes.record) {
+          record = Object.assign({}, record, postRes.record);
+          writeLocalSignature(norm, record);
+          syncUserAccountFlags(norm, record);
         }
       }
     } catch (e) {}
 
-    // 3. Remote sync to Google Drive JSON store
-    var remoteSynced = false;
-    try {
-      if (global.NoraDriveStore && typeof global.NoraDriveStore.saveJson === 'function') {
-        var map = {};
-        try {
-          var existing = await global.NoraDriveStore.getJson(DRIVE_SIG_FILE, { forceNetwork: true });
-          if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-            map = existing;
+    // 3. Respaldo compatible vía config-user-signatures.json si Apps Script aún no fue reimplementado
+    if (!remoteSynced) {
+      try {
+        if (global.NoraDriveStore && typeof global.NoraDriveStore.saveJson === 'function') {
+          var map = {};
+          try {
+            var existing = await global.NoraDriveStore.getJson(DRIVE_SIG_FILE, { forceNetwork: true });
+            if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
+              map = existing;
+            }
+          } catch (readErr) {
+            map = {};
           }
-        } catch (readErr) {
-          map = {};
+          map[norm] = record;
+          await global.NoraDriveStore.saveJson(DRIVE_SIG_FILE, map);
+          remoteSynced = true;
         }
-        map[norm] = record;
-        await global.NoraDriveStore.saveJson(DRIVE_SIG_FILE, map);
-        remoteSynced = true;
+      } catch (saveErr) {
+        console.warn('[NoraSignature] Guardado local OK; sincronización remota diferida:', saveErr);
       }
-    } catch (saveErr) {
-      console.warn('[NoraSignature] Guardado local OK; sincronización remota diferida:', saveErr);
     }
 
     return { record: record, remoteSynced: remoteSynced };
   }
 
   global.NoraSignature = {
+    USERS_ASSETS_FOLDER_ID: USERS_ASSETS_FOLDER_ID,
     computeUserUniqueIdSync: computeUserUniqueIdSync,
     computeUserUniqueId: computeUserUniqueId,
     buildQrPayload: buildQrPayload,
     QR: QR,
     trimTransparentCanvas: trimTransparentCanvas,
     processUploadedSignatureFile: processUploadedSignatureFile,
+    processProfilePhotoFile: processProfilePhotoFile,
     renderCompositeStampCanvas: renderCompositeStampCanvas,
     readLocalSignature: readLocalSignature,
+    hasCompletedIdentity: hasCompletedIdentity,
     loadUserSignature: loadUserSignature,
-    saveUserSignature: saveUserSignature
+    loadUserIdentity: loadUserSignature,
+    saveUserSignature: saveUserSignature,
+    saveUserIdentity: saveUserSignature
   };
 })(typeof window !== 'undefined' ? window : globalThis);

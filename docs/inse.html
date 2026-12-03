@@ -70,6 +70,7 @@
     <link rel="manifest" href="portal.webmanifest"/>
     <meta name="theme-color" content="#FFFFFF"/>
   <script src="nora-drive-store.js"></script>
+  <script src="nora-user-signature.js"></script>
   <link rel="icon" type="image/png" href="https://i.postimg.cc/W3trgjZX/FAVICON-NORA-NEGRO.png" />
   <link rel="shortcut icon" type="image/png" href="https://i.postimg.cc/W3trgjZX/FAVICON-NORA-NEGRO.png" />
 </head>
@@ -199,9 +200,19 @@
                         <div>
                             <h3 class="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3 border-b border-gray-200 dark:border-gray-700 pb-1">Información Personal</h3>
                             <div class="space-y-4">
-                                <div class="flex items-center gap-4 mb-2 hidden" id="profile-photo-container">
-                                    <img id="reg-photo" src="" alt="Foto de perfil" class="w-12 h-12 rounded-full object-cover border border-gray-300 dark:border-gray-600">
-                                    <span class="text-xs text-gray-500">Foto de perfil (Google)</span>
+                                <div class="flex items-center gap-4 mb-2 p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-800/50" id="profile-photo-container">
+                                    <div class="w-14 h-14 rounded-full bg-gray-200 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 overflow-hidden flex items-center justify-center shrink-0">
+                                        <img id="reg-photo" src="" alt="Foto de perfil" class="w-full h-full object-cover hidden">
+                                        <span id="reg-photo-placeholder" class="material-symbols-outlined text-gray-400 text-[26px]">person</span>
+                                    </div>
+                                    <div class="flex-1 min-w-0">
+                                        <label class="block text-xs font-semibold text-gray-700 dark:text-gray-200">Foto de perfil <span class="text-red-500">*</span></label>
+                                        <p id="reg-photo-status" class="text-[11px] text-gray-500 dark:text-gray-400">Obligatoria para activar tu perfil en nora CDE.</p>
+                                    </div>
+                                    <label for="reg-photo-file" class="px-3 py-1.5 rounded-lg bg-primary text-white dark:bg-white dark:text-black text-xs font-bold cursor-pointer hover:opacity-90 transition shrink-0">
+                                        Subir foto
+                                        <input type="file" id="reg-photo-file" accept="image/*" class="hidden">
+                                    </label>
                                 </div>
                                 <div>
                                     <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Nombre(s) y Apellidos</label>
@@ -253,6 +264,31 @@
                                         <input type="text" id="reg-city" required class="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-800 text-sm focus:ring-2 focus:ring-primary focus:border-primary transition duration-200" placeholder="Ej. Bogotá">
                                     </div>
                                 </div>
+                        </div>
+
+                        <!-- Firma Digital (Obligatoria) -->
+                        <div>
+                            <div class="flex items-center justify-between mb-2 border-b border-gray-200 dark:border-gray-700 pb-1">
+                                <h3 class="text-xs font-bold uppercase tracking-widest text-gray-400">Firma Digital <span class="text-red-500">*</span></h3>
+                                <span id="reg-sig-badge" class="text-[10px] font-bold text-amber-600 dark:text-amber-400">Obligatoria</span>
+                            </div>
+                            <p class="text-[11px] text-gray-500 dark:text-gray-400 mb-2">Dibuja tu firma directamente abajo o sube una imagen. Se generará tu código QR único automáticamente.</p>
+                            <div class="relative rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600 bg-white overflow-hidden">
+                                <canvas id="reg-sig-canvas" width="520" height="150" style="touch-action:none; cursor:crosshair;" class="w-full h-[130px] block"></canvas>
+                                <img id="reg-sig-uploaded-preview" alt="Firma subida" class="hidden absolute inset-0 m-auto max-h-[115px] max-w-[90%] object-contain pointer-events-none" />
+                                <span id="reg-sig-hint" class="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-gray-300 select-none">Firma aquí con el mouse o tu dedo</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2 mt-2">
+                                <label for="reg-sig-file" class="px-2.5 py-1 rounded-lg border border-gray-300 dark:border-gray-600 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer flex items-center gap-1">
+                                    <span class="material-symbols-outlined text-[14px]">upload_file</span>
+                                    <span>Subir imagen de firma</span>
+                                    <input type="file" id="reg-sig-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" class="hidden">
+                                </label>
+                                <button type="button" id="reg-sig-clear-btn" class="px-2.5 py-1 rounded-lg border border-red-200 text-red-600 text-xs font-semibold hover:bg-red-50 flex items-center gap-1">
+                                    <span class="material-symbols-outlined text-[14px]">delete_sweep</span>
+                                    <span>Limpiar</span>
+                                </button>
+                            </div>
                         </div>
 
                         <button type="submit" class="w-full bg-primary hover:bg-black dark:bg-white dark:hover:bg-gray-200 dark:text-black text-white font-bold py-3 px-4 rounded-lg shadow-md transition duration-300 flex justify-center items-center mt-6">
@@ -845,6 +881,159 @@
         const regPasswordInput = document.getElementById('reg-password');
         let isFirebaseRegistration = false;
 
+        let regPhotoDataUrl = '';
+        let regSigDataUrl = '';
+        let regSigSource = '';
+        let regSigDrawing = false;
+        let regSigHasStroke = false;
+
+        function setRegPhotoPreview(src, labelText) {
+            regPhotoDataUrl = src || '';
+            const photoEl = document.getElementById('reg-photo');
+            const phEl = document.getElementById('reg-photo-placeholder');
+            const stEl = document.getElementById('reg-photo-status');
+            if (regPhotoDataUrl) {
+                if (photoEl) { photoEl.src = regPhotoDataUrl; photoEl.classList.remove('hidden'); }
+                if (phEl) phEl.classList.add('hidden');
+                if (stEl) {
+                    stEl.textContent = labelText || 'Foto cargada correctamente.';
+                    stEl.className = 'text-[11px] font-semibold text-emerald-600 dark:text-emerald-400';
+                }
+            } else {
+                if (photoEl) { photoEl.src = ''; photoEl.classList.add('hidden'); }
+                if (phEl) phEl.classList.remove('hidden');
+                if (stEl) {
+                    stEl.textContent = 'Obligatoria para activar tu perfil en nora CDE.';
+                    stEl.className = 'text-[11px] text-gray-500 dark:text-gray-400';
+                }
+            }
+        }
+
+        function setRegSigState(dataUrl, source) {
+            regSigDataUrl = dataUrl || '';
+            regSigSource = source || '';
+            const badge = document.getElementById('reg-sig-badge');
+            const hint = document.getElementById('reg-sig-hint');
+            const upImg = document.getElementById('reg-sig-uploaded-preview');
+            if (regSigDataUrl) {
+                if (badge) { badge.textContent = 'Lista'; badge.className = 'text-[10px] font-bold text-emerald-600 dark:text-emerald-400'; }
+                if (hint) hint.classList.add('hidden');
+                if (upImg) {
+                    if (source === 'upload') { upImg.src = regSigDataUrl; upImg.classList.remove('hidden'); }
+                    else { upImg.src = ''; upImg.classList.add('hidden'); }
+                }
+            } else {
+                if (badge) { badge.textContent = 'Obligatoria'; badge.className = 'text-[10px] font-bold text-amber-600 dark:text-amber-400'; }
+                if (hint) hint.classList.remove('hidden');
+                if (upImg) { upImg.src = ''; upImg.classList.add('hidden'); }
+            }
+        }
+
+        function clearRegSigCanvas() {
+            const c = document.getElementById('reg-sig-canvas');
+            if (c) {
+                const ctx = c.getContext('2d');
+                if (ctx) ctx.clearRect(0, 0, c.width, c.height);
+            }
+            regSigHasStroke = false;
+            const fileInp = document.getElementById('reg-sig-file');
+            if (fileInp) fileInp.value = '';
+            setRegSigState('', '');
+        }
+
+        (function initRegistrationMediaControls() {
+            const photoFile = document.getElementById('reg-photo-file');
+            if (photoFile) {
+                photoFile.addEventListener('change', async (ev) => {
+                    const f = ev.target.files && ev.target.files[0];
+                    if (!f || !window.NoraSignature) return;
+                    try {
+                        const processed = await window.NoraSignature.processProfilePhotoFile(f);
+                        setRegPhotoPreview(processed, 'Foto de perfil lista.');
+                    } catch (err) {
+                        alert('No se pudo procesar la foto seleccionada.');
+                    }
+                });
+            }
+
+            const sigFile = document.getElementById('reg-sig-file');
+            if (sigFile) {
+                sigFile.addEventListener('change', async (ev) => {
+                    const f = ev.target.files && ev.target.files[0];
+                    if (!f || !window.NoraSignature) return;
+                    try {
+                        const c = document.getElementById('reg-sig-canvas');
+                        if (c) { const ctx = c.getContext('2d'); if (ctx) ctx.clearRect(0, 0, c.width, c.height); }
+                        regSigHasStroke = false;
+                        const processed = await window.NoraSignature.processUploadedSignatureFile(f, true);
+                        setRegSigState(processed, 'upload');
+                    } catch (err) {
+                        alert('No se pudo procesar la imagen de firma.');
+                    }
+                });
+            }
+
+            const clearBtn = document.getElementById('reg-sig-clear-btn');
+            if (clearBtn) clearBtn.addEventListener('click', clearRegSigCanvas);
+
+            const canvas = document.getElementById('reg-sig-canvas');
+            if (canvas) {
+                const ctx = canvas.getContext('2d');
+                let lastPt = null;
+                const getPt = (ev) => {
+                    const rect = canvas.getBoundingClientRect();
+                    return {
+                        x: (ev.clientX - rect.left) * (canvas.width / (rect.width || 1)),
+                        y: (ev.clientY - rect.top) * (canvas.height / (rect.height || 1))
+                    };
+                };
+                canvas.addEventListener('pointerdown', (ev) => {
+                    if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+                    ev.preventDefault();
+                    canvas.setPointerCapture?.(ev.pointerId);
+                    const upImg = document.getElementById('reg-sig-uploaded-preview');
+                    if (upImg && !upImg.classList.contains('hidden')) {
+                        upImg.src = '';
+                        upImg.classList.add('hidden');
+                    }
+                    regSigDrawing = true;
+                    regSigHasStroke = true;
+                    lastPt = getPt(ev);
+                    ctx.fillStyle = '#18181B';
+                    ctx.beginPath();
+                    ctx.arc(lastPt.x, lastPt.y, 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    const hint = document.getElementById('reg-sig-hint');
+                    if (hint) hint.classList.add('hidden');
+                });
+                canvas.addEventListener('pointermove', (ev) => {
+                    if (!regSigDrawing || !lastPt) return;
+                    ev.preventDefault();
+                    const pt = getPt(ev);
+                    ctx.strokeStyle = '#18181B';
+                    ctx.lineWidth = 3;
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(lastPt.x, lastPt.y);
+                    ctx.lineTo(pt.x, pt.y);
+                    ctx.stroke();
+                    lastPt = pt;
+                });
+                const endDraw = () => {
+                    if (!regSigDrawing) return;
+                    regSigDrawing = false;
+                    lastPt = null;
+                    if (regSigHasStroke && window.NoraSignature) {
+                        const trimmed = window.NoraSignature.trimTransparentCanvas(canvas, 8);
+                        setRegSigState(trimmed ? trimmed.toDataURL('image/png') : canvas.toDataURL('image/png'), 'draw');
+                    }
+                };
+                canvas.addEventListener('pointerup', endDraw);
+                canvas.addEventListener('pointercancel', endDraw);
+            }
+        })();
+
         window.showRegistrationForm = function(googleProfile) {
             // Ocultar login, mostrar registro
             loginSection.classList.add('hidden');
@@ -857,6 +1046,8 @@
             if (orgSearchContainer) {
                 orgSearchContainer.classList.add('hidden');
             }
+
+            clearRegSigCanvas();
             
             if (googleProfile) {
                 // Registro desde Google (no requiere contraseña nueva)
@@ -869,13 +1060,10 @@
                 regEmailInput.readOnly = true;
                 regEmailInput.classList.add('bg-gray-200', 'dark:bg-gray-700', 'cursor-not-allowed', 'text-gray-500');
                 
-                const photoEl = document.getElementById('reg-photo');
-                const photoContainer = document.getElementById('profile-photo-container');
                 if (googleProfile.picture) {
-                    photoEl.src = googleProfile.picture;
-                    photoContainer.classList.remove('hidden');
+                    setRegPhotoPreview(googleProfile.picture, 'Foto de perfil cargada desde Google (puedes cambiarla).');
                 } else {
-                    photoContainer.classList.add('hidden');
+                    setRegPhotoPreview('', '');
                 }
                 
                 window.tempGoogleUser = googleProfile;
@@ -889,7 +1077,7 @@
                 if (form) form.reset();
                 regEmailInput.readOnly = false;
                 regEmailInput.classList.remove('bg-gray-200', 'dark:bg-gray-700', 'cursor-not-allowed', 'text-gray-500');
-                document.getElementById('profile-photo-container').classList.add('hidden');
+                setRegPhotoPreview('', '');
                 window.tempGoogleUser = null;
             }
         }
@@ -1120,6 +1308,16 @@
                 return;
             }
 
+            if (!regPhotoDataUrl) {
+                alert("Por favor, sube una foto de perfil (obligatoria) antes de completar tu registro.");
+                return;
+            }
+
+            if (!regSigDataUrl) {
+                alert("Por favor, dibuja o sube tu firma digital (obligatoria) antes de completar tu registro.");
+                return;
+            }
+
             if (isFirebaseRegistration) {
                 const password = regPasswordInput.value;
                 if (!password || password.length < 6) {
@@ -1188,8 +1386,26 @@
                     });
                 }
 
+                // Guardar foto de perfil, firma digital y sello QR en Google Drive (10qTWx6HIMhxRx3fmA_SFDaSbStRmJTL7)
+                let savedUid = '';
+                try {
+                    if (window.NoraSignature && typeof window.NoraSignature.saveUserIdentity === 'function') {
+                        const sigSaveRes = await window.NoraSignature.saveUserIdentity(email, {
+                            name: name,
+                            photoDataUrl: regPhotoDataUrl,
+                            signatureDataUrl: regSigDataUrl,
+                            source: regSigSource || 'draw'
+                        });
+                        if (sigSaveRes && sigSaveRes.record && sigSaveRes.record.uid) {
+                            savedUid = sigSaveRes.record.uid;
+                        }
+                    }
+                } catch (sigErr) {
+                    console.warn("Aviso guardando foto/firma durante el registro:", sigErr);
+                }
+
                 // Esperar un segundo para asegurar que Google Sheets termine de procesar antes de recargar
-                await new Promise(resolve => setTimeout(resolve, 1500));
+                await new Promise(resolve => setTimeout(resolve, 1200));
                 
                 // Login immediately
                 const userProfile = {
@@ -1201,7 +1417,10 @@
                     country: country,
                     city: city,
                     adminEmpresaId: null,
-                    picture: window.tempGoogleUser?.picture || ''
+                    picture: regPhotoDataUrl || window.tempGoogleUser?.picture || '',
+                    hasPhoto: Boolean(regPhotoDataUrl || window.tempGoogleUser?.picture),
+                    hasSignature: Boolean(regSigDataUrl),
+                    signatureUid: savedUid
                 };
                 const keepSignedIn = Boolean(document.getElementById('keep-signed-in')?.checked);
                 if (keepSignedIn) {

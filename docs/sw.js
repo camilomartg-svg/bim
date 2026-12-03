@@ -1,4 +1,4 @@
-const CACHE_NAME = 'portal-bim-nora-v141';
+const CACHE_NAME = 'portal-bim-nora-v142';
 const RUNTIME_CACHE_NAME = 'portal-bim-nora-runtime-v1';
 const CACHE_TTL_DAYS = 21;
 const CACHE_TTL_MS = CACHE_TTL_DAYS * 24 * 60 * 60 * 1000; // 21 días en ms
@@ -15,6 +15,8 @@ const urlsToCache = [
   'nora-drive-store.js',
   'nora-navigation.js',
   'nora-user-header.js',
+  'nora-user-signature.js',
+  'perfil.html',
   'portal-config.json',
   'portal-configurator.html',
   'portal-configurator.js',

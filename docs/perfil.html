@@ -140,16 +140,67 @@
             <!-- Header Title -->
             <div class="flex flex-col gap-1">
                 <h1 class="text-3xl font-bold tracking-tight">Mi Perfil</h1>
-                <p class="text-xs text-zinc-500 dark:text-zinc-400">Administra tus datos personales y visualiza tu rol y empresa activa.</p>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">Administra tus datos personales, foto de perfil y firma digital con QR único.</p>
+            </div>
+
+            <!-- Mandatory Identity Onboarding Banner (Foto + Firma Digital) -->
+            <div id="onboarding-banner" class="hidden rounded-3xl border p-5 shadow-sm transition-all">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div class="flex items-start gap-3.5">
+                        <div id="onboarding-icon-wrap" class="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 flex items-center justify-center shrink-0">
+                            <span id="onboarding-icon" class="material-symbols-outlined text-[22px]">verified_user</span>
+                        </div>
+                        <div class="space-y-1">
+                            <h3 id="onboarding-title" class="text-sm font-extrabold text-zinc-900 dark:text-white">Requisitos obligatorios de perfil</h3>
+                            <p id="onboarding-desc" class="text-xs text-zinc-600 dark:text-zinc-300">Para ingresar y operar en nora CDE, debes completar tu <strong>foto de perfil</strong> y tu <strong>firma digital</strong>.</p>
+                            <div class="flex flex-wrap items-center gap-2 pt-1.5">
+                                <button type="button" id="onboarding-step-photo" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer">
+                                    <span class="material-symbols-outlined text-[14px]">photo_camera</span>
+                                    <span>1. Foto de perfil</span>
+                                </button>
+                                <button type="button" id="onboarding-step-sig" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer">
+                                    <span class="material-symbols-outlined text-[14px]">ink_pen</span>
+                                    <span>2. Firma digital</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="button" id="btn-onboarding-logout" class="hidden px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-bold transition-colors flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[15px]">logout</span>
+                            <span>Salir</span>
+                        </button>
+                        <button type="button" id="btn-onboarding-continue" class="hidden px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold uppercase tracking-wider shadow-md transition-all flex items-center gap-1.5">
+                            <span>Continuar a nora CDE</span>
+                            <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <!-- Profile Overview Card -->
             <div class="glass-card border border-border-light dark:border-border-dark rounded-3xl p-6 shadow-sm flex flex-col lg:flex-row items-center gap-6">
                 <!-- Left: Avatar + User Summary -->
                 <div class="flex flex-col sm:flex-row items-center gap-5 flex-1 min-w-0 w-full">
-                    <!-- Avatar Container -->
-                    <div id="avatar-container" class="w-24 h-24 rounded-full bg-zinc-200 dark:bg-zinc-800 border-2 border-border-light dark:border-border-dark flex items-center justify-center text-3xl font-black text-zinc-700 dark:text-zinc-300 shadow-inner overflow-hidden select-none shrink-0">
-                        <!-- Initial will be placed here dynamically -->
+                    <!-- Avatar Container + Upload Trigger -->
+                    <div class="flex flex-col items-center gap-2 shrink-0">
+                        <div class="relative group cursor-pointer" id="avatar-upload-trigger" role="button" tabindex="0" title="Haz clic para subir o cambiar tu foto de perfil">
+                            <div id="avatar-container" class="w-24 h-24 rounded-full bg-zinc-200 dark:bg-zinc-800 border-2 border-border-light dark:border-border-dark flex items-center justify-center text-3xl font-black text-zinc-700 dark:text-zinc-300 shadow-inner overflow-hidden select-none">
+                                <!-- Initial or Photo placed here dynamically -->
+                            </div>
+                            <div class="absolute inset-0 rounded-full bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-[10px] font-bold gap-0.5">
+                                <span class="material-symbols-outlined text-[20px]">photo_camera</span>
+                                <span>Cambiar</span>
+                            </div>
+                            <span class="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 border-2 border-white dark:border-zinc-900 flex items-center justify-center shadow-md">
+                                <span class="material-symbols-outlined text-[14px]">photo_camera</span>
+                            </span>
+                        </div>
+                        <button type="button" id="btn-upload-photo" class="px-2.5 py-1 rounded-lg border border-border-light dark:border-border-dark bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-[10px] font-bold text-zinc-700 dark:text-zinc-200 transition-colors flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[13px]">upload</span>
+                            <span id="btn-upload-photo-label">Subir foto</span>
+                        </button>
+                        <input type="file" id="input-profile-photo" accept="image/*" class="hidden" />
                     </div>
 
                     <!-- Info Summary -->
@@ -1110,16 +1161,179 @@
                 }
             });
 
-            // Sync signature card immediately on name typing + load saved signature from local/Drive
+            // --- FOTO DE PERFIL + VALIDACIÓN OBLIGATORIA (FOTO + FIRMA DIGITAL) ---
+            const onboardingParams = new URLSearchParams(window.location.search);
+            const isMandatoryMode = onboardingParams.get('obligatorio') === '1';
+            const returnToUrl = onboardingParams.get('returnTo') || '';
+
+            const onboardingBanner = document.getElementById('onboarding-banner');
+            const onboardingIconWrap = document.getElementById('onboarding-icon-wrap');
+            const onboardingIcon = document.getElementById('onboarding-icon');
+            const onboardingTitle = document.getElementById('onboarding-title');
+            const onboardingDesc = document.getElementById('onboarding-desc');
+            const stepPhotoBtn = document.getElementById('onboarding-step-photo');
+            const stepSigBtn = document.getElementById('onboarding-step-sig');
+            const btnOnboardingContinue = document.getElementById('btn-onboarding-continue');
+            const btnOnboardingLogout = document.getElementById('btn-onboarding-logout');
+
+            const avatarUploadTrigger = document.getElementById('avatar-upload-trigger');
+            const btnUploadPhoto = document.getElementById('btn-upload-photo');
+            const btnUploadPhotoLabel = document.getElementById('btn-upload-photo-label');
+            const inputProfilePhoto = document.getElementById('input-profile-photo');
+
+            const getCurrentPhotoUrl = () => {
+                return currentSigRecord.photoDataUrl || currentSigRecord.photoUrl || userSession.picture || '';
+            };
+
+            function updateOnboardingBanner() {
+                const hasPhoto = Boolean(getCurrentPhotoUrl());
+                const hasSig = Boolean(currentSigRecord.signatureDataUrl || currentSigRecord.signatureUrl);
+                const complete = hasPhoto && hasSig;
+
+                if (btnUploadPhotoLabel) {
+                    btnUploadPhotoLabel.textContent = hasPhoto ? 'Cambiar foto' : 'Subir foto';
+                }
+
+                // Bloquear salida si entró en modo obligatorio o si faltan requisitos
+                const shouldLock = isMandatoryMode && !complete;
+                window.__noraProfileOnboardingLocked = shouldLock;
+                window.__noraOnOnboardingBlocked = () => {
+                    showToast('Debes subir tu foto de perfil y registrar tu firma digital antes de salir.', false);
+                };
+
+                if (backBtn) {
+                    backBtn.classList.toggle('opacity-45', shouldLock);
+                    backBtn.classList.toggle('cursor-not-allowed', shouldLock);
+                }
+                if (btnCancel) {
+                    btnCancel.classList.toggle('opacity-45', shouldLock);
+                }
+
+                if (!onboardingBanner) return;
+                if (!isMandatoryMode && complete) {
+                    onboardingBanner.classList.add('hidden');
+                    return;
+                }
+
+                onboardingBanner.classList.remove('hidden');
+
+                if (stepPhotoBtn) {
+                    stepPhotoBtn.className = hasPhoto
+                        ? 'inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800 cursor-pointer'
+                        : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold border bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 cursor-pointer';
+                    stepPhotoBtn.innerHTML = `<span class="material-symbols-outlined text-[14px]">${hasPhoto ? 'check_circle' : 'photo_camera'}</span><span>1. Foto de perfil ${hasPhoto ? '(Listo)' : '(Obligatoria)'}</span>`;
+                }
+                if (stepSigBtn) {
+                    stepSigBtn.className = hasSig
+                        ? 'inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800 cursor-pointer'
+                        : 'inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold border bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 cursor-pointer';
+                    stepSigBtn.innerHTML = `<span class="material-symbols-outlined text-[14px]">${hasSig ? 'check_circle' : 'ink_pen'}</span><span>2. Firma digital ${hasSig ? '(Listo)' : '(Obligatoria)'}</span>`;
+                }
+
+                if (complete) {
+                    onboardingBanner.className = 'rounded-3xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/90 dark:bg-emerald-950/30 p-5 shadow-sm transition-all';
+                    if (onboardingIconWrap) onboardingIconWrap.className = 'w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300 flex items-center justify-center shrink-0';
+                    if (onboardingIcon) onboardingIcon.textContent = 'check_circle';
+                    if (onboardingTitle) onboardingTitle.textContent = '¡Perfil completo!';
+                    if (onboardingDesc) onboardingDesc.innerHTML = 'Tu <strong>foto de perfil</strong> y tu <strong>firma digital con QR</strong> ya están registradas y sincronizadas.';
+                    btnOnboardingContinue?.classList.remove('hidden');
+                    btnOnboardingLogout?.classList.add('hidden');
+                } else {
+                    onboardingBanner.className = 'rounded-3xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/30 p-5 shadow-sm transition-all';
+                    if (onboardingIconWrap) onboardingIconWrap.className = 'w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 flex items-center justify-center shrink-0';
+                    if (onboardingIcon) onboardingIcon.textContent = 'warning';
+                    if (onboardingTitle) onboardingTitle.textContent = isMandatoryMode ? 'Completa tu foto y firma digital para continuar' : 'Requisitos obligatorios pendientes';
+                    if (onboardingDesc) onboardingDesc.innerHTML = 'Todos los usuarios de nora CDE deben tener registrada su <strong>foto de perfil</strong> y su <strong>firma digital</strong>.';
+                    btnOnboardingContinue?.classList.add('hidden');
+                    if (isMandatoryMode) btnOnboardingLogout?.classList.remove('hidden');
+                    else btnOnboardingLogout?.classList.add('hidden');
+                }
+            }
+
+            const triggerPhotoPicker = () => inputProfilePhoto?.click();
+            avatarUploadTrigger?.addEventListener('click', triggerPhotoPicker);
+            avatarUploadTrigger?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    triggerPhotoPicker();
+                }
+            });
+            btnUploadPhoto?.addEventListener('click', triggerPhotoPicker);
+            stepPhotoBtn?.addEventListener('click', triggerPhotoPicker);
+            stepSigBtn?.addEventListener('click', openSignatureModal);
+
+            btnOnboardingContinue?.addEventListener('click', () => {
+                window.__noraProfileOnboardingLocked = false;
+                if (returnToUrl && /^https?:\/\//i.test(returnToUrl) && !returnToUrl.includes('perfil.html')) {
+                    window.location.href = returnToUrl;
+                } else {
+                    window.location.href = 'empresas.html';
+                }
+            });
+
+            btnOnboardingLogout?.addEventListener('click', () => {
+                sessionStorage.removeItem('userAccount');
+                localStorage.removeItem('userAccount');
+                window.location.replace('https://norabim.com/inse.html');
+            });
+
+            inputProfilePhoto?.addEventListener('change', async (ev) => {
+                const file = ev.target.files && ev.target.files[0];
+                if (!file || !window.NoraSignature) return;
+                if (btnUploadPhoto) btnUploadPhoto.disabled = true;
+                if (btnUploadPhotoLabel) btnUploadPhotoLabel.textContent = 'Subiendo...';
+                try {
+                    const photoDataUrl = await window.NoraSignature.processProfilePhotoFile(file);
+                    // Mostrar inmediatamente en el avatar
+                    updateAvatar(getLiveProfileName(), photoDataUrl);
+                    userSession.picture = photoDataUrl;
+                    userSession.hasPhoto = true;
+                    const storageLoc = localStorage.getItem('userAccount') ? localStorage : sessionStorage;
+                    storageLoc.setItem('userAccount', JSON.stringify(userSession));
+
+                    const res = await window.NoraSignature.saveUserIdentity(sigUserEmail, {
+                        uid: currentSigRecord.uid,
+                        name: getLiveProfileName(),
+                        photoDataUrl: photoDataUrl
+                    });
+                    currentSigRecord = res.record;
+                    updateAvatar(getLiveProfileName(), getCurrentPhotoUrl());
+                    updateOnboardingBanner();
+                    showToast(res.remoteSynced ? 'Foto de perfil guardada en Google Drive' : 'Foto de perfil guardada');
+                } catch (err) {
+                    console.error(err);
+                    showToast('No se pudo subir la foto de perfil. Intenta con otra imagen.', false);
+                } finally {
+                    if (btnUploadPhoto) btnUploadPhoto.disabled = false;
+                    if (inputProfilePhoto) inputProfilePhoto.value = '';
+                    updateOnboardingBanner();
+                }
+            });
+
+            // Re-evaluar banner obligatorio cada vez que se refresca la tarjeta de firma
+            const _origRefreshSignatureCard = refreshSignatureCard;
+            refreshSignatureCard = function () {
+                _origRefreshSignatureCard();
+                updateOnboardingBanner();
+            };
+
+            // Sync signature card immediately on name typing + load saved signature/photo from local/Drive
             inputNombre?.addEventListener('input', refreshSignatureCard);
             refreshSignatureCard();
             if (window.NoraSignature) {
-                window.NoraSignature.loadUserSignature(sigUserEmail).then((loaded) => {
+                window.NoraSignature.loadUserIdentity(sigUserEmail).then((loaded) => {
                     if (loaded) {
                         currentSigRecord = loaded;
+                        const resolvedPhoto = getCurrentPhotoUrl();
+                        if (resolvedPhoto) {
+                            userSession.picture = resolvedPhoto;
+                            updateAvatar(getLiveProfileName(), resolvedPhoto);
+                        }
                         refreshSignatureCard();
                     }
-                }).catch(() => {});
+                }).catch(() => {
+                    updateOnboardingBanner();
+                });
             }
 
             // --- GESTIÓN DE EMPRESA REPRESENTADA EN ESTE PROYECTO ---
@@ -1249,6 +1463,14 @@
 
             // Back & Cancel Button logic
             const goBack = () => {
+                if (window.__noraProfileOnboardingLocked) {
+                    showToast('Debes subir tu foto de perfil y registrar tu firma digital antes de salir.', false);
+                    return;
+                }
+                if (returnToUrl && /^https?:\/\//i.test(returnToUrl) && !returnToUrl.includes('perfil.html')) {
+                    window.location.href = returnToUrl;
+                    return;
+                }
                 if (window.NoraNav) { window.NoraNav.navigateUpper(); return; }
                 const urlParams = new URLSearchParams(window.location.search);
                 const fromParam = urlParams.get('from');

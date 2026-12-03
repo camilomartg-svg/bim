@@ -7,10 +7,12 @@ const DRIVE_ROOT_FOLDER_ID = "1aWUNnLgjWBkA6wdCM99XMY9SU7eSDP-H";
 const INCIDENTS_ROOT_FOLDER_ID = "1-9SumRefiih81mc_eASsswy_W_U0-qe5";
 // Repositorio exclusivo para configuración JSON (empresas.json, usuarios.json, config-empresa-*.json y Empresa -> Proyecto -> proyecto.json)
 const PROJECTS_DRIVE_ROOT_FOLDER_ID = "1ZyW39yfyecmD-G8cfb6UrhN9jsoL7rEx";
+// Repositorio exclusivo para usuarios, fotos de perfil y firmas digitales (QR + firma)
+const USERS_ASSETS_ROOT_FOLDER_ID = "10qTWx6HIMhxRx3fmA_SFDaSbStRmJTL7";
 const SPREADSHEET_ID = "1OczWRlaefMY5RQon8K3va91H8TInJlp9RuBJeTPLiiA";
 
 const COMPANY_HEADERS = ['fecha', 'id', 'name', 'legalName', 'type', 'website', 'email', 'phone', 'country', 'state', 'city', 'zip', 'address', 'sectors', 'specialties', 'logoBase64', 'code', 'driveFolderId'];
-const USER_HEADERS = ['fecha', 'nombre', 'email', 'telefono', 'empresa', 'especialidad', 'cargo', 'rol', 'estado'];
+const USER_HEADERS = ['fecha', 'nombre', 'email', 'telefono', 'empresa', 'especialidad', 'cargo', 'rol', 'estado', 'fotoUrl', 'firmaUrl', 'firmaUid'];
 const TEAM_HEADERS = ['fecha', 'empresa', 'proyecto', 'nombreEquipo', 'miembros'];
 const FILE_STATUS_HEADERS = ['rowId', 'fecha', 'fileId', 'jsonId', 'filename', 'project', 'status', 'changedAt', 'changedBy', 'changedByEmail', 'originalFileId', 'type', 'version', 'comments', 'deliveryTeams'];
 const FILE_VERSION_HEADERS = ['versionId', 'fecha', 'fileId', 'jsonId', 'filename', 'project', 'status', 'version', 'comments', 'createdBy', 'createdByEmail', 'originalFileId', 'type', 'isCurrent', 'backupFileId'];
@@ -1027,7 +1029,219 @@ function syncUsuariosJsonFromSheet_(doc, rootFolder) {
   const d = doc || openMasterSpreadsheet_();
   const usuarios = readUsersFromSheet_(d);
   writeDriveJsonFileRaw_(folder, 'usuarios.json', usuarios);
+  // Espejar también usuarios.json dentro de la carpeta dedicada de Usuarios, Fotos y Firmas
+  try {
+    const usersAssetsRoot = DriveApp.getFolderById(USERS_ASSETS_ROOT_FOLDER_ID);
+    writeDriveJsonFileRaw_(usersAssetsRoot, 'usuarios.json', usuarios);
+  } catch (mirrorErr) {
+    Logger.log('Aviso espejando usuarios.json en USERS_ASSETS_ROOT_FOLDER_ID: ' + mirrorErr.toString());
+  }
   return usuarios;
+}
+
+function sanitizeUserAssetPrefix_(email) {
+  return String(email || '')
+    .toLowerCase()
+    .trim()
+    .replace(/@/g, '_at_')
+    .replace(/[^a-z0-9._-]+/g, '_')
+    .replace(/^_+|_+$/g, '') || ('user_' + Date.now());
+}
+
+function writeOrReplaceDriveImageFromDataUrl_(folder, fileName, dataUrl) {
+  const raw = String(dataUrl || '').trim();
+  const match = raw.match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+  const mimeType = match[1] || 'image/png';
+  const bytes = Utilities.base64Decode(match[2]);
+  const blob = Utilities.newBlob(bytes, mimeType, fileName);
+
+  // Eliminar copias anteriores con el mismo nombre para mantener 1 archivo limpio por usuario
+  const existing = folder.getFilesByName(fileName);
+  while (existing.hasNext()) {
+    try { existing.next().setTrashed(true); } catch (e) {}
+  }
+
+  const created = folder.createFile(blob);
+  try {
+    created.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (shareErr) {}
+  const fileId = created.getId();
+  return {
+    fileId: fileId,
+    url: 'https://lh3.googleusercontent.com/d/' + fileId,
+    viewUrl: 'https://drive.google.com/file/d/' + fileId + '/view',
+    mimeType: mimeType
+  };
+}
+
+function getUserIdentityAssets_(params, postData) {
+  try {
+    const p = Object.assign({}, params || {}, postData || {});
+    const email = String(p.email || p.username || '').toLowerCase().trim();
+    const assetsRoot = DriveApp.getFolderById(USERS_ASSETS_ROOT_FOLDER_ID);
+    const readRes = readDriveJsonFileRaw_(assetsRoot, 'firmas_usuarios.json', false);
+    const map = (readRes.exists && readRes.data && typeof readRes.data === 'object' && !Array.isArray(readRes.data))
+      ? readRes.data
+      : {};
+
+    if (email) {
+      return {
+        status: 'success',
+        source: 'users_assets_drive',
+        folderId: USERS_ASSETS_ROOT_FOLDER_ID,
+        email: email,
+        record: map[email] || null,
+        updatedAt: readRes.updatedAt || new Date().toISOString()
+      };
+    }
+
+    return {
+      status: 'success',
+      source: 'users_assets_drive',
+      folderId: USERS_ASSETS_ROOT_FOLDER_ID,
+      data: map,
+      count: Object.keys(map).length,
+      updatedAt: readRes.updatedAt || new Date().toISOString()
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      source: 'users_assets_drive',
+      message: err.toString()
+    };
+  }
+}
+
+function saveUserIdentityAssets_(payload) {
+  const lock = LockService.getScriptLock();
+  lock.tryLock(25000);
+  try {
+    const p = payload || {};
+    const email = String(p.email || p.username || '').toLowerCase().trim();
+    if (!email) {
+      return { status: 'error', source: 'users_assets_drive', message: 'El correo del usuario es obligatorio.' };
+    }
+
+    const assetsRoot = DriveApp.getFolderById(USERS_ASSETS_ROOT_FOLDER_ID);
+    const fotosFolder = getOrCreateFolder(assetsRoot, 'Fotos');
+    const firmasFolder = getOrCreateFolder(assetsRoot, 'Firmas');
+
+    const readRes = readDriveJsonFileRaw_(assetsRoot, 'firmas_usuarios.json', false);
+    const map = (readRes.exists && readRes.data && typeof readRes.data === 'object' && !Array.isArray(readRes.data))
+      ? readRes.data
+      : {};
+
+    const prev = (map[email] && typeof map[email] === 'object') ? map[email] : {};
+    const prefix = sanitizeUserAssetPrefix_(email);
+    const nowIso = new Date().toISOString();
+
+    const record = Object.assign({}, prev, {
+      uid: String(p.uid || prev.uid || '').trim(),
+      email: email,
+      name: String(p.name || p.nombre || prev.name || '').trim(),
+      updatedAt: Date.now(),
+      updatedAtIso: nowIso
+    });
+
+    // 1. Foto de perfil
+    if (p.photoDataUrl !== undefined) {
+      const photoStr = String(p.photoDataUrl || '').trim();
+      if (photoStr === '') {
+        record.photoDataUrl = '';
+        record.photoFileId = '';
+        record.photoUrl = '';
+      } else if (photoStr.indexOf('data:image/') === 0) {
+        const ext = photoStr.indexOf('image/png') !== -1 ? '.png' : '.jpg';
+        const savedPhoto = writeOrReplaceDriveImageFromDataUrl_(fotosFolder, prefix + '_foto' + ext, photoStr);
+        record.photoDataUrl = photoStr;
+        if (savedPhoto) {
+          record.photoFileId = savedPhoto.fileId;
+          record.photoUrl = savedPhoto.url;
+        }
+      } else if (/^https?:\/\//i.test(photoStr)) {
+        record.photoUrl = photoStr;
+        record.photoDataUrl = photoStr;
+      }
+    }
+
+    // 2. Firma digital
+    if (p.signatureDataUrl !== undefined) {
+      const sigStr = String(p.signatureDataUrl || '').trim();
+      if (sigStr === '') {
+        record.signatureDataUrl = '';
+        record.signatureFileId = '';
+        record.signatureUrl = '';
+        record.source = '';
+      } else if (sigStr.indexOf('data:image/') === 0) {
+        const savedSig = writeOrReplaceDriveImageFromDataUrl_(firmasFolder, prefix + '_firma.png', sigStr);
+        record.signatureDataUrl = sigStr;
+        record.source = String(p.source || prev.source || 'draw');
+        if (savedSig) {
+          record.signatureFileId = savedSig.fileId;
+          record.signatureUrl = savedSig.url;
+        }
+      }
+    }
+
+    // 3. Sello completo (QR + Firma + Nombre + Correo) en PNG dentro de Firmas/
+    if (p.stampDataUrl && String(p.stampDataUrl).indexOf('data:image/') === 0) {
+      const savedStamp = writeOrReplaceDriveImageFromDataUrl_(firmasFolder, prefix + '_sello_qr.png', String(p.stampDataUrl));
+      if (savedStamp) {
+        record.stampFileId = savedStamp.fileId;
+        record.stampUrl = savedStamp.url;
+      }
+    }
+
+    map[email] = record;
+    writeDriveJsonFileRaw_(assetsRoot, 'firmas_usuarios.json', map);
+
+    // 4. Actualizar también columnas fotoUrl, firmaUrl y firmaUid en la hoja Usuarios + espejar usuarios.json
+    try {
+      const doc = openMasterSpreadsheet_();
+      const userSheet = doc.getSheetByName('Usuarios');
+      if (userSheet) {
+        ensureHeaders(userSheet, USER_HEADERS);
+        const headers = userSheet.getRange(1, 1, 1, userSheet.getLastColumn()).getValues()[0].map(function(h) { return String(h).trim(); });
+        const lowerHeaders = headers.map(function(h) { return h.toLowerCase(); });
+        const emailIdx = lowerHeaders.indexOf('email');
+        const fotoIdx = lowerHeaders.indexOf('fotourl');
+        const firmaIdx = lowerHeaders.indexOf('firmaurl');
+        const uidIdx = lowerHeaders.indexOf('firmauid');
+        if (emailIdx !== -1 && userSheet.getLastRow() > 1) {
+          const vals = userSheet.getRange(2, emailIdx + 1, userSheet.getLastRow() - 1, 1).getValues();
+          for (let i = 0; i < vals.length; i++) {
+            if (String(vals[i][0]).toLowerCase().trim() === email) {
+              const rowNum = i + 2;
+              if (fotoIdx !== -1 && record.photoUrl) userSheet.getRange(rowNum, fotoIdx + 1).setValue(record.photoUrl);
+              if (firmaIdx !== -1) userSheet.getRange(rowNum, firmaIdx + 1).setValue(record.signatureUrl || '');
+              if (uidIdx !== -1 && record.uid) userSheet.getRange(rowNum, uidIdx + 1).setValue(record.uid);
+              break;
+            }
+          }
+        }
+        syncUsuariosJsonFromSheet_(doc, null);
+      }
+    } catch (sheetErr) {
+      Logger.log('Aviso actualizando hoja Usuarios con foto/firma: ' + sheetErr.toString());
+    }
+
+    return {
+      status: 'success',
+      source: 'users_assets_drive',
+      folderId: USERS_ASSETS_ROOT_FOLDER_ID,
+      record: record,
+      message: 'Foto y firma digital guardadas en Google Drive.'
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      source: 'users_assets_drive',
+      message: err.toString()
+    };
+  } finally {
+    try { lock.releaseLock(); } catch (e) {}
+  }
 }
 
 function upsertUsersBatchInSheet_(doc, usersList) {
@@ -2179,6 +2393,12 @@ function doPost(e) {
     if (action === 'saveDriveJson') {
       return output_(saveDriveJson_(data || {}), callback);
     }
+    if (action === 'getUserIdentityAssets') {
+      return output_(getUserIdentityAssets_(e.parameter || {}, data || {}), callback);
+    }
+    if (action === 'saveUserIdentityAssets') {
+      return output_(saveUserIdentityAssets_(data || {}), callback);
+    }
     if (action === 'saveAdminBundle') {
       return output_(saveAdminBundle_(data || {}), callback);
     }
@@ -2826,6 +3046,9 @@ function doGet(e) {
     }
     if (action === 'getDriveJson') {
       return output_(getDriveJson_(e.parameter || {}, null), callback);
+    }
+    if (action === 'getUserIdentityAssets') {
+      return output_(getUserIdentityAssets_(e.parameter || {}, null), callback);
     }
     if (action === 'getPlatformBootstrap') {
       return output_(getPlatformBootstrap_(e.parameter || {}), callback);

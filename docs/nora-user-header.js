@@ -170,6 +170,15 @@
     const userName = userAccount.name || userAccount.nombre || userAccount.username || 'Usuario';
     const userEmail = userAccount.email || userAccount.username || '';
     const userInitial = (userName.trim()[0] || 'U').toUpperCase();
+    let userPhotoUrl = userAccount.picture || '';
+    if (!userPhotoUrl && userEmail) {
+      try {
+        const cachedSig = JSON.parse(localStorage.getItem('nora_user_sig_v1_' + userEmail.toLowerCase().trim()) || 'null');
+        if (cachedSig && (cachedSig.photoDataUrl || cachedSig.photoUrl)) {
+          userPhotoUrl = cachedSig.photoDataUrl || cachedSig.photoUrl;
+        }
+      } catch (_) {}
+    }
 
     const empParamVal = getQueryParam('empresa');
     const projectSlug = getQueryParam('project');
@@ -204,8 +213,8 @@
     targetContainer.className = 'relative flex items-center gap-2';
     targetContainer.innerHTML = `
       <div id="nora-header-user-btn" class="flex items-center gap-2 bg-white/90 dark:bg-zinc-800/90 border border-slate-200/90 dark:border-zinc-700/80 rounded-full py-1 px-3 shadow-sm hover:shadow transition-all cursor-pointer select-none">
-        <div class="w-6 h-6 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 flex items-center justify-center text-[10px] font-black uppercase shadow-inner shrink-0">
-          ${escapeHtml(userInitial)}
+        <div class="w-6 h-6 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 flex items-center justify-center text-[10px] font-black uppercase shadow-inner shrink-0 overflow-hidden">
+          ${userPhotoUrl ? `<img src="${escapeHtml(userPhotoUrl)}" alt="${escapeHtml(userName)}" class="w-full h-full object-cover" onerror="this.remove();" />` : escapeHtml(userInitial)}
         </div>
         <div class="flex flex-col text-left">
           <span class="text-xs font-bold text-slate-800 dark:text-white leading-tight truncate max-w-[140px] sm:max-w-[180px]">${escapeHtml(userName)}</span>

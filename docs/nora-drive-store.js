@@ -969,6 +969,10 @@
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
+      if (global.__noraProfileOnboardingLocked) {
+        if (typeof global.__noraOnOnboardingBlocked === 'function') global.__noraOnOnboardingBlocked();
+        return false;
+      }
       navigateUpper();
       return false;
     }
@@ -977,6 +981,10 @@
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
+      if (global.__noraProfileOnboardingLocked) {
+        if (typeof global.__noraOnOnboardingBlocked === 'function') global.__noraOnOnboardingBlocked();
+        return false;
+      }
       navigateCompanyHome();
       return false;
     }
@@ -1054,5 +1062,111 @@
     navigateCompanyHome: navigateCompanyHome,
     syncDomNavigation: syncDomNavigation
   };
+
+  // --- MANDATORY PROFILE GATE: FOTO DE PERFIL + FIRMA DIGITAL ---
+  (function enforceMandatoryUserIdentity() {
+    try {
+      if (global.__NoraIdentityGateChecked) return;
+      global.__NoraIdentityGateChecked = true;
+
+      var pathLower = String((global.location && global.location.pathname) || '').toLowerCase();
+      // Páginas exentas (login, inicio público, el propio perfil y formación/publicaciones públicas)
+      if (
+        pathLower === '/' ||
+        /\/(inse|index|perfil|formacion|publicaciones)\.html$/i.test(pathLower) ||
+        /\/(anihome|banner_viewer)(\/|$)/i.test(pathLower)
+      ) {
+        return;
+      }
+
+      var rawAcct = (global.sessionStorage && global.sessionStorage.getItem('userAccount')) ||
+                    (global.localStorage && global.localStorage.getItem('userAccount'));
+      if (!rawAcct) return;
+
+      var acct = JSON.parse(rawAcct);
+      var email = String((acct && (acct.username || acct.email)) || '').toLowerCase().trim();
+      if (!email) return;
+
+      var localKey = 'nora_user_sig_v1_' + email;
+      var localSig = null;
+      try { localSig = JSON.parse((global.localStorage && global.localStorage.getItem(localKey)) || 'null'); } catch (e) {}
+
+      var hasPhotoLocal = Boolean((acct && acct.picture) || (localSig && (localSig.photoDataUrl || localSig.photoUrl)));
+      var hasSigLocal = Boolean((acct && acct.hasSignature) || (localSig && (localSig.signatureDataUrl || localSig.signatureUrl)));
+
+      // Paso instantáneo 0ms si ya tiene foto y firma registradas
+      if (hasPhotoLocal && hasSigLocal) {
+        return;
+      }
+
+      // Verificar primero en Drive (10qTWx6HIMhxRx3fmA_SFDaSbStRmJTL7 y respaldo config-user-signatures.json) antes de redirigir
+      var redirectToPerfil = function () {
+        var prefix = getRootPrefix();
+        var ret = encodeURIComponent(global.location.href);
+        global.location.replace(prefix + 'perfil.html?obligatorio=1&returnTo=' + ret);
+      };
+
+      var apiUrl = (global.NoraDriveStore && global.NoraDriveStore.API_URL) ||
+        'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+      var fetchFn = (global.NoraDriveStore && global.NoraDriveStore.originalFetch) || global.fetch;
+
+      Promise.resolve().then(async function () {
+        var remoteRec = null;
+        if (fetchFn) {
+          try {
+            var r = await fetchFn(apiUrl + '?action=getUserIdentityAssets&email=' + encodeURIComponent(email) + '&_t=' + Date.now(), {
+              method: 'GET',
+              cache: 'no-store'
+            });
+            if (r && r.ok) {
+              var j = await r.json();
+              if (j && j.status === 'success' && j.source === 'users_assets_drive' && j.record) {
+                remoteRec = j.record;
+              }
+            }
+          } catch (e) {}
+        }
+
+        if (!remoteRec && global.NoraDriveStore && typeof global.NoraDriveStore.getJson === 'function') {
+          try {
+            var map = await global.NoraDriveStore.getJson('config-user-signatures.json', { preferCache: false });
+            if (map && typeof map === 'object' && map[email]) {
+              remoteRec = map[email];
+            }
+          } catch (e) {}
+        }
+
+        var mergedPhoto = (remoteRec && (remoteRec.photoDataUrl || remoteRec.photoUrl)) || (localSig && (localSig.photoDataUrl || localSig.photoUrl)) || (acct && acct.picture) || '';
+        var mergedSig = (remoteRec && (remoteRec.signatureDataUrl || remoteRec.signatureUrl)) || (localSig && (localSig.signatureDataUrl || localSig.signatureUrl)) || '';
+
+        if (remoteRec) {
+          try {
+            var updatedLocal = Object.assign({}, localSig || {}, remoteRec, {
+              email: email,
+              photoDataUrl: mergedPhoto,
+              signatureDataUrl: mergedSig
+            });
+            if (global.localStorage) global.localStorage.setItem(localKey, JSON.stringify(updatedLocal));
+            var loc = (global.localStorage && global.localStorage.getItem('userAccount')) ? global.localStorage : global.sessionStorage;
+            if (loc && acct) {
+              if (mergedPhoto) acct.picture = mergedPhoto;
+              acct.hasPhoto = Boolean(mergedPhoto);
+              acct.hasSignature = Boolean(mergedSig);
+              if (remoteRec.uid) acct.signatureUid = remoteRec.uid;
+              loc.setItem('userAccount', JSON.stringify(acct));
+            }
+          } catch (e) {}
+        }
+
+        if (!mergedPhoto || !mergedSig) {
+          redirectToPerfil();
+        }
+      }).catch(function () {
+        if (!hasPhotoLocal || !hasSigLocal) {
+          redirectToPerfil();
+        }
+      });
+    } catch (gateErr) {}
+  })();
 
 })(typeof window !== 'undefined' ? window : this);
