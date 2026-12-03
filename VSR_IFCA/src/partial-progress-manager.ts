@@ -43,9 +43,14 @@ export interface ElementStatusSlice {
 
 export interface SnappedHit {
     point: THREE.Vector3;
+    normal?: THREE.Vector3 | null;
     object?: THREE.Object3D;
     face?: THREE.Face | null;
     instanceId?: number;
+    localId?: number;
+    itemId?: number;
+    modelId?: string;
+    snappingClass?: number;
 }
 
 export interface PartialElementInfo {
@@ -606,6 +611,7 @@ export interface PartialProgressHostBridge {
     getSnappedPoint: (ev: { clientX: number; clientY: number }) => Promise<SnappedHit | null>;
     resolveElementFromHit: (hit: SnappedHit) => PartialElementInfo | null;
     getPreferredSelectedElement: () => PartialElementInfo | null;
+    getCandidateElements?: () => PartialElementInfo[];
     getExistingRatioForElement: (el: PartialElementInfo) => number;
     setDrawingActiveFlags: (active: boolean) => void;
     requestRender: (wakeMs?: number) => void;
@@ -623,6 +629,7 @@ export class PartialProgressManager {
     private points: THREE.Vector3[] = [];
     private hoverPoint: THREE.Vector3 | null = null;
     private surfaceNormal: THREE.Vector3 | null = null;
+    private lockedPlane: THREE.Plane | null = null;
     private targetElement: PartialElementInfo | null = null;
     private isFreehandDragging = false;
     private lastClickTime = 0;
@@ -630,10 +637,11 @@ export class PartialProgressManager {
     private hudEl: HTMLElement | null = null;
     private modalEl: HTMLElement | null = null;
 
-    // Bound event handlers
-    private boundMouseMove: (e: MouseEvent) => void;
-    private boundMouseDown: (e: MouseEvent) => void;
-    private boundMouseUp: (e: MouseEvent) => void;
+    // Bound event handlers (mirrors AnnotationManager pointer + capture-click pattern)
+    private boundPointerMove: (e: PointerEvent) => void;
+    private boundPointerDown: (e: PointerEvent) => void;
+    private boundPointerUp: (e: PointerEvent) => void;
+    private boundClickCapture: (e: MouseEvent) => void;
     private boundDblClick: (e: MouseEvent) => void;
     private boundKeyDown: (e: KeyboardEvent) => void;
     private moveBusy = false;
@@ -651,9 +659,15 @@ export class PartialProgressManager {
         this.previewGroup.userData = { isHelper: true, isPartialProgress: true };
         this.bridge.scene.add(this.previewGroup);
 
-        this.boundMouseMove = (e) => { this.handleMouseMove(e); };
-        this.boundMouseDown = (e) => { this.handleMouseDown(e); };
-        this.boundMouseUp = (e) => { this.handleMouseUp(e); };
+        this.boundPointerMove = (e) => { this.handlePointerMove(e); };
+        this.boundPointerDown = (e) => { this.handlePointerDown(e); };
+        this.boundPointerUp = (e) => { this.handlePointerUp(e); };
+        this.boundClickCapture = (e) => {
+            if (!this.isDrawing || this.modalEl) return;
+            const target = e.target as HTMLElement;
+            if (target.closest('#partial-progress-hud') || target.closest('#partial-progress-modal')) return;
+            e.stopPropagation();
+        };
         this.boundDblClick = (e) => { this.handleDblClick(e); };
         this.boundKeyDown = (e) => { this.handleKeyDown(e); };
     }
@@ -668,15 +682,17 @@ export class PartialProgressManager {
         this.points = [];
         this.hoverPoint = null;
         this.surfaceNormal = null;
+        this.lockedPlane = null;
         this.isFreehandDragging = false;
         this.targetElement = this.bridge.getPreferredSelectedElement();
 
         this.bridge.setDrawingActiveFlags(true);
         this.bridge.canvas.style.cursor = 'crosshair';
 
-        this.bridge.canvas.addEventListener('mousemove', this.boundMouseMove);
-        this.bridge.canvas.addEventListener('mousedown', this.boundMouseDown);
-        window.addEventListener('mouseup', this.boundMouseUp);
+        this.bridge.canvas.addEventListener('pointerdown', this.boundPointerDown);
+        window.addEventListener('pointermove', this.boundPointerMove);
+        window.addEventListener('pointerup', this.boundPointerUp);
+        this.bridge.canvas.addEventListener('click', this.boundClickCapture, true);
         this.bridge.canvas.addEventListener('dblclick', this.boundDblClick);
         window.addEventListener('keydown', this.boundKeyDown);
 
@@ -692,10 +708,12 @@ export class PartialProgressManager {
         this.points = [];
         this.hoverPoint = null;
         this.surfaceNormal = null;
+        this.lockedPlane = null;
 
-        this.bridge.canvas.removeEventListener('mousemove', this.boundMouseMove);
-        this.bridge.canvas.removeEventListener('mousedown', this.boundMouseDown);
-        window.removeEventListener('mouseup', this.boundMouseUp);
+        this.bridge.canvas.removeEventListener('pointerdown', this.boundPointerDown);
+        window.removeEventListener('pointermove', this.boundPointerMove);
+        window.removeEventListener('pointerup', this.boundPointerUp);
+        this.bridge.canvas.removeEventListener('click', this.boundClickCapture, true);
         this.bridge.canvas.removeEventListener('dblclick', this.boundDblClick);
         window.removeEventListener('keydown', this.boundKeyDown);
 
@@ -711,6 +729,8 @@ export class PartialProgressManager {
         this.drawMode = mode;
         this.points = [];
         this.hoverPoint = null;
+        this.surfaceNormal = null;
+        this.lockedPlane = null;
         this.isFreehandDragging = false;
         this.clearPreview();
         this.renderHud();
@@ -722,6 +742,7 @@ export class PartialProgressManager {
         this.points.pop();
         if (this.points.length === 0) {
             this.surfaceNormal = null;
+            this.lockedPlane = null;
             this.targetElement = this.bridge.getPreferredSelectedElement();
         }
         this.rebuildPreview();
@@ -752,38 +773,86 @@ export class PartialProgressManager {
     }
 
     private extractHitNormal(hit: SnappedHit): THREE.Vector3 | null {
-        if (!hit.face || !hit.object) return null;
-        const n = hit.face.normal.clone();
-        const obj = hit.object;
-        const normalMat = new THREE.Matrix3();
-        if (obj instanceof THREE.InstancedMesh && typeof hit.instanceId === 'number') {
-            const instMat = new THREE.Matrix4();
-            obj.getMatrixAt(hit.instanceId, instMat);
-            const combined = new THREE.Matrix4().multiplyMatrices(obj.matrixWorld, instMat);
-            normalMat.getNormalMatrix(combined);
-        } else {
-            normalMat.getNormalMatrix(obj.matrixWorld);
+        const normal = new THREE.Vector3();
+        let hasNormal = false;
+
+        // 1. Direct world normal from Fragments v3 / Annotation raycast
+        if (hit.normal && hit.normal.lengthSq() > 1e-8) {
+            normal.copy(hit.normal).normalize();
+            hasNormal = true;
+        } else if (hit.face && hit.face.normal && hit.object) {
+            // 2. Fallback Three.js mesh face normal
+            normal.copy(hit.face.normal);
+            const obj = hit.object;
+            const normalMat = new THREE.Matrix3();
+            if ((obj as any).isInstancedMesh && typeof hit.instanceId === 'number') {
+                const instMat = new THREE.Matrix4();
+                (obj as THREE.InstancedMesh).getMatrixAt(hit.instanceId, instMat);
+                const combined = new THREE.Matrix4().multiplyMatrices(obj.matrixWorld, instMat);
+                normalMat.getNormalMatrix(combined);
+            } else {
+                normalMat.getNormalMatrix(obj.matrixWorld);
+            }
+            normal.applyMatrix3(normalMat).normalize();
+            hasNormal = true;
         }
-        n.applyMatrix3(normalMat).normalize();
-        // Orient normal toward camera if needed
+
+        if (!hasNormal) return null;
+
+        // Orient normal toward camera (same as AnnotationManager clouds/markers)
         const toCam = this.bridge.camera.position.clone().sub(hit.point).normalize();
-        if (n.dot(toCam) < 0) n.negate();
-        return n;
+        if (normal.dot(toCam) < 0) normal.negate();
+        return normal;
     }
 
-    private async handleMouseMove(e: MouseEvent) {
+    private intersectLockedPlane(e: { clientX: number; clientY: number }): THREE.Vector3 | null {
+        if (!this.lockedPlane) return null;
+        const rect = this.bridge.canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const ndc = new THREE.Vector2(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            -((e.clientY - rect.top) / rect.height) * 2 + 1
+        );
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(ndc, this.bridge.camera);
+        const out = new THREE.Vector3();
+        return raycaster.ray.intersectPlane(this.lockedPlane, out) ? out : null;
+    }
+
+    private async handlePointerMove(e: PointerEvent) {
         if (!this.isDrawing || this.modalEl || this.moveBusy) return;
+        const rect = this.bridge.canvas.getBoundingClientRect();
+        if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+            return;
+        }
         this.moveBusy = true;
         try {
             const hit = await this.bridge.getSnappedPoint(e);
-            if (!hit || !hit.point) return;
+            let pt: THREE.Vector3 | null = hit?.point ? hit.point.clone() : null;
 
-            this.hoverPoint = hit.point.clone();
+            // If dragging over a slab opening/void after locking onto the surface plane, stay smoothly on plane
+            if (!pt && this.lockedPlane && this.points.length > 0) {
+                pt = this.intersectLockedPlane(e);
+            }
+            if (!pt) return;
+
+            // Project freehand points onto the locked surface plane so strokes stay flat on the slab
+            if (this.drawMode === 'freehand' && this.lockedPlane && this.points.length > 0) {
+                const projected = new THREE.Vector3();
+                this.lockedPlane.projectPoint(pt, projected);
+                pt.copy(projected);
+            }
+
+            this.hoverPoint = pt.clone();
 
             if (this.drawMode === 'freehand' && this.isFreehandDragging) {
+                if (!this.targetElement && hit) {
+                    const resolved = this.bridge.resolveElementFromHit(hit);
+                    if (resolved) this.targetElement = resolved;
+                }
                 const last = this.points[this.points.length - 1];
-                if (!last || last.distanceTo(hit.point) >= 0.14) {
-                    this.points.push(hit.point.clone());
+                if (!last || last.distanceTo(pt) >= 0.14) {
+                    this.points.push(pt.clone());
                     this.renderHud();
                 }
             }
@@ -793,28 +862,40 @@ export class PartialProgressManager {
         }
     }
 
-    private async handleMouseDown(e: MouseEvent) {
+    private async handlePointerDown(e: PointerEvent) {
         if (!this.isDrawing || this.modalEl) return;
-        if (e.button !== 0) return; // Left click only; middle/right stay free for camera pan/orbit/zoom
+        if (e.button !== 0 && e.button !== undefined) return; // Left click only; middle/right stay free for camera
         const target = e.target as HTMLElement;
-        if (target.closest('#partial-progress-hud') || target.closest('#partial-progress-modal')) return;
+        if (target.closest('#partial-progress-hud') || target.closest('#partial-progress-modal') || target.closest('button')) return;
+
+        e.stopPropagation();
 
         const hit = await this.bridge.getSnappedPoint(e);
-        if (!hit || !hit.point) return;
+        let pt: THREE.Vector3 | null = hit?.point ? hit.point.clone() : null;
+        if (!pt && this.lockedPlane && this.points.length > 0) {
+            pt = this.intersectLockedPlane(e);
+        }
+        if (!pt) return;
 
-        // Bind target element on first point if not already bound
-        if (this.points.length === 0) {
+        // Resolve BIM element from hit (always prefer element clicked on point 1, or bind on later points if still unbound)
+        if (hit) {
             const hitEl = this.bridge.resolveElementFromHit(hit);
-            if (hitEl) {
+            if (hitEl && (this.points.length === 0 || !this.targetElement)) {
                 this.targetElement = hitEl;
-            } else if (!this.targetElement) {
-                this.targetElement = this.bridge.getPreferredSelectedElement();
             }
-            this.surfaceNormal = this.extractHitNormal(hit) || new THREE.Vector3(0, 1, 0);
+        }
+        if (!this.targetElement) {
+            this.targetElement = this.bridge.getPreferredSelectedElement();
+        }
+
+        // Lock onto surface normal & plane on first point (same surface-sticking technique as AnnotationManager)
+        if (this.points.length === 0) {
+            this.surfaceNormal = (hit ? this.extractHitNormal(hit) : null) || new THREE.Vector3(0, 1, 0);
+            this.lockedPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(this.surfaceNormal, pt);
         }
 
         if (this.drawMode === 'freehand') {
-            this.points = [hit.point.clone()];
+            this.points = [pt.clone()];
             this.isFreehandDragging = true;
             this.rebuildPreview();
             this.renderHud();
@@ -824,7 +905,6 @@ export class PartialProgressManager {
         // Polygon or Polyline click
         const now = Date.now();
         if (now - this.lastClickTime < 260) {
-            // Double click handled by dblclick listener
             this.lastClickTime = now;
             return;
         }
@@ -833,30 +913,30 @@ export class PartialProgressManager {
         // If polygon mode and user clicks near the very first point (>=3 vertices), auto-close!
         if (this.drawMode === 'polygon' && this.points.length >= 3) {
             const first = this.points[0];
-            const distToFirst = first.distanceTo(hit.point);
-            if (distToFirst < 0.28) {
+            if (first.distanceTo(pt) < 0.28) {
                 this.finishCurrentShape();
                 return;
             }
         }
 
         const prev = this.points[this.points.length - 1];
-        if (!prev || prev.distanceTo(hit.point) > 0.02) {
-            this.points.push(hit.point.clone());
+        if (!prev || prev.distanceTo(pt) > 0.02) {
+            this.points.push(pt.clone());
         }
         this.rebuildPreview();
         this.renderHud();
     }
 
-    private handleMouseUp(e: MouseEvent) {
+    private handlePointerUp(e: PointerEvent) {
         if (!this.isDrawing || this.modalEl) return;
-        if (e.button !== 0) return;
+        if (e.button !== 0 && e.button !== undefined) return;
         if (this.drawMode === 'freehand' && this.isFreehandDragging) {
             this.isFreehandDragging = false;
             if (this.points.length >= 3) {
                 this.finishCurrentShape();
             } else {
                 this.points = [];
+                this.lockedPlane = null;
                 this.clearPreview();
                 this.renderHud();
             }
@@ -1105,13 +1185,13 @@ export class PartialProgressManager {
     private openConfirmModal() {
         this.removeModal();
 
-        const el = this.targetElement;
-        const existingRatio = el ? this.bridge.getExistingRatioForElement(el) : 0;
-        const q = computePartialQuantities(this.drawMode, this.points, this.surfaceNormal, el, existingRatio);
+        const candidates = this.bridge.getCandidateElements ? this.bridge.getCandidateElements() : [];
+        let el: PartialElementInfo | null = this.targetElement;
+        if (!el && candidates.length === 1) {
+            el = candidates[0];
+            this.targetElement = el;
+        }
         const todayIso = new Date().toISOString().slice(0, 10);
-        const pctInit = Math.round(q.ratio * 1000) / 10;
-        const usedPct = Math.round(existingRatio * 1000) / 10;
-        const availPct = Math.max(0, Math.round((1 - existingRatio) * 1000) / 10);
 
         const overlay = document.createElement('div');
         overlay.id = 'partial-progress-modal';
@@ -1121,44 +1201,66 @@ export class PartialProgressManager {
             font-family: system-ui, -apple-system, sans-serif;
         `;
 
-        const elSummary = el
-            ? `<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px; font-size:11px; color:#334155;">
-                   <div style="font-weight:700; color:#0f172a;">${el.classification} · ${el.name} <span style="color:#64748b; font-weight:500;">(ID ${el.expressID})</span></div>
-                   <div style="margin-top:3px; display:flex; gap:12px; color:#475569; font-family:monospace;">
-                       <span>Total Área: <b>${el.area.toFixed(2)} m²</b></span>
-                       <span>Vol: <b>${el.volume.toFixed(3)} m³</b></span>
-                       <span>Long: <b>${el.length.toFixed(2)} m</b></span>
-                   </div>
-                   ${usedPct > 0 ? `<div style="margin-top:4px; color:#0369a1; font-weight:600;">Avance previo en este elemento: ${usedPct}% · Disponible: ${availPct}%</div>` : ''}
-                   ${q.capped ? `<div style="margin-top:3px; color:#b45309; font-weight:600;"><i class="fa-solid fa-circle-info"></i> El contorno dibujado (${this.drawMode === 'polyline' ? q.rawLength.toFixed(2) + ' m' : q.rawArea.toFixed(2) + ' m²'}) se ajustó al saldo disponible del elemento. Puedes editarlo abajo.</div>` : ''}
-               </div>`
-            : `<div style="background:#fef3c7; border:1px solid #f59e0b; border-radius:8px; padding:8px 10px; font-size:11px; color:#92400e;">
-                   No se detectó un elemento BIM bajo el trazo. Selecciona primero el elemento en el visor o en la tabla de Control de Avance y vuelve a intentar.
-               </div>`;
+        const inpStyle = 'width:100%; min-width:0; box-sizing:border-box; padding:6px 7px; border:1px solid #cbd5e1; border-radius:6px; font-family:monospace; font-size:12px; color:#0f172a;';
+
+        const buildElementSummaryHtml = (curEl: PartialElementInfo | null, qRes: ReturnType<typeof computePartialQuantities>, usedRatio: number) => {
+            const usedPct = Math.round(usedRatio * 1000) / 10;
+            const availPct = Math.max(0, Math.round((1 - usedRatio) * 1000) / 10);
+            if (!curEl) {
+                return `<div style="background:#fef3c7; border:1px solid #f59e0b; border-radius:8px; padding:8px 10px; font-size:11px; color:#92400e;">
+                    No se detectó automáticamente un elemento bajo el trazo. Elige el elemento destino en el selector de abajo para asociar este avance parcial.
+                </div>`;
+            }
+            return `<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px; font-size:11px; color:#334155;">
+                <div style="font-weight:700; color:#0f172a;">${curEl.classification} · ${curEl.name} <span style="color:#64748b; font-weight:500;">(ID ${curEl.expressID})</span></div>
+                <div style="margin-top:3px; display:flex; flex-wrap:wrap; gap:12px; color:#475569; font-family:monospace;">
+                    <span>Total Área: <b>${curEl.area.toFixed(2)} m²</b></span>
+                    <span>Vol: <b>${curEl.volume.toFixed(3)} m³</b></span>
+                    <span>Long: <b>${curEl.length.toFixed(2)} m</b></span>
+                </div>
+                ${usedPct > 0 ? `<div style="margin-top:4px; color:#0369a1; font-weight:600;">Avance previo en este elemento: ${usedPct}% · Disponible: ${availPct}%</div>` : ''}
+                ${qRes.capped ? `<div style="margin-top:3px; color:#b45309; font-weight:600;"><i class="fa-solid fa-circle-info"></i> El contorno dibujado (${this.drawMode === 'polyline' ? qRes.rawLength.toFixed(2) + ' m' : qRes.rawArea.toFixed(2) + ' m²'}) se ajustó al saldo disponible del elemento. Puedes editarlo abajo.</div>` : ''}
+            </div>`;
+        };
+
+        const existingRatioInit = el ? this.bridge.getExistingRatioForElement(el) : 0;
+        let q = computePartialQuantities(this.drawMode, this.points, this.surfaceNormal, el, existingRatioInit);
+        const pctInit = Math.round(q.ratio * 1000) / 10;
+
+        const selectorOptions = candidates.length > 0
+            ? `<label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569;">
+                Elemento BIM asociado
+                <select id="pp-inp-element" style="width:100%; min-width:0; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:11px; color:#0f172a;">
+                    <option value="">-- Seleccionar elemento --</option>
+                    ${candidates.map((c) => `<option value="${c.id}" ${el && el.id === c.id ? 'selected' : ''}>${c.classification} · ${c.name} (ID ${c.expressID}) · ${c.area > 0 ? c.area.toFixed(2) + ' m²' : c.length.toFixed(2) + ' m'}</option>`).join('')}
+                </select>
+            </label>`
+            : '';
 
         overlay.innerHTML = `
-            <div style="background:#ffffff; color:#0f172a; border-radius:12px; width:440px; max-width:94vw; box-shadow:0 20px 50px rgba(0,0,0,0.3); overflow:hidden;">
+            <div style="background:#ffffff; color:#0f172a; border-radius:12px; width:490px; max-width:95vw; box-shadow:0 20px 50px rgba(0,0,0,0.3); overflow:hidden; box-sizing:border-box;">
                 <div style="padding:12px 16px; background:#0f172a; color:#fff; display:flex; align-items:center; justify-content:space-between;">
                     <div style="font-weight:800; font-size:13px; display:flex; align-items:center; gap:8px;">
                         <i class="fa-solid fa-draw-polygon" style="color:#10b981;"></i> Registrar Avance Parcial
                     </div>
                     <button type="button" id="pp-modal-close" style="background:none; border:none; color:#94a3b8; font-size:16px; cursor:pointer;">&times;</button>
                 </div>
-                <div style="padding:14px 16px; display:flex; flex-direction:column; gap:10px; font-size:12px;">
-                    ${elSummary}
-                    <div style="display:grid; grid-template-columns: 1fr 140px; gap:8px;">
-                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569;">
+                <div style="padding:14px 16px; display:flex; flex-direction:column; gap:10px; font-size:12px; box-sizing:border-box;">
+                    <div id="pp-el-summary">${buildElementSummaryHtml(el, q, existingRatioInit)}</div>
+                    ${(!el || candidates.length > 1) ? selectorOptions : ''}
+                    <div style="display:grid; grid-template-columns: minmax(0,1fr) 145px; gap:8px;">
+                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569; min-width:0;">
                             Nombre del corte / fundida
-                            <input type="text" id="pp-inp-label" value="Corte parcial ${todayIso}" style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; color:#0f172a;" />
+                            <input type="text" id="pp-inp-label" value="Corte parcial ${todayIso}" style="width:100%; min-width:0; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; color:#0f172a;" />
                         </label>
-                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569;">
+                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569; min-width:0;">
                             Fecha de corte
-                            <input type="date" id="pp-inp-date" value="${todayIso}" style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; color:#0f172a;" />
+                            <input type="date" id="pp-inp-date" value="${todayIso}" style="width:100%; min-width:0; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; color:#0f172a;" />
                         </label>
                     </div>
                     <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569;">
                         Estado del corte parcial
-                        <select id="pp-inp-status" style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:700; color:#0f172a;">
+                        <select id="pp-inp-status" style="width:100%; min-width:0; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:700; color:#0f172a;">
                             <option value="APROBADO" selected>APROBADO (Ejecutado)</option>
                             <option value="EN PROGRESO">EN PROGRESO</option>
                             <option value="PARA INSPECCIÓN">PARA INSPECCIÓN</option>
@@ -1166,22 +1268,22 @@ export class PartialProgressManager {
                             <option value="RECHAZADO">RECHAZADO</option>
                         </select>
                     </label>
-                    <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px;">
-                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569;">
+                    <div style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:8px;">
+                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569; min-width:0;">
                             % Elemento
-                            <input type="number" step="0.1" min="0" max="100" id="pp-inp-pct" value="${pctInit}" style="padding:6px 7px; border:1px solid #cbd5e1; border-radius:6px; font-family:monospace; font-weight:700;" />
+                            <input type="number" step="0.1" min="0" max="100" id="pp-inp-pct" value="${pctInit}" style="${inpStyle} font-weight:700;" />
                         </label>
-                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569;">
+                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569; min-width:0;">
                             Área (m²)
-                            <input type="number" step="0.01" min="0" id="pp-inp-area" value="${q.area.toFixed(2)}" style="padding:6px 7px; border:1px solid #cbd5e1; border-radius:6px; font-family:monospace;" />
+                            <input type="number" step="0.01" min="0" id="pp-inp-area" value="${q.area.toFixed(2)}" style="${inpStyle}" />
                         </label>
-                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569;">
+                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569; min-width:0;">
                             Volumen (m³)
-                            <input type="number" step="0.001" min="0" id="pp-inp-vol" value="${q.volume.toFixed(3)}" style="padding:6px 7px; border:1px solid #cbd5e1; border-radius:6px; font-family:monospace;" />
+                            <input type="number" step="0.001" min="0" id="pp-inp-vol" value="${q.volume.toFixed(3)}" style="${inpStyle}" />
                         </label>
-                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569;">
+                        <label style="display:flex; flex-direction:column; gap:3px; font-weight:600; font-size:11px; color:#475569; min-width:0;">
                             Longitud (m)
-                            <input type="number" step="0.01" min="0" id="pp-inp-len" value="${q.length.toFixed(2)}" style="padding:6px 7px; border:1px solid #cbd5e1; border-radius:6px; font-family:monospace;" />
+                            <input type="number" step="0.01" min="0" id="pp-inp-len" value="${q.length.toFixed(2)}" style="${inpStyle}" />
                         </label>
                     </div>
                 </div>
@@ -1201,6 +1303,27 @@ export class PartialProgressManager {
         const areaInput = overlay.querySelector('#pp-inp-area') as HTMLInputElement;
         const volInput = overlay.querySelector('#pp-inp-vol') as HTMLInputElement;
         const lenInput = overlay.querySelector('#pp-inp-len') as HTMLInputElement;
+        const elSelect = overlay.querySelector('#pp-inp-element') as HTMLSelectElement | null;
+        const summaryBox = overlay.querySelector('#pp-el-summary') as HTMLElement | null;
+        const saveBtn = overlay.querySelector('#pp-modal-save') as HTMLButtonElement | null;
+
+        elSelect?.addEventListener('change', () => {
+            const chosenId = elSelect.value;
+            el = candidates.find((c) => c.id === chosenId) || null;
+            this.targetElement = el;
+            const used = el ? this.bridge.getExistingRatioForElement(el) : 0;
+            q = computePartialQuantities(this.drawMode, this.points, this.surfaceNormal, el, used);
+            if (summaryBox) summaryBox.innerHTML = buildElementSummaryHtml(el, q, used);
+            pctInput.value = (Math.round(q.ratio * 1000) / 10).toString();
+            areaInput.value = q.area.toFixed(2);
+            volInput.value = q.volume.toFixed(3);
+            lenInput.value = q.length.toFixed(2);
+            if (saveBtn) {
+                saveBtn.disabled = !el;
+                saveBtn.style.background = el ? '#10b981' : '#94a3b8';
+                saveBtn.style.cursor = el ? 'pointer' : 'not-allowed';
+            }
+        });
 
         // Reactive link: editing % updates area/vol/len; editing area updates % and vol proportionally
         pctInput?.addEventListener('input', () => {

@@ -399,13 +399,31 @@ const applyGlobalSnap = (intersects: THREE.Intersection[], mousePixelPos?: { x: 
     }
 
     const closest = intersects.find(i => {
+        if (!i) return false;
+        // Native Fragments v3 RaycastResult (carries localId/point/normal/snappingClass even without Mesh face)
+        if (typeof (i as any).localId === 'number' && i.point) return true;
         if (!i.object) return false;
         if (i.object === (window as any).debugSphere || i.object === snappingCursor || i.object.name === 'debugSphere' || (i.object as any).userData?.isHelper) return false;
         return (i.object instanceof THREE.Mesh || i.object instanceof THREE.InstancedMesh);
     });
 
-    if (!closest || !closest.point || !closest.face) {
+    if (!closest || !closest.point) {
         updateSnapIndicator(null);
+        return intersects;
+    }
+
+    // Native Fragments v3 snapped hit: show exact snap dot for POINT / LINE / FACE directly!
+    if (!closest.face) {
+        const sc = (closest as any).snappingClass;
+        if (sc === FRAGS.SnappingClass.POINT || sc === 0) {
+            updateSnapIndicator(closest.point, 'VERTEX');
+        } else if (sc === FRAGS.SnappingClass.LINE || sc === 1) {
+            updateSnapIndicator(closest.point, 'EDGE');
+        } else if (snapConfig.enableFace) {
+            updateSnapIndicator(closest.point, 'EDGE');
+        } else {
+            updateSnapIndicator(null);
+        }
         return intersects;
     }
 
@@ -552,17 +570,93 @@ const applyGlobalSnap = (intersects: THREE.Intersection[], mousePixelPos?: { x: 
 };
 
 const getSnappedPointForMouse = async (event: { clientX: number; clientY: number }): Promise<SnappedHit | null> => {
-    if (!simpleRaycaster) return null;
     lastMousePixelPos = { x: event.clientX, y: event.clientY };
-    const result = await simpleRaycaster.castRay();
-    if (result && result.point) {
-        return {
-            point: result.point,
-            object: result.object,
-            face: result.face || null,
-            instanceId: typeof result.instanceId === 'number' ? result.instanceId : undefined
-        };
+
+    // Sync ThatOpen SimpleRaycaster mouse position with the exact pointer coordinates (like AnnotationManager)
+    const domEl = (world?.renderer?.three?.domElement as HTMLElement | undefined) || container;
+    if (simpleRaycaster && domEl) {
+        try {
+            const rect = domEl.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0 && (simpleRaycaster as any).mouse) {
+                const mouseObj = (simpleRaycaster as any).mouse;
+                if (mouseObj.rawPosition && typeof mouseObj.rawPosition.set === 'function') {
+                    mouseObj.rawPosition.set(event.clientX, event.clientY);
+                }
+                if (mouseObj.position && typeof mouseObj.position.set === 'function') {
+                    const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+                    const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+                    mouseObj.position.set(ndcX, ndcY);
+                }
+            }
+        } catch { /* ignore */ }
     }
+
+    // 1. Primary: ThatOpen SimpleRaycaster with native Fragments v3 snapping (POINT / LINE / FACE)
+    if (simpleRaycaster) {
+        try {
+            const snappingClasses: FRAGS.SnappingClass[] = [];
+            if (snapConfig.enablePoint) snappingClasses.push(FRAGS.SnappingClass.POINT);
+            if (snapConfig.enableLine) snappingClasses.push(FRAGS.SnappingClass.LINE);
+            if (snapConfig.enableFace) snappingClasses.push(FRAGS.SnappingClass.FACE);
+
+            const castArgs = (partialProgressSnapEnabled || measurementMode) && snappingClasses.length > 0
+                ? { snappingClasses }
+                : undefined;
+
+            const result: any = await (simpleRaycaster as any).castRay(castArgs);
+            if (result && result.point) {
+                return {
+                    point: result.point.clone ? result.point.clone() : new THREE.Vector3(result.point.x, result.point.y, result.point.z),
+                    normal: result.normal ? (result.normal.clone ? result.normal.clone() : new THREE.Vector3(result.normal.x, result.normal.y, result.normal.z)) : null,
+                    object: result.object,
+                    face: result.face || null,
+                    instanceId: typeof result.instanceId === 'number' ? result.instanceId : undefined,
+                    localId: typeof result.localId === 'number' ? result.localId : undefined,
+                    itemId: typeof result.itemId === 'number' ? result.itemId : undefined,
+                    modelId: result.fragments?.modelId ? String(result.fragments.modelId) : undefined,
+                    snappingClass: typeof result.snappingClass === 'number' ? result.snappingClass : undefined
+                };
+            }
+        } catch (e) {
+            console.warn('[PartialProgress/Snap] SimpleRaycaster error, trying fallback:', e);
+        }
+    }
+
+    // 2. Fallback: Direct Three.js Raycaster against world.meshes / scene meshes (identical to AnnotationManager)
+    try {
+        const camera = world?.camera?.three as THREE.Camera | undefined;
+        if (!camera || !domEl) return null;
+        const rect = domEl.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const mouseX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        const mouseY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(new THREE.Vector2(mouseX, mouseY), camera);
+
+        const meshes: THREE.Object3D[] = [];
+        if (world.meshes && world.meshes instanceof Set) {
+            meshes.push(...Array.from(world.meshes as Set<THREE.Mesh>));
+        }
+        if (meshes.length === 0) {
+            world.scene.three.traverse((child: any) => {
+                if (child.isMesh && child.visible && !child.userData?.isHelper && !child.userData?.isPartialProgress) {
+                    meshes.push(child);
+                }
+            });
+        }
+        const hits = raycaster.intersectObjects(meshes, true);
+        const validHit = hits.find((h) => h.point && h.object && !(h.object as any).userData?.isHelper);
+        if (validHit && validHit.point) {
+            return {
+                point: validHit.point.clone(),
+                object: validHit.object,
+                face: validHit.face || null,
+                instanceId: typeof validHit.instanceId === 'number' ? validHit.instanceId : undefined
+            };
+        }
+    } catch { /* ignore */ }
+
     return null;
 };
 
@@ -12795,9 +12889,17 @@ function initStatusPanel() {
         const obj = hit.object as any;
         const fragment = obj?.fragment;
         let hitExpressID: number | null = null;
-        const hitModelUUID: string = fragment?.group?.uuid || obj?.parent?.uuid || '';
+        const hitModelUUID: string = hit.modelId || fragment?.group?.uuid || obj?.parent?.uuid || '';
 
-        if (fragment && typeof fragment.getItemID === 'function' && typeof hit.instanceId === 'number') {
+        // 1. Primary: Fragments v3 RaycastResult carries localId / itemId directly!
+        if (typeof hit.localId === 'number' && Number.isFinite(hit.localId)) {
+            hitExpressID = hit.localId;
+        } else if (typeof hit.itemId === 'number' && Number.isFinite(hit.itemId)) {
+            hitExpressID = hit.itemId;
+        }
+
+        // 2. Fallback: legacy InstancedMesh fragment.getItemID(instanceId)
+        if (hitExpressID === null && fragment && typeof fragment.getItemID === 'function' && typeof hit.instanceId === 'number') {
             try {
                 const rawItemId = fragment.getItemID(hit.instanceId);
                 if (rawItemId !== null && rawItemId !== undefined) {
@@ -12813,8 +12915,10 @@ function initStatusPanel() {
 
         if (hitExpressID !== null) {
             const exact = all.find(
-                (e) => Number(e.expressID) === hitExpressID && (!hitModelUUID || e.modelUUID === hitModelUUID)
-            ) || all.find((e) => Number(e.expressID) === hitExpressID);
+                (e) =>
+                    (Number(e.expressID) === hitExpressID || String(e.id) === String(hitExpressID)) &&
+                    (!hitModelUUID || e.modelUUID === hitModelUUID || e.modelName === hitModelUUID)
+            ) || all.find((e) => Number(e.expressID) === hitExpressID || String(e.id) === String(hitExpressID));
             if (exact) return toPartialElementInfo(exact);
         }
         return null;
@@ -12844,6 +12948,18 @@ function initStatusPanel() {
         getSnappedPoint: getSnappedPointForMouse,
         resolveElementFromHit: resolveElementFromRaycastHit,
         getPreferredSelectedElement: getPreferredSelectedElementForPartial,
+        getCandidateElements: () => {
+            const all = extractAllElements();
+            const isoSet: Set<number> | null = (window as any).__noraIsolatedVisibleIds instanceof Set
+                ? (window as any).__noraIsolatedVisibleIds
+                : null;
+            const visible = all.filter((e) => {
+                const eid = Number(e.expressID !== undefined ? e.expressID : e.id);
+                if (isoSet) return isoSet.has(eid);
+                return !isElementHidden(e);
+            });
+            return visible.slice(0, 200).map(toPartialElementInfo);
+        },
         getExistingRatioForElement: (el) => {
             const existing = getPartialsForElement(el, null);
             return existing.reduce((acc, r) => acc + (Number(r.ratio) || 0), 0);
