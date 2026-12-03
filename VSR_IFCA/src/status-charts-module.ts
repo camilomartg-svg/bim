@@ -265,6 +265,28 @@ export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volum
   const rCenter = 65;
   const maxPetalR = 195;
 
+  const statusSeries: Array<{ key: string; label: string; color: string }> = [
+    { key: 'APROBADO', label: 'Aprobado', color: '#10b981' },
+    { key: 'CERRADO', label: 'Cerrado', color: '#15803d' },
+    { key: 'PARA INSPECCIÓN', label: 'Inspección', color: '#2563eb' },
+    { key: 'EN PROGRESO', label: 'En Progreso', color: '#f59e0b' },
+    { key: 'RECHAZADO', label: 'Rechazado', color: '#ef4444' }
+  ];
+
+  const globalByStatus: Record<string, number> = {
+    APROBADO: 0,
+    CERRADO: 0,
+    'PARA INSPECCIÓN': 0,
+    'EN PROGRESO': 0,
+    RECHAZADO: 0,
+    NINGUNO: 0
+  };
+  list.forEach((grp: any) => {
+    Object.keys(globalByStatus).forEach((k) => {
+      globalByStatus[k] += Number(grp[k] || 0);
+    });
+  });
+
   let petalsSvg = '';
   if (N > 0) {
     const angleStep = (2 * Math.PI) / N;
@@ -277,21 +299,38 @@ export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volum
 
       const approved = (grp.APROBADO || 0) + (grp.CERRADO || 0);
       const pctApproved = grp.total > 0 ? Math.round((approved / grp.total) * 100) : 0;
-      const rApproved = rCenter + (maxPetalR - rCenter) * (pctApproved / 100);
 
       const dBackground = annularSector(cx, cy, rCenter, maxPetalR, a1, a2);
-      const dApproved = pctApproved > 0 ? annularSector(cx, cy, rCenter, rApproved, a1, a2) : '';
+
+      // Stacked concentric rings for all non-NINGUNO statuses
+      let stackedPathsSvg = '';
+      let curR = rCenter;
+      const ringSpan = maxPetalR - rCenter;
+      statusSeries.forEach((s) => {
+        const val = Number(grp[s.key] || 0);
+        if (val > 0 && grp.total > 0) {
+          const frac = Math.min(1, val / grp.total);
+          const nextR = Math.min(maxPetalR, curR + ringSpan * frac);
+          if (nextR - curR > 0.35) {
+            const dSeg = annularSector(cx, cy, curR, nextR, a1, a2);
+            stackedPathsSvg += `<path d="${dSeg}" fill="${s.color}" opacity="0.93" />`;
+          }
+          curR = nextR;
+        }
+      });
 
       const rLabel = rCenter + (maxPetalR - rCenter) * 0.55;
       const lx = cx + rLabel * Math.cos(aMid);
       const ly = cy + rLabel * Math.sin(aMid);
 
       const cleanName = grp.name.length > 16 ? grp.name.substring(0, 14) + '…' : grp.name;
+      const tooltipText = `${grp.name}: Aprobado ${formatVal(grp.APROBADO || 0)} | Cerrado ${formatVal(grp.CERRADO || 0)} | Inspección ${formatVal(grp['PARA INSPECCIÓN'] || 0)} | En Progreso ${formatVal(grp['EN PROGRESO'] || 0)} | Rechazado ${formatVal(grp.RECHAZADO || 0)} | Ninguno ${formatVal(grp.NINGUNO || 0)}`;
 
       petalsSvg += `
         <g class="status-petal-item" data-group="${encodeURIComponent(grp.name)}" style="cursor: pointer; transition: transform 0.2s;">
+          <title>${tooltipText}</title>
           <path d="${dBackground}" fill="${th.petalBg}" stroke="${th.petalStroke}" stroke-width="1" opacity="0.9" />
-          ${dApproved ? `<path d="${dApproved}" fill="url(#statusGreenGrad)" opacity="0.95" />` : ''}
+          ${stackedPathsSvg}
           <g transform="translate(${lx.toFixed(2)}, ${ly.toFixed(2)})">
             <text text-anchor="middle" y="-2" font-size="${N > 12 ? '11' : '13'}" font-weight="900" fill="${th.labelColor}" style="${th.isDark ? 'filter: drop-shadow(0 1px 3px rgba(0,0,0,0.9));' : 'filter: drop-shadow(0 1px 2px rgba(255,255,255,0.9));'} font-family: system-ui, sans-serif;">${pctApproved}%</text>
             <text text-anchor="middle" y="${N > 12 ? '9' : '11'}" font-size="${N > 12 ? '8' : '9'}" font-weight="700" fill="${th.subLabelColor}" style="${th.isDark ? 'filter: drop-shadow(0 1px 3px rgba(0,0,0,0.9));' : 'filter: drop-shadow(0 1px 2px rgba(255,255,255,0.9));'} font-family: system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.5px;">${cleanName}</text>
@@ -334,14 +373,20 @@ export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volum
     const approved = (grp.APROBADO || 0) + (grp.CERRADO || 0);
     const pct = grp.total > 0 ? Math.round((approved / grp.total) * 100) : 0;
 
+    const segBars = statusSeries.map((s) => {
+      const val = Number(grp[s.key] || 0);
+      const wPct = grp.total > 0 ? (val / grp.total) * 100 : 0;
+      return wPct > 0 ? `<div style="width: ${wPct.toFixed(2)}%; height: 100%; background: ${s.color};" title="${s.label}: ${formatVal(val)}"></div>` : '';
+    }).join('');
+
     tableRows += `
       <tr class="status-chart-row" data-group="${encodeURIComponent(grp.name)}" style="cursor: pointer; border-bottom: 1px solid ${th.border}; font-size: 11px;">
         <td style="padding: 8px 6px; font-weight: 700; color: ${th.textColor}; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${grp.name}</td>
         <td style="padding: 8px 4px; text-align: right; color: ${th.subTextColor};">${formatVal(grp.total)}</td>
         <td style="padding: 8px 4px; text-align: center;">
           <div style="display: flex; align-items: center; gap: 4px;">
-            <div style="flex: 1; height: 6px; background: ${th.isDark ? '#374151' : '#e2e8f0'}; border-radius: 3px; overflow: hidden;">
-              <div style="width: ${pct}%; height: 100%; background: #10b981; border-radius: 3px;"></div>
+            <div style="flex: 1; height: 6px; background: ${th.isDark ? '#374151' : '#e2e8f0'}; border-radius: 3px; overflow: hidden; display: flex;">
+              ${segBars}
             </div>
             <span style="font-weight: 800; color: #10b981; font-size: 10px; width: 28px;">${pct}%</span>
           </div>
@@ -349,6 +394,26 @@ export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volum
       </tr>
     `;
   });
+
+  const statusLegendItems = [
+    ...statusSeries,
+    { key: 'NINGUNO', label: 'Ninguno', color: th.isDark ? '#475569' : '#cbd5e1' }
+  ];
+  const legendHtml = `
+    <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; margin-top: 8px; padding: 6px 8px; background: ${th.cardBg}; border: 1px solid ${th.border}; border-radius: 8px; font-size: 10px;">
+      ${statusLegendItems.map((s) => {
+        const v = globalByStatus[s.key] || 0;
+        const p = totalGeneralMetric > 0 ? Math.round((v / totalGeneralMetric) * 100) : 0;
+        return `
+          <span style="display: inline-flex; align-items: center; gap: 4px; color: ${th.subTextColor};" title="${s.label}: ${formatVal(v)}">
+            <span style="width: 8px; height: 8px; border-radius: 2px; background: ${s.color}; flex-shrink: 0;"></span>
+            <span style="font-weight: 700; color: ${th.textColor};">${s.label}</span>
+            <span style="font-family: monospace;">${p}%</span>
+          </span>
+        `;
+      }).join('')}
+    </div>
+  `;
 
   const breakdownTable = `
     <div style="margin-top: 14px; background: ${th.cardBg}; border: 1px solid ${th.border}; border-radius: 10px; overflow: hidden;">
@@ -379,6 +444,7 @@ export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volum
           ${centerCircleSvg}
         </svg>
       </div>
+      ${legendHtml}
       ${breakdownTable}
     </div>
   `;
