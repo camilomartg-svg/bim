@@ -16,6 +16,14 @@ import { loadSecurityContext, isUserAuthorizedForFile, getUserEffectivePermissio
 import { NoraAIWidget, NoraAIAction } from './nora-ai-widget';
 import { IncidenciasPanel } from './incidencias-panel';
 import './status-charts-module';
+import {
+    PartialProgressManager,
+    PartialProgressRecord,
+    ElementStatusSlice,
+    PartialElementInfo,
+    SnappedHit,
+    computeElementStatusBreakdown
+} from './partial-progress-manager';
 import { AnnotationManager, AnnotationType, AnnotationData } from './annotations/annotation-manager';
 import {
     parseAndNormalizeModelJson,
@@ -375,11 +383,12 @@ let updateSnappingModes = () => {};
 
 // --- Measurement State (Hoisted to top for 0ms snap bypass when not measuring) ---
 let measurementMode: 'length' | 'point' | 'area' | 'angle' | 'slope' | 'volume' | null = null;
+let partialProgressSnapEnabled = false;
 let annotationManager: AnnotationManager | null = null;
 
 const applyGlobalSnap = (intersects: THREE.Intersection[], mousePixelPos?: { x: number; y: number }) => {
-    // HIGH-PERFORMANCE: If no measurement tool is active, return immediately
-    if (!measurementMode) {
+    // HIGH-PERFORMANCE: If no measurement or partial-progress tool is active, return immediately
+    if (!measurementMode && !partialProgressSnapEnabled) {
         updateSnapIndicator(null);
         return intersects;
     }
@@ -542,12 +551,17 @@ const applyGlobalSnap = (intersects: THREE.Intersection[], mousePixelPos?: { x: 
     return intersects;
 };
 
-const getSnappedPointForMouse = async (event: { clientX: number; clientY: number }): Promise<{ point: THREE.Vector3; object?: THREE.Object3D } | null> => {
+const getSnappedPointForMouse = async (event: { clientX: number; clientY: number }): Promise<SnappedHit | null> => {
     if (!simpleRaycaster) return null;
     lastMousePixelPos = { x: event.clientX, y: event.clientY };
     const result = await simpleRaycaster.castRay();
     if (result && result.point) {
-        return { point: result.point, object: result.object };
+        return {
+            point: result.point,
+            object: result.object,
+            face: result.face || null,
+            instanceId: typeof result.instanceId === 'number' ? result.instanceId : undefined
+        };
     }
     return null;
 };
@@ -12346,6 +12360,7 @@ function initStatusPanel() {
     const elementStatusesLsKey = `status:${STATUS_PROJECT_KEY}:statuses:${modelNameLower}`;
     const elementHistoryLsKey = `status:${STATUS_PROJECT_KEY}:history:${modelNameLower}`;
     const remoteQueueLsKey = `status:${STATUS_PROJECT_KEY}:queue:${modelNameLower}`;
+    const elementPartialsLsKey = `status:${STATUS_PROJECT_KEY}:partials:${modelNameLower}`;
 
     // Helper functions for reading/writing storage
     const readStorageJson = <T,>(key: string, defaultValue: T): T => {
@@ -12369,6 +12384,12 @@ function initStatusPanel() {
     let elementStatuses = readStorageJson<Record<string, ConstructionStatus>>(elementStatusesLsKey, {}) || {};
     let elementHistory = readStorageJson<Record<string, Array<{ status: ConstructionStatus; at: string }>>>(elementHistoryLsKey, {}) || {};
     let remoteQueue = readStorageJson<Array<{ id: string; status: ConstructionStatus; modelKey: string; at: string }>>(remoteQueueLsKey, []) || [];
+    let partialRecords = readStorageJson<PartialProgressRecord[]>(elementPartialsLsKey, []) || [];
+    if (!Array.isArray(partialRecords)) partialRecords = [];
+
+    const savePartialsToStorage = () => {
+        writeStorageJson(elementPartialsLsKey, partialRecords);
+    };
 
     let isPanelOpen = false;
     let activeTab: 'detalle' | 'estados' | 'historial' = 'detalle';
@@ -12700,6 +12721,189 @@ function initStatusPanel() {
         return chosen;
     }
 
+    function getPartialsForElement(idOrEl: any, dateStr: string | null): PartialProgressRecord[] {
+        if (partialRecords.length === 0) return [];
+        const keys = new Set(getCandidateKeys(idOrEl));
+        const rawId = (idOrEl && typeof idOrEl === 'object')
+            ? String(idOrEl.expressID ?? idOrEl.id ?? '')
+            : String(idOrEl ?? '');
+        if (rawId) keys.add(rawId);
+
+        return partialRecords.filter((rec) => {
+            if (dateStr && rec.date && rec.date > dateStr) return false;
+            if (keys.has(String(rec.elementId)) || keys.has(String(rec.expressID))) return true;
+            if (Array.isArray(rec.elementKeys)) {
+                for (const k of rec.elementKeys) {
+                    if (keys.has(k)) return true;
+                }
+            }
+            return false;
+        });
+    }
+
+    function getElementStatusBreakdownForEl(el: any, dateStr: string | null = selectedTimelineDate): ElementStatusSlice[] {
+        let baseStatus = getElementStatusAtDate(el, dateStr);
+        if (baseStatus === 'NINGUNO' && !dateStr && el?.isEjecutado) baseStatus = 'APROBADO';
+        const partials = getPartialsForElement(el, dateStr);
+        return computeElementStatusBreakdown(el, baseStatus, partials);
+    }
+
+    function getVisibleActivePartials(elements: any[], dateStr: string | null): PartialProgressRecord[] {
+        if (partialRecords.length === 0) return [];
+        const visibleKeySet = new Set<string>();
+        const visibleExpressIds = new Set<number>();
+        const isoSet: Set<number> | null = (window as any).__noraIsolatedVisibleIds instanceof Set
+            ? (window as any).__noraIsolatedVisibleIds
+            : null;
+        for (const el of elements) {
+            const eid = Number(el.expressID !== undefined ? el.expressID : el.id);
+            if (isoSet && !isoSet.has(eid)) continue;
+            if (!isoSet && isElementHidden(el)) continue;
+            visibleExpressIds.add(eid);
+            for (const k of getCandidateKeys(el)) visibleKeySet.add(k);
+        }
+        return partialRecords.filter((rec) => {
+            if (dateStr && rec.date && rec.date > dateStr) return false;
+            if (visibleExpressIds.has(Number(rec.expressID))) return true;
+            if (visibleKeySet.has(String(rec.elementId))) return true;
+            if (Array.isArray(rec.elementKeys)) {
+                for (const k of rec.elementKeys) {
+                    if (visibleKeySet.has(k)) return true;
+                }
+            }
+            return false;
+        });
+    }
+
+    function toPartialElementInfo(el: any): PartialElementInfo {
+        return {
+            id: String(el.id),
+            expressID: Number(el.expressID !== undefined ? el.expressID : el.id),
+            modelUUID: String(el.modelUUID || ''),
+            name: String(el.nombreIntegrado || el.name || `Elemento ${el.expressID || el.id}`),
+            classification: String(el.classification || 'SIN CLASIFICACIÓN'),
+            level: String(el.level || 'SIN NIVEL'),
+            area: Number(el.area) || 0,
+            volume: Number(el.volume) || 0,
+            length: Number(el.length) || 0,
+            candidateKeys: getCandidateKeys(el)
+        };
+    }
+
+    function resolveElementFromRaycastHit(hit: SnappedHit): PartialElementInfo | null {
+        const all = extractAllElements();
+        const obj = hit.object as any;
+        const fragment = obj?.fragment;
+        let hitExpressID: number | null = null;
+        const hitModelUUID: string = fragment?.group?.uuid || obj?.parent?.uuid || '';
+
+        if (fragment && typeof fragment.getItemID === 'function' && typeof hit.instanceId === 'number') {
+            try {
+                const rawItemId = fragment.getItemID(hit.instanceId);
+                if (rawItemId !== null && rawItemId !== undefined) {
+                    const num = Number(rawItemId);
+                    if (Number.isFinite(num)) hitExpressID = num;
+                }
+            } catch { /* ignore */ }
+        }
+        if (hitExpressID === null && fragment?.ids && fragment.ids.size === 1) {
+            const firstId = Number(Array.from(fragment.ids)[0]);
+            if (Number.isFinite(firstId)) hitExpressID = firstId;
+        }
+
+        if (hitExpressID !== null) {
+            const exact = all.find(
+                (e) => Number(e.expressID) === hitExpressID && (!hitModelUUID || e.modelUUID === hitModelUUID)
+            ) || all.find((e) => Number(e.expressID) === hitExpressID);
+            if (exact) return toPartialElementInfo(exact);
+        }
+        return null;
+    }
+
+    function getPreferredSelectedElementForPartial(): PartialElementInfo | null {
+        const all = extractAllElements();
+        if (selectedElementIds.length === 1) {
+            const found = all.find((e) => Number(e.expressID) === Number(selectedElementIds[0]));
+            if (found) return toPartialElementInfo(found);
+        }
+        const isoSet: Set<number> | null = (window as any).__noraIsolatedVisibleIds instanceof Set
+            ? (window as any).__noraIsolatedVisibleIds
+            : null;
+        if (isoSet && isoSet.size === 1) {
+            const onlyId = Array.from(isoSet)[0];
+            const found = all.find((e) => Number(e.expressID) === Number(onlyId));
+            if (found) return toPartialElementInfo(found);
+        }
+        return null;
+    }
+
+    const partialProgressManager = new PartialProgressManager({
+        scene: world.scene.three,
+        camera: world.camera.three,
+        canvas: (world.renderer?.three?.domElement as HTMLElement) || container,
+        getSnappedPoint: getSnappedPointForMouse,
+        resolveElementFromHit: resolveElementFromRaycastHit,
+        getPreferredSelectedElement: getPreferredSelectedElementForPartial,
+        getExistingRatioForElement: (el) => {
+            const existing = getPartialsForElement(el, null);
+            return existing.reduce((acc, r) => acc + (Number(r.ratio) || 0), 0);
+        },
+        setDrawingActiveFlags: (active) => {
+            partialProgressSnapEnabled = active;
+            const hl = components.get(OBF.Highlighter);
+            if (hl) hl.enabled = !active;
+            if (!active) updateSnapIndicator(null);
+        },
+        requestRender: (wakeMs = 700) => requestOnDemandRender(wakeMs),
+        focusPoint: (center, radius = 8) => {
+            const dist = Math.max(4, Math.min(40, radius));
+            world.camera.controls?.setLookAt(
+                center.x + dist * 0.55,
+                center.y + dist * 0.85,
+                center.z + dist * 0.55,
+                center.x,
+                center.y,
+                center.z,
+                true
+            );
+            requestOnDemandRender(1000);
+        },
+        onSaveRecord: (record) => {
+            partialRecords.push(record);
+            savePartialsToStorage();
+            renderStatusContent();
+            if (typeof (window as any).refreshStatusCharts === 'function') {
+                (window as any).refreshStatusCharts();
+            } else if (typeof (window as any).renderStatusCharts === 'function') {
+                (window as any).renderStatusCharts(extractAllElements());
+            }
+        }
+    });
+
+    function changePartialStatus(partialId: string, nextSt: ConstructionStatus) {
+        const rec = partialRecords.find((r) => r.id === partialId);
+        if (!rec) return;
+        rec.status = nextSt;
+        savePartialsToStorage();
+        renderStatusContent();
+        if (typeof (window as any).refreshStatusCharts === 'function') {
+            (window as any).refreshStatusCharts();
+        } else if (typeof (window as any).renderStatusCharts === 'function') {
+            (window as any).renderStatusCharts(extractAllElements());
+        }
+    }
+
+    function deletePartialRecord(partialId: string) {
+        partialRecords = partialRecords.filter((r) => r.id !== partialId);
+        savePartialsToStorage();
+        renderStatusContent();
+        if (typeof (window as any).refreshStatusCharts === 'function') {
+            (window as any).refreshStatusCharts();
+        } else if (typeof (window as any).renderStatusCharts === 'function') {
+            (window as any).renderStatusCharts(extractAllElements());
+        }
+    }
+
     function updateTimelineData() {
         const set = new Set<string>();
         for (const arr of Object.values(elementHistory)) {
@@ -12712,6 +12916,11 @@ function initStatusPanel() {
                         set.add(key);
                     }
                 }
+            }
+        }
+        for (const rec of partialRecords) {
+            if (rec && rec.date && /^\d{4}-\d{2}-\d{2}$/.test(rec.date)) {
+                set.add(rec.date);
             }
         }
         const timelinePoints = Array.from(set).sort((a, b) => a.localeCompare(b));
@@ -12855,6 +13064,9 @@ function initStatusPanel() {
             selectedTimelineDate = null;
             timelineIndex = null;
             renderStatusContent();
+            if (typeof (window as any).refreshStatusCharts === 'function') {
+                (window as any).refreshStatusCharts();
+            }
         });
 
         const slider = timelineBar.querySelector('#s-timeline-range-input') as HTMLInputElement;
@@ -12868,6 +13080,9 @@ function initStatusPanel() {
                 selectedTimelineDate = timelineDays[val];
             }
             renderStatusContent();
+            if (typeof (window as any).refreshStatusCharts === 'function') {
+                (window as any).refreshStatusCharts();
+            }
         });
     }
 
@@ -13034,6 +13249,11 @@ function initStatusPanel() {
     const prevStatusApplied: Record<string, boolean> = {};
 
     function applyStatusColorizationToViewer(elements: any[]) {
+        // Sync 3D differential partial progress surface patches (visible whenever Avance panel or Colores 3D is active)
+        const showPartials = isPanelOpen || statusColorsEnabled;
+        const activePartials = showPartials ? getVisibleActivePartials(elements, selectedTimelineDate) : [];
+        partialProgressManager.syncRecordsToScene(activePartials, showPartials && activePartials.length > 0);
+
         const highlighter = components.get(OBF.Highlighter);
         if (!highlighter) return;
 
@@ -13286,6 +13506,7 @@ function initStatusPanel() {
                 (window as any).closeStatusCharts();
             }
             stopTimelinePlayback();
+            partialProgressManager.stopDrawing();
             selectedTimelineDate = null;
             timelineIndex = null;
             // Clear status highlighting when closed
@@ -13306,6 +13527,7 @@ function initStatusPanel() {
                 (window as any).closeStatusCharts();
             }
             stopTimelinePlayback();
+            partialProgressManager.stopDrawing();
             selectedTimelineDate = null;
             timelineIndex = null;
             // Clear status highlighting when closed
@@ -13433,12 +13655,28 @@ function initStatusPanel() {
                 </div>
             </div>
             <div class="q-toolbar-right">
+                <button type="button" id="s-btn-partial-draw" class="q-btn-xs ${partialProgressManager.isDrawing ? 'active' : ''}" style="background: ${partialProgressManager.isDrawing ? '#0f766e' : 'rgba(13, 148, 136, 0.14)'}; border: 1px solid #0d9488; color: ${partialProgressManager.isDrawing ? '#ffffff' : '#0f766e'}; font-weight: bold; cursor: pointer;" title="Dibujar avance parcial a mano alzada o con snaps sobre la superficie 3D (placas, muros, vigas)">
+                    <i class="fa-solid fa-draw-polygon"></i> ${partialProgressManager.isDrawing ? 'Dibujando Parcial…' : 'Avance Parcial'}${partialRecords.length > 0 ? ` (${partialRecords.length})` : ''}
+                </button>
                 <button type="button" id="s-btn-ejecutado" class="q-btn-xs" style="background: rgba(39, 174, 96, 0.15); border: 1px solid #27ae60; color: #27ae60; font-weight: bold; cursor: pointer;" title="Cargar y sincronizar elementos con EJECUTADO=true a estado APROBADO"><i class="fa-solid fa-check-double"></i> EJECUTADO → Aprobado</button>
                 <button type="button" id="s-toggle-colors" class="q-btn-xs ${statusColorsEnabled ? 'active' : ''}">Colores 3D</button>
                 <button type="button" id="s-btn-sync" class="q-btn-xs"><i class="fa-solid fa-rotate"></i> Sync</button>
                 <span class="q-sync-badge ${syncState.status}">${syncState.label}</span>
             </div>
         `;
+
+        toolbar.querySelector('#s-btn-partial-draw')?.addEventListener('click', () => {
+            if (selectedTimelineDate !== null) {
+                alert('Vuelve a "Hoy" en la línea de tiempo para dibujar un nuevo avance parcial.');
+                return;
+            }
+            if (partialProgressManager.isDrawing) {
+                partialProgressManager.stopDrawing();
+            } else {
+                partialProgressManager.startDrawing('polygon');
+            }
+            renderToolbar(elements);
+        });
 
         const searchInput = toolbar.querySelector('#s-search') as HTMLInputElement;
         searchInput?.addEventListener('input', (e) => {
@@ -13539,28 +13777,42 @@ function initStatusPanel() {
             filtered = filtered.filter(e => e.level === filterLevel);
         }
         if (filterStatus !== 'Todos') {
-            filtered = filtered.filter(e => getElementStatusAtDate(e.id, selectedTimelineDate) === filterStatus);
+            filtered = filtered.filter(e =>
+                getElementStatusBreakdownForEl(e, selectedTimelineDate).some(sl => sl.status === filterStatus)
+            );
         }
 
-        // Calculate totals on the filtered subset
+        // Calculate totals on the filtered subset (when filtering by a specific status, sum only slices in that status!)
         let totalCount = 0;
         let totalArea = 0;
         let totalLength = 0;
         let totalVolume = 0;
         filtered.forEach(el => {
-            totalCount++;
-            totalArea += el.area || 0;
-            totalLength += el.length || 0;
-            totalVolume += el.volume || 0;
+            if (filterStatus !== 'Todos') {
+                const slices = getElementStatusBreakdownForEl(el, selectedTimelineDate).filter(sl => sl.status === filterStatus);
+                slices.forEach(sl => {
+                    totalCount += sl.fraction;
+                    totalArea += sl.area;
+                    totalLength += sl.length;
+                    totalVolume += sl.volume;
+                });
+            } else {
+                totalCount++;
+                totalArea += el.area || 0;
+                totalLength += el.length || 0;
+                totalVolume += el.volume || 0;
+            }
         });
 
         const formatNumber = (n: number) => n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        const formatInt = (n: number) => n.toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+        const formatCount = (n: number) => Math.abs(n - Math.round(n)) < 1e-3
+            ? Math.round(n).toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+            : n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
         const totalsEl = document.getElementById('s-header-totals');
         if (totalsEl) {
             totalsEl.innerHTML = `
-                <span>Elementos: ${formatInt(totalCount)}</span>
+                <span>Elementos: ${formatCount(totalCount)}</span>
                 <span>Área: ${formatNumber(totalArea)} m²</span>
                 <span>Longitud: ${formatNumber(totalLength)} m</span>
                 <span>Volumen: ${formatNumber(totalVolume)} m³</span>
@@ -13577,7 +13829,7 @@ function initStatusPanel() {
                 <table class="q-table">
                     <thead>
                         <tr>
-                            <th style="width: 130px;">Estado</th>
+                            <th style="width: 160px;">Estado</th>
                             <th>Clasificación</th>
                             <th>Tipo</th>
                             <th>Categoría</th>
@@ -13598,15 +13850,22 @@ function initStatusPanel() {
             } else {
                 shownElements.forEach(el => {
                     const st = getElementStatusAtDate(el.id, selectedTimelineDate);
+                    const elPartials = getPartialsForElement(el, selectedTimelineDate);
+                    const totalPartialPct = Math.min(100, Math.round(elPartials.reduce((acc, p) => acc + (Number(p.ratio) || 0), 0) * 100));
                     const isSelected = selectedElementIds.includes(el.expressID);
                     const cleanStKey = st.toLowerCase().replace(/ /g, '-').normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
                     html += `
                         <tr class="status-row-${cleanStKey} ${isSelected ? 'q-table-row-selected' : ''}" data-id="${el.id}" data-model="${el.modelUUID}">
                             <td class="px-2 py-1">
-                                <button type="button" class="status-pill-${cleanStKey} q-row-status-btn" data-id="${el.id}" style="padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: bold; border: none; cursor: pointer; text-transform: uppercase; width: 100%;">
-                                    ${st}
-                                </button>
+                                <div style="display:flex; align-items:center; gap:4px;">
+                                    <button type="button" class="status-pill-${cleanStKey} q-row-status-btn" data-id="${el.id}" style="padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; border: none; cursor: pointer; text-transform: uppercase; flex: 1;">
+                                        ${elPartials.length > 0 ? `PARCIAL ${totalPartialPct}%` : st}
+                                    </button>
+                                    <button type="button" class="q-row-partial-btn" data-id="${el.id}" title="Dibujar avance parcial en este elemento" style="padding:2px 5px; border-radius:4px; border:1px solid #0d9488; background:rgba(13,148,136,0.12); color:#0f766e; font-size:10px; cursor:pointer; flex-shrink:0;">
+                                        <i class="fa-solid fa-draw-polygon"></i>
+                                    </button>
+                                </div>
                             </td>
                             <td>${el.classification}</td>
                             <td>${el.name}</td>
@@ -13620,6 +13879,36 @@ function initStatusPanel() {
                             <td style="text-align: right; font-family: monospace; font-weight: bold;">${el.volume > 0 ? el.volume.toFixed(3) : '-'}</td>
                         </tr>
                     `;
+
+                    // Sub-rows for each partial zone on this element
+                    elPartials.forEach((p) => {
+                        const pCleanKey = p.status.toLowerCase().replace(/ /g, '-').normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+                        const pPct = Math.round((Number(p.ratio) || 0) * 1000) / 10;
+                        html += `
+                            <tr class="q-partial-subrow" data-partial-id="${p.id}" style="background: rgba(13, 148, 136, 0.06); font-size: 11px;">
+                                <td class="px-2 py-1" style="padding-left: 14px;">
+                                    <button type="button" class="status-pill-${pCleanKey} q-partial-status-btn" data-partial-id="${p.id}" style="padding: 2px 6px; border-radius: 4px; font-size: 9px; font-weight: bold; border: none; cursor: pointer; text-transform: uppercase; width: 100%;" title="Cambiar estado de este corte parcial">
+                                        ${p.status} (${pPct}%)
+                                    </button>
+                                </td>
+                                <td colspan="5" style="color: #0f766e; font-weight: 600;">
+                                    <i class="fa-solid fa-turn-up" style="transform: rotate(90deg); margin-right: 5px; opacity: 0.7;"></i>
+                                    ${p.label} <span style="color:#64748b; font-weight:500; font-family:monospace; margin-left:6px;">[${p.date}]</span>
+                                </td>
+                                <td colspan="2" style="text-align: right;">
+                                    <button type="button" class="q-partial-focus-btn" data-partial-id="${p.id}" title="Enfocar zona parcial en 3D" style="padding:2px 6px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; border-radius:4px; cursor:pointer; font-size:10px; margin-right:4px;">
+                                        <i class="fa-solid fa-crosshairs"></i> Ver
+                                    </button>
+                                    <button type="button" class="q-partial-del-btn" data-partial-id="${p.id}" title="Eliminar corte parcial" style="padding:2px 6px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; border-radius:4px; cursor:pointer; font-size:10px;">
+                                        <i class="fa-solid fa-trash"></i>
+                                    </button>
+                                </td>
+                                <td style="text-align: right; font-family: monospace; color: #0f766e; font-weight: 700;">${p.area > 0 ? p.area.toFixed(2) : '-'}</td>
+                                <td style="text-align: right; font-family: monospace; color: #0f766e; font-weight: 700;">${p.length > 0 ? p.length.toFixed(2) : '-'}</td>
+                                <td style="text-align: right; font-family: monospace; color: #0f766e; font-weight: 700;">${p.volume > 0 ? p.volume.toFixed(3) : '-'}</td>
+                            </tr>
+                        `;
+                    });
                 });
             }
 
@@ -13633,7 +13922,7 @@ function initStatusPanel() {
             contentArea.querySelectorAll('tbody tr[data-id]').forEach(row => {
                 row.addEventListener('click', (e: Event) => {
                     const me = e as MouseEvent;
-                    if ((e.target as HTMLElement).classList.contains('q-row-status-btn')) return;
+                    if ((e.target as HTMLElement).closest('.q-row-status-btn, .q-row-partial-btn')) return;
 
                     const idStr = row.getAttribute('data-id') || '';
                     const id = parseInt(idStr, 10);
@@ -13669,10 +13958,58 @@ function initStatusPanel() {
                         alert('No se pueden modificar estados al visualizar el historial de la línea de tiempo.');
                         return;
                     }
-                    const id = (e.target as HTMLElement).getAttribute('data-id') || '';
+                    const id = (e.currentTarget as HTMLElement).getAttribute('data-id') || '';
                     const curSt = getElementStatusAtDate(id, null);
                     const nextSt = nextStatus(curSt);
                     if (id && nextSt) handleChangeStatus(id, nextSt);
+                });
+            });
+
+            contentArea.querySelectorAll('.q-row-partial-btn').forEach((btn) => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (selectedTimelineDate !== null) {
+                        alert('Vuelve a "Hoy" en la línea de tiempo para dibujar un avance parcial.');
+                        return;
+                    }
+                    const id = parseInt((e.currentTarget as HTMLElement).getAttribute('data-id') || '', 10);
+                    if (Number.isFinite(id)) {
+                        selectedElementIds = [id];
+                    }
+                    partialProgressManager.startDrawing('polygon');
+                    renderToolbar(elements);
+                });
+            });
+
+            contentArea.querySelectorAll('.q-partial-status-btn').forEach((btn) => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (selectedTimelineDate !== null) {
+                        alert('Vuelve a "Hoy" en la línea de tiempo para modificar el estado del corte parcial.');
+                        return;
+                    }
+                    const pid = (e.currentTarget as HTMLElement).getAttribute('data-partial-id') || '';
+                    const rec = partialRecords.find(r => r.id === pid);
+                    if (rec) changePartialStatus(pid, nextStatus(rec.status));
+                });
+            });
+
+            contentArea.querySelectorAll('.q-partial-focus-btn').forEach((btn) => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const pid = (e.currentTarget as HTMLElement).getAttribute('data-partial-id') || '';
+                    const rec = partialRecords.find(r => r.id === pid);
+                    if (rec) partialProgressManager.focusOnRecord(rec);
+                });
+            });
+
+            contentArea.querySelectorAll('.q-partial-del-btn').forEach((btn) => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const pid = (e.currentTarget as HTMLElement).getAttribute('data-partial-id') || '';
+                    if (pid && confirm('¿Eliminar este corte de avance parcial?')) {
+                        deletePartialRecord(pid);
+                    }
                 });
             });
 
@@ -13689,18 +14026,21 @@ function initStatusPanel() {
             let grandTotal = { count: 0, length: 0, area: 0, volume: 0 };
 
             filtered.forEach(el => {
-                const st = getElementStatusAtDate(el.id, selectedTimelineDate);
-                if (statusTotals[st]) {
-                    statusTotals[st].count++;
-                    statusTotals[st].length += el.length;
-                    statusTotals[st].area += el.area;
-                    statusTotals[st].volume += el.volume;
+                const slices = getElementStatusBreakdownForEl(el, selectedTimelineDate);
+                slices.forEach(sl => {
+                    const st = sl.status;
+                    if (statusTotals[st]) {
+                        statusTotals[st].count += sl.fraction;
+                        statusTotals[st].length += sl.length;
+                        statusTotals[st].area += sl.area;
+                        statusTotals[st].volume += sl.volume;
 
-                    grandTotal.count++;
-                    grandTotal.length += el.length;
-                    grandTotal.area += el.area;
-                    grandTotal.volume += el.volume;
-                }
+                        grandTotal.count += sl.fraction;
+                        grandTotal.length += sl.length;
+                        grandTotal.area += sl.area;
+                        grandTotal.volume += sl.volume;
+                    }
+                });
             });
 
             let html = `
@@ -13727,7 +14067,7 @@ function initStatusPanel() {
                                 ${st}
                             </span>
                         </td>
-                        <td style="text-align: right; font-weight: bold;">${vals.count}</td>
+                        <td style="text-align: right; font-weight: bold;">${formatCount(vals.count)}</td>
                         <td style="text-align: right; font-family: monospace;">${vals.area > 0 ? vals.area.toFixed(2) : '-'}</td>
                         <td style="text-align: right; font-family: monospace;">${vals.length > 0 ? vals.length.toFixed(2) : '-'}</td>
                         <td style="text-align: right; font-family: monospace; font-weight: bold;">${vals.volume > 0 ? vals.volume.toFixed(3) : '-'}</td>
@@ -13738,7 +14078,7 @@ function initStatusPanel() {
             html += `
                 <tr style="background: #e2e8f0; font-weight: bold; border-top: 2px solid var(--border-color);">
                     <td>TOTAL GENERAL</td>
-                    <td style="text-align: right;">${grandTotal.count}</td>
+                    <td style="text-align: right;">${formatCount(grandTotal.count)}</td>
                     <td style="text-align: right; font-family: monospace;">${grandTotal.area.toFixed(2)}</td>
                     <td style="text-align: right; font-family: monospace;">${grandTotal.length.toFixed(2)}</td>
                     <td style="text-align: right; font-family: monospace;">${grandTotal.volume.toFixed(3)}</td>
@@ -13752,7 +14092,9 @@ function initStatusPanel() {
             contentArea.querySelectorAll('tbody tr[data-status-row]').forEach(row => {
                 row.addEventListener('click', () => {
                     const st = row.getAttribute('data-status-row') || '';
-                    const matchElements = filtered.filter(el => getElementStatusAtDate(el.id, selectedTimelineDate) === st);
+                    const matchElements = filtered.filter(el =>
+                        getElementStatusBreakdownForEl(el, selectedTimelineDate).some(sl => sl.status === st)
+                    );
 
                     const map: Record<string, number[]> = {};
                     matchElements.forEach(el => {
@@ -13800,6 +14142,12 @@ function initStatusPanel() {
                             dates[h.status] = d.toLocaleString('es-CO', { hour12: false }).split(',')[0];
                         }
                     });
+                    const elPartials = getPartialsForElement(el, selectedTimelineDate);
+                    elPartials.forEach(p => {
+                        const pct = Math.round((Number(p.ratio) || 0) * 100);
+                        const label = `${p.date} (${pct}%)`;
+                        dates[p.status] = dates[p.status] ? `${dates[p.status]} · ${label}` : label;
+                    });
 
                     html += `
                         <tr data-id="${el.id}">
@@ -13842,7 +14190,9 @@ function initStatusPanel() {
             filtered = filtered.filter(e => e.level === filterLevel);
         }
         if (filterStatus !== 'Todos') {
-            filtered = filtered.filter(e => getElementStatusAtDate(e.id, selectedTimelineDate) === filterStatus);
+            filtered = filtered.filter(e =>
+                getElementStatusBreakdownForEl(e, selectedTimelineDate).some(sl => sl.status === filterStatus)
+            );
         }
 
         const escapeCsvValue = (val: any) => {
@@ -13854,12 +14204,34 @@ function initStatusPanel() {
         };
 
         if (activeTab === 'detalle') {
-            const headers = ['Estado', 'Clasificacion', 'Tipo', 'Categoria', 'Elemento', 'Detalle', 'Material', 'Ubicacion', 'Area M2', 'Longitud M', 'Volumen M3'];
+            const headers = ['Estado', 'Tipo Registro', 'Corte / Nota', 'Fecha Corte', 'Porcentaje (%)', 'Clasificacion', 'Tipo', 'Categoria', 'Elemento', 'Detalle', 'Material', 'Ubicacion', 'Area M2', 'Longitud M', 'Volumen M3'];
             csvContent += headers.join(',') + '\r\n';
             filtered.forEach(el => {
-                const st = getElementStatusAtDate(el.id, selectedTimelineDate);
-                const row = [st, el.classification, el.name, el.category, el.name, el.detail, el.material, el.level, el.area.toFixed(2), el.length.toFixed(2), el.volume.toFixed(3)];
-                csvContent += row.map(escapeCsvValue).join(',') + '\r\n';
+                const elPartials = getPartialsForElement(el, selectedTimelineDate);
+                if (elPartials.length === 0) {
+                    const st = getElementStatusAtDate(el.id, selectedTimelineDate);
+                    const row = [st, 'COMPLETO', '', '', '100', el.classification, el.name, el.category, el.name, el.detail, el.material, el.level, el.area.toFixed(2), el.length.toFixed(2), el.volume.toFixed(3)];
+                    csvContent += row.map(escapeCsvValue).join(',') + '\r\n';
+                } else {
+                    const slices = getElementStatusBreakdownForEl(el, selectedTimelineDate);
+                    elPartials.forEach(p => {
+                        const row = [
+                            p.status, 'PARCIAL', p.label, p.date, (p.ratio * 100).toFixed(1),
+                            el.classification, el.name, el.category, el.name, el.detail, el.material, el.level,
+                            p.area.toFixed(2), p.length.toFixed(2), p.volume.toFixed(3)
+                        ];
+                        csvContent += row.map(escapeCsvValue).join(',') + '\r\n';
+                    });
+                    const remSlice = slices.find(s => !s.isPartial);
+                    if (remSlice && (remSlice.fraction > 1e-4 || remSlice.area > 1e-4 || remSlice.volume > 1e-4)) {
+                        const row = [
+                            remSlice.status, 'SALDO PENDIENTE', 'Pendiente del elemento', '', (remSlice.fraction * 100).toFixed(1),
+                            el.classification, el.name, el.category, el.name, el.detail, el.material, el.level,
+                            remSlice.area.toFixed(2), remSlice.length.toFixed(2), remSlice.volume.toFixed(3)
+                        ];
+                        csvContent += row.map(escapeCsvValue).join(',') + '\r\n';
+                    }
+                }
             });
         } else if (activeTab === 'estados') {
             const headers = ['Estado de Construccion', 'Cantidad', 'Area Total (m2)', 'Longitud Total (m)', 'Volumen Total (m3)'];
@@ -13876,25 +14248,28 @@ function initStatusPanel() {
             let grandTotal = { count: 0, length: 0, area: 0, volume: 0 };
 
             filtered.forEach(el => {
-                const st = getElementStatusAtDate(el.id, selectedTimelineDate);
-                if (statusTotals[st]) {
-                    statusTotals[st].count++;
-                    statusTotals[st].length += el.length;
-                    statusTotals[st].area += el.area;
-                    statusTotals[st].volume += el.volume;
+                const slices = getElementStatusBreakdownForEl(el, selectedTimelineDate);
+                slices.forEach(sl => {
+                    const st = sl.status;
+                    if (statusTotals[st]) {
+                        statusTotals[st].count += sl.fraction;
+                        statusTotals[st].length += sl.length;
+                        statusTotals[st].area += sl.area;
+                        statusTotals[st].volume += sl.volume;
 
-                    grandTotal.count++;
-                    grandTotal.length += el.length;
-                    grandTotal.area += el.area;
-                    grandTotal.volume += el.volume;
-                }
+                        grandTotal.count += sl.fraction;
+                        grandTotal.length += sl.length;
+                        grandTotal.area += sl.area;
+                        grandTotal.volume += sl.volume;
+                    }
+                });
             });
 
             STATUS_ORDER.forEach(st => {
                 const vals = statusTotals[st];
                 const row = [
                     st,
-                    vals.count,
+                    vals.count.toFixed(2),
                     vals.area.toFixed(2),
                     vals.length.toFixed(2),
                     vals.volume.toFixed(3)
@@ -13903,7 +14278,7 @@ function initStatusPanel() {
             });
             const totalRow = [
                 'TOTAL GENERAL',
-                grandTotal.count,
+                grandTotal.count.toFixed(2),
                 grandTotal.area.toFixed(2),
                 grandTotal.length.toFixed(2),
                 grandTotal.volume.toFixed(3)
@@ -14014,6 +14389,7 @@ function initStatusPanel() {
 
     function aiDescribeElement(el: any, dateStr: string | null) {
         const status = aiGetStatus(el, dateStr);
+        const slices = getElementStatusBreakdownForEl(el, dateStr);
         const lastChange = aiGetLastChange(el);
         const days = lastChange ? Math.floor((Date.now() - new Date(lastChange).getTime()) / 86400000) : null;
         const lim = getCriticalDays();
@@ -14034,6 +14410,8 @@ function initStatusPanel() {
             area: el.area || 0,
             length: el.length || 0,
             status,
+            slices,
+            hasPartials: slices.some(s => s.isPartial),
             lastChange,
             daysInStatus: days,
             critical,
@@ -14066,7 +14444,7 @@ function initStatusPanel() {
             if (clsSet && !clsSet.has(String(el.classification || ''))) continue;
             if (lvlSet && !lvlSet.has(String(el.level || ''))) continue;
             const d = aiDescribeElement(el, dateStr);
-            const statusOk = realStatuses.length === 0 || realStatuses.includes(d.status);
+            const statusOk = realStatuses.length === 0 || realStatuses.includes(d.status) || d.slices.some(s => realStatuses.includes(s.status));
             const criticalOk = d.critical;
             if (wantsCritical && realStatuses.length > 0) { if (!(statusOk || criticalOk)) continue; }
             else if (wantsCritical) { if (!criticalOk) continue; }
@@ -14083,13 +14461,18 @@ function initStatusPanel() {
         STATUS_ORDER.forEach(s => { counts[s] = 0; volumes[s] = 0; areas[s] = 0; });
         let totalVol = 0, totalArea = 0, weighted = 0, weightedVol = 0, critical = 0;
         for (const r of rows) {
-            counts[r.status] = (counts[r.status] || 0) + 1;
-            volumes[r.status] = (volumes[r.status] || 0) + r.volume;
-            areas[r.status] = (areas[r.status] || 0) + r.area;
+            const slices = Array.isArray(r.slices) && r.slices.length > 0
+                ? r.slices
+                : [{ status: r.status, fraction: 1, area: r.area, volume: r.volume, length: r.length }];
+            for (const sl of slices) {
+                counts[sl.status] = (counts[sl.status] || 0) + sl.fraction;
+                volumes[sl.status] = (volumes[sl.status] || 0) + sl.volume;
+                areas[sl.status] = (areas[sl.status] || 0) + sl.area;
+                weighted += (AI_STATUS_WEIGHTS[sl.status] || 0) * sl.fraction;
+                weightedVol += (AI_STATUS_WEIGHTS[sl.status] || 0) * sl.volume;
+            }
             totalVol += r.volume;
             totalArea += r.area;
-            weighted += AI_STATUS_WEIGHTS[r.status] || 0;
-            weightedVol += (AI_STATUS_WEIGHTS[r.status] || 0) * r.volume;
             if (r.critical) critical++;
         }
         const total = rows.length;
@@ -14194,7 +14577,10 @@ function initStatusPanel() {
 
     (window as any).noraStatusAPI = {
         STATUS_ORDER,
-        getStatus: (el: any) => aiGetStatus(el),
+        getStatus: (el: any, dateStr?: string | null) => aiGetStatus(el, dateStr === undefined ? selectedTimelineDate : dateStr),
+        getElementStatusBreakdown: (el: any, dateStr?: string | null) => getElementStatusBreakdownForEl(el, dateStr === undefined ? selectedTimelineDate : dateStr),
+        getPartialRecords: () => partialRecords.slice(),
+        getSelectedTimelineDate: () => selectedTimelineDate,
         getElements: aiGetElements,
         getStats: aiGetStats,
         syncTable: aiSyncTable,

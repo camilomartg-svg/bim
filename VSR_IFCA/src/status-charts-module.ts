@@ -155,7 +155,7 @@ export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volum
     if (metric === 'area') return (Math.round(v * 100) / 100).toLocaleString() + ' m²';
     if (metric === 'volume') return (Math.round(v * 1000) / 1000).toLocaleString() + ' m³';
     if (metric === 'length') return (Math.round(v * 100) / 100).toLocaleString() + ' m';
-    return Math.round(v).toLocaleString() + ' elem';
+    return (Math.abs(v - Math.round(v)) > 0.01 ? (Math.round(v * 100) / 100).toLocaleString() : Math.round(v).toLocaleString()) + ' elem';
   };
 
   let itemsToChart = elements;
@@ -189,7 +189,34 @@ export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volum
     }
   }
 
+  const getSliceMetricVal = (sl: any) => {
+    if (metric === 'area') return Number(sl.area || 0) || 0;
+    if (metric === 'volume') return Number(sl.volume || 0) || 0;
+    if (metric === 'length') return Number(sl.length || 0) || 0;
+    return Number(sl.fraction || 0) || 0;
+  };
+
+  const getItemSlices = (item: any): Array<{ status: string; fraction: number; area: number; volume: number; length: number }> => {
+    try {
+      const api = (window as any).noraStatusAPI;
+      if (api && typeof api.getElementStatusBreakdown === 'function') {
+        const slices = api.getElementStatusBreakdown(item);
+        if (Array.isArray(slices) && slices.length > 0) return slices;
+      }
+    } catch { /* fallback below */ }
+    return [{
+      status: getItemStatus(item),
+      fraction: 1,
+      area: Number(item.area || 0) || 0,
+      volume: Number(item.volume || 0) || 0,
+      length: Number(item.length || 0) || 0
+    }];
+  };
+
   const groups: Record<string, any> = {};
+  let totalGeneralMetric = 0;
+  let totalApprovedMetrics = 0;
+
   itemsToChart.forEach((item: any) => {
     const grpName = isSingleCategoryIsolated ? getElementIntegratedName(item) : (item.classification || 'SIN CLASIFICAR');
     if (!groups[grpName]) {
@@ -206,29 +233,27 @@ export function renderStatusCharts(st?: any[], metric: 'count' | 'area' | 'volum
       };
     }
     const val = getMetricVal(item);
-    const stStatus = getItemStatus(item);
     groups[grpName].total += val;
     groups[grpName].count += 1;
-    if (groups[grpName][stStatus] !== undefined) {
-      groups[grpName][stStatus] += val;
-    } else {
-      groups[grpName].NINGUNO += val;
-    }
+    totalGeneralMetric += val;
+
+    const slices = getItemSlices(item);
+    slices.forEach((sl) => {
+      const slVal = getSliceMetricVal(sl);
+      const stStatus = sl.status || 'NINGUNO';
+      if (groups[grpName][stStatus] !== undefined) {
+        groups[grpName][stStatus] += slVal;
+      } else {
+        groups[grpName].NINGUNO += slVal;
+      }
+      if (stStatus === 'APROBADO' || stStatus === 'CERRADO') {
+        totalApprovedMetrics += slVal;
+      }
+    });
   });
 
   const list = Object.values(groups).sort((a: any, b: any) => b.total - a.total);
   const N = list.length;
-
-  let totalGeneralMetric = 0;
-  let totalApprovedMetrics = 0;
-  itemsToChart.forEach((i: any) => {
-    const val = getMetricVal(i);
-    const s = getItemStatus(i);
-    totalGeneralMetric += val;
-    if (s === 'APROBADO' || s === 'CERRADO') {
-      totalApprovedMetrics += val;
-    }
-  });
 
   const globalPct = totalGeneralMetric > 0 ? Math.round((totalApprovedMetrics / totalGeneralMetric) * 100) : 0;
 
