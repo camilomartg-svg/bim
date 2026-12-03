@@ -35,6 +35,14 @@ import {
     computeGroupedEstadosStats,
     renderEstadosAnalyticsHtml
 } from './status-estados-analytics';
+import {
+    WorkCalendarConfig,
+    buildDefaultCalendarConfig,
+    isWorkingDateStr,
+    getDayScheduleLabel,
+    renderCalendarRulerHtml,
+    openWorkCalendarModal
+} from './status-timeline-calendar';
 import { AnnotationManager, AnnotationType, AnnotationData } from './annotations/annotation-manager';
 import {
     parseAndNormalizeModelJson,
@@ -12820,6 +12828,25 @@ function initStatusPanel() {
     let timelineCollapsed = false;
     let estadosSummaryCollapsed = false;
     let estadosAnalyticsCollapsed = false;
+    const calendarConfigLsKey = `status:${STATUS_PROJECT_KEY}:calendar_config`;
+    let workCalendarConfig: WorkCalendarConfig = readStorageJson<WorkCalendarConfig>(
+        calendarConfigLsKey,
+        buildDefaultCalendarConfig('calendario')
+    ) || buildDefaultCalendarConfig('calendario');
+    const canConfigureCalendar = (() => {
+        try {
+            const sec = loadSecurityContext();
+            const r = String(sec?.userRole || '').toUpperCase();
+            return Boolean(
+                sec?.isSuperAdmin ||
+                r.includes('SUPER') ||
+                r.includes('ADMINISTRADOR') ||
+                r.includes('ADMIN')
+            );
+        } catch {
+            return false;
+        }
+    })();
     let searchQuery = '';
 
     // Filters state
@@ -13423,7 +13450,10 @@ function initStatusPanel() {
         let cur = minT;
         let guard = 0;
         while (cur <= maxT && guard < 5000) {
-            days.push(new Date(cur).toISOString().slice(0, 10));
+            const ds = new Date(cur).toISOString().slice(0, 10);
+            if (timelineFrequency !== 'diario' || isWorkingDateStr(ds, workCalendarConfig)) {
+                days.push(ds);
+            }
             if (monthsByFreq[timelineFrequency]) {
                 cur = addMonthsUtc(cur, monthsByFreq[timelineFrequency]);
             } else {
@@ -13526,37 +13556,75 @@ function initStatusPanel() {
             { v: 'semestral', l: 'Semestral' }
         ];
 
+        const calModeShort = workCalendarConfig.mode === 'oficina' ? 'L-V' : workCalendarConfig.mode === 'obra' ? 'L-S' : 'L-D';
+        const activeSchedLabel = getDayScheduleLabel(activeDateStr, workCalendarConfig);
+        const calendarRulerHtml = !timelineCollapsed
+            ? renderCalendarRulerHtml(timelineDays, activeIndex, workCalendarConfig)
+            : '';
+
         timelineBar.innerHTML = `
-            <div class="q-timeline-row" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--bg-hover); padding: 6px 15px; border-bottom: 1px solid var(--border-color); margin-bottom: ${timelineCollapsed ? '4px' : '10px'};">
-                <div class="q-timeline-left" style="display: flex; align-items: center; gap: 6px;">
-                    <button type="button" id="s-timeline-collapse-btn" class="q-btn-xs" title="${timelineCollapsed ? 'Abrir línea de tiempo' : 'Recoger línea de tiempo'}" style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg); font-weight: bold; cursor: pointer;">
-                        <i class="fa-solid ${timelineCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}"></i>
-                        <span style="font-size:10px;">Línea de tiempo</span>
-                    </button>
-                    ${!timelineCollapsed ? `
-                        <button type="button" id="s-timeline-play-btn" class="q-btn-xs ${isPlaying ? 'active' : ''}" style="display: flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg); font-weight: bold; cursor: pointer;">
-                            <i class="fa-solid ${isPlaying ? 'fa-pause' : 'fa-play'}"></i> ${isPlaying ? 'Pausar' : 'Simular'}
+            <div class="q-timeline-wrap" style="background: var(--bg-hover); padding: 6px 15px 8px 15px; border-bottom: 1px solid var(--border-color); margin-bottom: ${timelineCollapsed ? '4px' : '10px'};">
+                <div class="q-timeline-row" style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                    <div class="q-timeline-left" style="display: flex; align-items: center; gap: 6px;">
+                        <button type="button" id="s-timeline-collapse-btn" class="q-btn-xs" title="${timelineCollapsed ? 'Abrir línea de tiempo' : 'Recoger línea de tiempo'}" style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg); font-weight: bold; cursor: pointer;">
+                            <i class="fa-solid ${timelineCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}"></i>
+                            <span style="font-size:10px;">Línea de tiempo</span>
                         </button>
-                        <button type="button" id="s-timeline-today-btn" class="q-btn-xs" style="padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border-color); background: ${selectedTimelineDate === null ? 'var(--primary-color)' : 'var(--card-bg)'}; color: ${selectedTimelineDate === null ? '#fff' : 'inherit'}; font-weight: bold; cursor: pointer;">
-                            Hoy
-                        </button>
-                        <select id="s-timeline-freq" class="q-select" title="Frecuencia de avance automático" style="font-size: 10px; font-weight: 700; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg);">
-                            ${freqOptions.map(o => `<option value="${o.v}" ${timelineFrequency === o.v ? 'selected' : ''}>${o.l}</option>`).join('')}
-                        </select>
-                    ` : ''}
-                </div>
-                ${!timelineCollapsed ? `
-                    <div class="q-timeline-center" style="flex: 1; display: flex; align-items: center;">
-                        <input type="range" id="s-timeline-range-input" min="0" max="${timelineDays.length - 1}" value="${activeIndex}" style="width: 100%; cursor: pointer;" />
+                        ${!timelineCollapsed ? `
+                            <button type="button" id="s-timeline-play-btn" class="q-btn-xs ${isPlaying ? 'active' : ''}" style="display: flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg); font-weight: bold; cursor: pointer;">
+                                <i class="fa-solid ${isPlaying ? 'fa-pause' : 'fa-play'}"></i> ${isPlaying ? 'Pausar' : 'Simular'}
+                            </button>
+                            <button type="button" id="s-timeline-today-btn" class="q-btn-xs" style="padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border-color); background: ${selectedTimelineDate === null ? 'var(--primary-color)' : 'var(--card-bg)'}; color: ${selectedTimelineDate === null ? '#fff' : 'inherit'}; font-weight: bold; cursor: pointer;">
+                                Hoy
+                            </button>
+                            <select id="s-timeline-freq" class="q-select" title="Frecuencia de avance automático" style="font-size: 10px; font-weight: 700; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg);">
+                                ${freqOptions.map(o => `<option value="${o.v}" ${timelineFrequency === o.v ? 'selected' : ''}>${o.l}</option>`).join('')}
+                            </select>
+                            ${canConfigureCalendar ? `
+                                <button type="button" id="s-timeline-cal-btn" class="q-btn-xs" title="Configurar días hábiles y jornada horaria" style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color); background: var(--card-bg); font-weight: 700; cursor: pointer;">
+                                    <i class="fa-solid fa-calendar-days" style="color: var(--primary-color);"></i>
+                                    <span style="font-size:10px;">Calendario (${calModeShort})</span>
+                                </button>
+                            ` : ''}
+                        ` : ''}
                     </div>
-                ` : '<div style="flex:1;"></div>'}
-                <div class="q-timeline-right">
-                    <span class="q-timeline-date-text" style="font-size: 11px; font-weight: bold; color: var(--text-dark-gray); display: flex; align-items: center; gap: 6px;">
-                        <i class="fa-solid fa-calendar-alt" style="color: var(--primary-color);"></i> ${selectedTimelineDate ? formattedDate : 'Hoy (Actual)'}
-                    </span>
+                    ${!timelineCollapsed ? `
+                        <div class="q-timeline-center" style="flex: 1; display: flex; align-items: center;">
+                            <input type="range" id="s-timeline-range-input" min="0" max="${timelineDays.length - 1}" value="${activeIndex}" style="width: 100%; cursor: pointer;" />
+                        </div>
+                    ` : '<div style="flex:1;"></div>'}
+                    <div class="q-timeline-right">
+                        <span class="q-timeline-date-text" style="font-size: 11px; font-weight: bold; color: var(--text-dark-gray); display: flex; align-items: center; gap: 6px;">
+                            <i class="fa-solid fa-calendar-alt" style="color: var(--primary-color);"></i> ${selectedTimelineDate ? formattedDate : 'Hoy (Actual)'}${activeSchedLabel ? ` <span style="font-size:10px; font-weight:600; opacity:0.75;">(${activeSchedLabel})</span>` : ''}
+                        </span>
+                    </div>
                 </div>
+                ${calendarRulerHtml}
             </div>
         `;
+
+        timelineBar.querySelector('#s-timeline-cal-btn')?.addEventListener('click', () => {
+            openWorkCalendarModal(workCalendarConfig, (nextCfg) => {
+                workCalendarConfig = nextCfg;
+                writeStorageJson(calendarConfigLsKey, workCalendarConfig);
+                updateTimelineData();
+                renderStatusContent();
+            });
+        });
+
+        timelineBar.querySelectorAll('.s-cal-day-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const idx = parseInt((btn as HTMLElement).getAttribute('data-cal-idx') || '-1', 10);
+                if (idx < 0 || idx >= timelineDays.length) return;
+                stopTimelinePlayback();
+                timelineIndex = idx;
+                selectedTimelineDate = idx === timelineDays.length - 1 ? null : timelineDays[idx];
+                renderStatusContent();
+                if (typeof (window as any).refreshStatusCharts === 'function') {
+                    (window as any).refreshStatusCharts();
+                }
+            });
+        });
 
         timelineBar.querySelector('#s-timeline-collapse-btn')?.addEventListener('click', () => {
             timelineCollapsed = !timelineCollapsed;
