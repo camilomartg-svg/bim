@@ -363,29 +363,36 @@
 
                 <div class="toolbar-group measure-group"
                     style="display: flex; gap: 2px; margin: 0 4px; border-left: 1px solid #ccc; border-right: 1px solid #ccc; padding: 0 4px; position: relative;">
-                    <button id="btn-measure-length" class="projection-toggle-btn" title="Medir Longitud">
+                    <button id="btn-measure-group-toggle" type="button" class="projection-toggle-btn toolbar-group-toggle" title="Herramientas de Medición">
                         <span class="material-symbols-outlined">straighten</span>
+                        <span>Medidas</span>
+                        <span class="material-symbols-outlined toolbar-group-caret">expand_more</span>
                     </button>
-                    <button id="btn-measure-area" class="projection-toggle-btn" title="Medir Área">
-                        <span class="material-symbols-outlined">architecture</span>
-                    </button>
-                    <button id="btn-measure-angle" class="projection-toggle-btn" title="Medir Ángulo">
-                        <span class="material-symbols-outlined">polyline</span>
-                    </button>
-                    <button id="btn-measure-slope" class="projection-toggle-btn" title="Medir Pendiente">
-                        <span class="material-symbols-outlined">trending_up</span>
-                    </button>
+                    <div id="measure-group-items" class="toolbar-group-items">
+                        <button id="btn-measure-length" class="projection-toggle-btn" title="Medir Longitud">
+                            <span class="material-symbols-outlined">straighten</span>
+                        </button>
+                        <button id="btn-measure-area" class="projection-toggle-btn" title="Medir Área">
+                            <span class="material-symbols-outlined">architecture</span>
+                        </button>
+                        <button id="btn-measure-angle" class="projection-toggle-btn" title="Medir Ángulo">
+                            <span class="material-symbols-outlined">polyline</span>
+                        </button>
+                        <button id="btn-measure-slope" class="projection-toggle-btn" title="Medir Pendiente">
+                            <span class="material-symbols-outlined">trending_up</span>
+                        </button>
 
-                    <button id="btn-measure-point" class="projection-toggle-btn" title="Coordenada Punto">
-                        <span class="material-symbols-outlined">my_location</span>
-                    </button>
-                    <button id="btn-snap-config" class="projection-toggle-btn" title="Configurar Imán de Snapping">
-                        <span class="material-symbols-outlined">center_focus_strong</span>
-                    </button>
-                    <button id="btn-measure-delete" class="projection-toggle-btn" title="Borrar Medidas"
-                        style="color: #ff0000;">
-                        <span class="material-symbols-outlined">delete</span>
-                    </button>
+                        <button id="btn-measure-point" class="projection-toggle-btn" title="Coordenada Punto">
+                            <span class="material-symbols-outlined">my_location</span>
+                        </button>
+                        <button id="btn-snap-config" class="projection-toggle-btn" title="Configurar Imán de Snapping">
+                            <span class="material-symbols-outlined">center_focus_strong</span>
+                        </button>
+                        <button id="btn-measure-delete" class="projection-toggle-btn" title="Borrar Medidas"
+                            style="color: #ff0000;">
+                            <span class="material-symbols-outlined">delete</span>
+                        </button>
+                    </div>
 
                     <!-- Snap Config Dropdown Panel -->
                     <div id="snap-config-panel" class="snap-config-panel">
@@ -424,31 +431,38 @@
 
                 <div class="toolbar-group annotation-group"
                     style="display: flex; gap: 2px; margin: 0 4px; border-left: 1px solid #ccc; border-right: 1px solid #ccc; padding: 0 4px; position: relative;">
-                    <button id="btn-annotation-cloud" class="projection-toggle-btn" title="Nube de Revisión con Comentario">
-                        <span class="material-symbols-outlined">filter_drama</span>
-                    </button>
-                    <button id="btn-annotation-rect" class="projection-toggle-btn" title="Rectángulo en Cara 3D">
-                        <span class="material-symbols-outlined">crop_square</span>
-                    </button>
-                    <button id="btn-annotation-circle" class="projection-toggle-btn" title="Círculo en Cara 3D">
-                        <span class="material-symbols-outlined">radio_button_unchecked</span>
-                    </button>
-                    <button id="btn-annotation-line" class="projection-toggle-btn" title="Línea en Cara 3D">
-                        <span class="material-symbols-outlined">horizontal_rule</span>
-                    </button>
-                    <button id="btn-annotation-freehand" class="projection-toggle-btn" title="Dibujo Libre en Cara 3D">
+                    <button id="btn-annotation-group-toggle" type="button" class="projection-toggle-btn toolbar-group-toggle" title="Herramientas de Anotación">
                         <span class="material-symbols-outlined">draw</span>
+                        <span>Anotar</span>
+                        <span class="material-symbols-outlined toolbar-group-caret">expand_more</span>
                     </button>
-                    <button id="btn-annotation-color" class="projection-toggle-btn" title="Color de Anotación">
-                        <span class="material-symbols-outlined" id="annotation-color-icon" style="color: #e53e3e;">palette</span>
-                    </button>
-                    <button id="btn-annotation-undo" class="projection-toggle-btn" title="Deshacer última anotación (Ctrl+Z)">
-                        <span class="material-symbols-outlined">undo</span>
-                    </button>
-                    <button id="btn-annotation-delete" class="projection-toggle-btn" title="Borrar Anotaciones"
-                        style="color: #ff0000;">
-                        <span class="material-symbols-outlined">delete_sweep</span>
-                    </button>
+                    <div id="annotation-group-items" class="toolbar-group-items">
+                        <button id="btn-annotation-cloud" class="projection-toggle-btn" title="Nube de Revisión con Comentario">
+                            <span class="material-symbols-outlined">filter_drama</span>
+                        </button>
+                        <button id="btn-annotation-rect" class="projection-toggle-btn" title="Rectángulo en Cara 3D">
+                            <span class="material-symbols-outlined">crop_square</span>
+                        </button>
+                        <button id="btn-annotation-circle" class="projection-toggle-btn" title="Círculo en Cara 3D">
+                            <span class="material-symbols-outlined">radio_button_unchecked</span>
+                        </button>
+                        <button id="btn-annotation-line" class="projection-toggle-btn" title="Línea en Cara 3D">
+                            <span class="material-symbols-outlined">horizontal_rule</span>
+                        </button>
+                        <button id="btn-annotation-freehand" class="projection-toggle-btn" title="Dibujo Libre en Cara 3D">
+                            <span class="material-symbols-outlined">draw</span>
+                        </button>
+                        <button id="btn-annotation-color" class="projection-toggle-btn" title="Color de Anotación">
+                            <span class="material-symbols-outlined" id="annotation-color-icon" style="color: #e53e3e;">palette</span>
+                        </button>
+                        <button id="btn-annotation-undo" class="projection-toggle-btn" title="Deshacer última anotación (Ctrl+Z)">
+                            <span class="material-symbols-outlined">undo</span>
+                        </button>
+                        <button id="btn-annotation-delete" class="projection-toggle-btn" title="Borrar Anotaciones"
+                            style="color: #ff0000;">
+                            <span class="material-symbols-outlined">delete_sweep</span>
+                        </button>
+                    </div>
 
                     <!-- Color Picker Palette Dropdown -->
                     <div id="annotation-color-panel" class="snap-config-panel" style="width: 170px; padding: 10px;">

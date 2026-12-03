@@ -862,6 +862,109 @@ body.dark-mode .viewer-project-badge .material-symbols-outlined,
     flex-shrink: 0;
 }
 
+/* Collapsible Toolbar Groups (Medidas & Anotaciones) */
+.toolbar-group-items {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.toolbar-group-toggle {
+    display: none;
+    align-items: center;
+    gap: 4px;
+    font-weight: 600;
+}
+
+.toolbar-group-toggle .toolbar-group-caret {
+    font-size: 16px !important;
+    transition: transform 0.15s ease;
+}
+
+.toolbar-group.is-open .toolbar-group-toggle .toolbar-group-caret {
+    transform: rotate(180deg);
+}
+
+/* PC screens where extended toolbar overflows: group Medidas & Anotaciones into dropdowns */
+@media (min-width: 1025px) {
+    .top-bar.pc-grouped-toolbar .top-controls {
+        overflow: visible;
+        justify-content: flex-end;
+    }
+
+    .top-bar.pc-grouped-toolbar .toolbar-group.measure-group .toolbar-group-toggle,
+    .top-bar.pc-grouped-toolbar .toolbar-group.annotation-group .toolbar-group-toggle {
+        display: inline-flex;
+    }
+
+    .top-bar.pc-grouped-toolbar .toolbar-group.measure-group .toolbar-group-items,
+    .top-bar.pc-grouped-toolbar .toolbar-group.annotation-group .toolbar-group-items {
+        display: none;
+        position: fixed;
+        top: 64px;
+        left: 0;
+        z-index: 10050;
+        background: var(--bg-white, #ffffff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 10px;
+        padding: 6px;
+        gap: 4px;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+    }
+
+    body.dark-mode .top-bar.pc-grouped-toolbar .toolbar-group.measure-group .toolbar-group-items,
+    body.dark-mode .top-bar.pc-grouped-toolbar .toolbar-group.annotation-group .toolbar-group-items {
+        background: #1e293b;
+        border-color: #334155;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .top-bar.pc-grouped-toolbar .toolbar-group.measure-group.is-open .toolbar-group-items,
+    .top-bar.pc-grouped-toolbar .toolbar-group.annotation-group.is-open .toolbar-group-items {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+    }
+
+    .top-bar.pc-ultra-compact .toolbar-group.visibility-group .projection-toggle-btn span:not(.material-symbols-outlined),
+    .top-bar.pc-ultra-compact #grid-toggle span:not(.material-symbols-outlined),
+    .top-bar.pc-ultra-compact #perf-mode-toggle span:not(.material-symbols-outlined),
+    .top-bar.pc-ultra-compact #multiselect-toggle span:not(.material-symbols-outlined),
+    .top-bar.pc-ultra-compact #clipper-toggle span:not(.material-symbols-outlined),
+    .top-bar.pc-ultra-compact #quantities-toggle span:not(.material-symbols-outlined),
+    .top-bar.pc-ultra-compact #status-toggle span:not(.material-symbols-outlined) {
+        display: none;
+    }
+}
+
+/* Tablets & Mobile (<= 1024px): keep all items expanded and horizontally scrollable */
+@media (max-width: 1024px) {
+    .top-bar {
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+        touch-action: pan-x !important;
+        scrollbar-width: none !important;
+        justify-content: flex-start !important;
+        gap: 10px !important;
+    }
+    .top-bar::-webkit-scrollbar {
+        display: none !important;
+    }
+    .top-controls {
+        flex: 0 0 auto !important;
+        justify-content: flex-start !important;
+        overflow: visible !important;
+    }
+    .toolbar-group-toggle {
+        display: none !important;
+    }
+    .toolbar-group-items {
+        display: flex !important;
+        position: static !important;
+    }
+}
+
 /* View Dropdown */
 .view-dropdown-container {
     position: relative;

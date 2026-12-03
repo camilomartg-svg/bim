@@ -8626,6 +8626,144 @@ if (viewDropdownBtn && viewDropdownMenu) {
     });
 }
 
+(function initResponsivePcToolbarGrouping() {
+    const topBar = document.querySelector('.top-bar') as HTMLElement | null;
+    const topControls = document.querySelector('.top-controls') as HTMLElement | null;
+    const measureGroup = document.querySelector('.toolbar-group.measure-group') as HTMLElement | null;
+    const annotationGroup = document.querySelector('.toolbar-group.annotation-group') as HTMLElement | null;
+    const measureToggle = document.getElementById('btn-measure-group-toggle');
+    const annotationToggle = document.getElementById('btn-annotation-group-toggle');
+    const measureItems = document.getElementById('measure-group-items');
+    const annotationItems = document.getElementById('annotation-group-items');
+
+    if (!topBar || !topControls) return;
+
+    const positionPopup = (toggleBtn: HTMLElement | null, itemsEl: HTMLElement | null) => {
+        if (!toggleBtn || !itemsEl || !topBar.classList.contains('pc-grouped-toolbar')) return;
+        const rect = toggleBtn.getBoundingClientRect();
+        itemsEl.style.top = `${Math.round(rect.bottom + 6)}px`;
+        const popupW = itemsEl.offsetWidth || 260;
+        const left = Math.max(8, Math.min(window.innerWidth - popupW - 8, rect.left));
+        itemsEl.style.left = `${Math.round(left)}px`;
+    };
+
+    const closeAllGroups = () => {
+        measureGroup?.classList.remove('is-open');
+        annotationGroup?.classList.remove('is-open');
+    };
+
+    const syncToggleActiveStates = () => {
+        if (measureToggle && measureItems) {
+            const hasActive = Boolean(measureItems.querySelector('.projection-toggle-btn.active'));
+            measureToggle.classList.toggle('active', hasActive);
+        }
+        if (annotationToggle && annotationItems) {
+            const hasActive = Boolean(annotationItems.querySelector('.projection-toggle-btn.active'));
+            annotationToggle.classList.toggle('active', hasActive);
+        }
+    };
+
+    const evaluateToolbarLayout = () => {
+        // Celulares y tablets (<= 1024px): nunca agrupar, se desplaza horizontalmente
+        if (window.innerWidth <= 1024) {
+            topBar.classList.remove('pc-grouped-toolbar', 'pc-ultra-compact');
+            closeAllGroups();
+            if (measureItems) { measureItems.style.left = ''; measureItems.style.top = ''; }
+            if (annotationItems) { annotationItems.style.left = ''; annotationItems.style.top = ''; }
+            return;
+        }
+
+        // 1. Probar estado expandido en PC
+        topBar.classList.remove('pc-grouped-toolbar', 'pc-ultra-compact');
+        const needsGrouping = topControls.scrollWidth > topControls.clientWidth + 2;
+
+        if (needsGrouping) {
+            topBar.classList.add('pc-grouped-toolbar');
+            // 2. Si aún con Medidas y Anotar agrupados no cabe en una ventana PC muy angosta, compactar textos
+            if (topControls.scrollWidth > topControls.clientWidth + 2) {
+                topBar.classList.add('pc-ultra-compact');
+            }
+        } else {
+            closeAllGroups();
+        }
+
+        if (measureGroup?.classList.contains('is-open')) positionPopup(measureToggle, measureItems);
+        if (annotationGroup?.classList.contains('is-open')) positionPopup(annotationToggle, annotationItems);
+    };
+
+    measureToggle?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = !measureGroup?.classList.contains('is-open');
+        closeAllGroups();
+        if (willOpen && measureGroup) {
+            measureGroup.classList.add('is-open');
+            positionPopup(measureToggle, measureItems);
+        }
+    });
+
+    annotationToggle?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = !annotationGroup?.classList.contains('is-open');
+        closeAllGroups();
+        if (willOpen && annotationGroup) {
+            annotationGroup.classList.add('is-open');
+            positionPopup(annotationToggle, annotationItems);
+        }
+    });
+
+    // Cerrar desplegable al elegir herramienta (excepto imán de snap y paleta de color)
+    measureItems?.addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement).closest('button');
+        if (btn && btn.id !== 'btn-snap-config') {
+            setTimeout(() => {
+                measureGroup?.classList.remove('is-open');
+                syncToggleActiveStates();
+            }, 0);
+        } else {
+            setTimeout(syncToggleActiveStates, 0);
+        }
+    });
+
+    annotationItems?.addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement).closest('button');
+        if (btn && btn.id !== 'btn-annotation-color') {
+            setTimeout(() => {
+                annotationGroup?.classList.remove('is-open');
+                syncToggleActiveStates();
+            }, 0);
+        } else {
+            setTimeout(syncToggleActiveStates, 0);
+        }
+    });
+
+    document.addEventListener('click', (e) => {
+        const t = e.target as HTMLElement;
+        if (!t.closest('.toolbar-group.measure-group') && !t.closest('.toolbar-group.annotation-group')) {
+            closeAllGroups();
+        }
+        setTimeout(syncToggleActiveStates, 0);
+    });
+
+    let rafId = 0;
+    const scheduleEvaluate = () => {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            evaluateToolbarLayout();
+        });
+    };
+
+    window.addEventListener('resize', scheduleEvaluate);
+    if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(scheduleEvaluate);
+        ro.observe(topBar);
+        ro.observe(topControls);
+    }
+    // Re-evaluar tras carga de badge de proyecto o perfil de usuario
+    setTimeout(evaluateToolbarLayout, 150);
+    setTimeout(evaluateToolbarLayout, 800);
+})();
+
 const viewButtons = document.querySelectorAll('.view-btn');
 viewButtons.forEach(btn => {
     btn.addEventListener('click', async () => {
