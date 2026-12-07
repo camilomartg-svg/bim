@@ -642,9 +642,30 @@
             const createSubmitBtn = document.getElementById('submit-create-company-btn');
             const createErrorEl = document.getElementById('create-company-error');
 
+            const generateUniqueCompanyCode = (companies = []) => {
+                const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+                const existingCodes = new Set(
+                    (Array.isArray(companies) ? companies : [])
+                        .map(c => (c?.code || '').toString().trim().toUpperCase())
+                        .filter(Boolean)
+                );
+                let code = '';
+                do {
+                    code = '';
+                    for (let i = 0; i < 6; i++) {
+                        code += chars.charAt(Math.floor(Math.random() * chars.length));
+                    }
+                } while (existingCodes.has(code));
+                return code;
+            };
+
             const openCreateModal = () => {
                 if (!createModal) return;
                 createErrorEl?.classList.add('hidden');
+                const codeInput = document.getElementById('new-company-code');
+                if (codeInput) {
+                    codeInput.value = generateUniqueCompanyCode(staticEmpresas);
+                }
                 createModal.classList.remove('hidden');
                 createModal.classList.add('flex');
                 document.getElementById('new-company-name')?.focus();
@@ -681,7 +702,7 @@
                 if (!companyName) return;
 
                 const rawCode = (codeInput?.value || '').trim().toUpperCase();
-                const companyCode = rawCode || companyName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase() || 'EMP';
+                let companyCode = /^[A-Z0-9]{6}$/.test(rawCode) ? rawCode : generateUniqueCompanyCode(staticEmpresas);
                 const companyCity = (cityInput?.value || '').trim() || 'BOGOTÁ DC, COLOMBIA';
                 const razonSocial = (razonInput?.value || '').trim() || companyName;
 
@@ -723,6 +744,14 @@
                         const fresh = await window.NoraDriveStore.getJson('empresas.json', { force: true });
                         if (Array.isArray(fresh)) currentEmpresas = fresh;
                     } catch (_) {}
+
+                    const existingCodes = new Set(
+                        currentEmpresas.map(c => (c?.code || '').toString().trim().toUpperCase()).filter(Boolean)
+                    );
+                    if (existingCodes.has(companyCode)) {
+                        companyCode = generateUniqueCompanyCode(currentEmpresas);
+                        newCompany.code = companyCode;
+                    }
 
                     currentEmpresas.push(newCompany);
 
@@ -769,8 +798,8 @@
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label for="new-company-code" class="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-1.5">Código</label>
-                        <input id="new-company-code" type="text" maxlength="6" placeholder="Ej: ARQ"
-                            class="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3.5 py-2.5 text-sm uppercase text-gray-900 dark:text-white focus:border-black dark:focus:border-white focus:outline-none" />
+                        <input id="new-company-code" type="text" maxlength="6" readonly
+                            class="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800/70 px-3.5 py-2.5 text-sm font-mono uppercase text-gray-600 dark:text-gray-300 cursor-not-allowed focus:outline-none" />
                     </div>
                     <div>
                         <label for="new-company-city" class="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-1.5">Ciudad</label>
