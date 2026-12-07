@@ -157,20 +157,26 @@
         <div class="px-8 flex-1 flex flex-col justify-start py-8">
         
         <!-- Top Section: Title & Description -->
-        <div class="flex flex-col md:flex-row justify-between items-end mb-8 w-full max-w-[95%] mx-auto gap-4">
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-end mb-8 w-full max-w-[95%] mx-auto gap-4">
             <div class="flex items-start">
                 <h1 class="text-6xl md:text-8xl font-medium tracking-tighter leading-none" style="letter-spacing: -0.04em;">EMPRESAS</h1>
                 <span id="company-count" class="text-lg font-medium ml-4 mt-2">(0)</span>
             </div>
-            <div class="hidden md:block max-w-sm text-right">
-                <p class="text-sm font-medium leading-tight text-gray-600 mb-3">
+            <div class="flex flex-col items-start md:items-end max-w-sm text-left md:text-right">
+                <p class="hidden md:block text-sm font-medium leading-tight text-gray-600 mb-3">
                     Plataforma centralizada.<br>
                     Seleccione su espacio de trabajo corporativo para acceder a sus proyectos.
                 </p>
-                <a id="super-admin-link" href="super-admin.html" class="hidden inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white hover:bg-black transition-colors">
-                    <span class="material-symbols-outlined text-[16px]">settings</span>
-                    Configuración Global
-                </a>
+                <div class="flex flex-wrap items-center gap-2 md:justify-end">
+                    <button id="create-company-btn" type="button" class="inline-flex items-center gap-2 rounded-xl bg-black dark:bg-white px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white dark:text-black hover:opacity-85 transition-opacity cursor-pointer">
+                        <span class="material-symbols-outlined text-[16px]">add_business</span>
+                        Nueva Empresa
+                    </button>
+                    <a id="super-admin-link" href="super-admin.html" class="hidden inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white hover:bg-black transition-colors">
+                        <span class="material-symbols-outlined text-[16px]">settings</span>
+                        Configuración Global
+                    </a>
+                </div>
             </div>
         </div>
 
@@ -626,8 +632,169 @@
             } catch (e) {
                 console.error("Error en sincronización en segundo plano:", e);
             }
+
+            // Modal Crear Nueva Empresa
+            const createModal = document.getElementById('create-company-modal');
+            const createBtn = document.getElementById('create-company-btn');
+            const closeCreateModalBtn = document.getElementById('close-create-company-modal');
+            const cancelCreateModalBtn = document.getElementById('cancel-create-company-btn');
+            const createForm = document.getElementById('create-company-form');
+            const createSubmitBtn = document.getElementById('submit-create-company-btn');
+            const createErrorEl = document.getElementById('create-company-error');
+
+            const openCreateModal = () => {
+                if (!createModal) return;
+                createErrorEl?.classList.add('hidden');
+                createModal.classList.remove('hidden');
+                createModal.classList.add('flex');
+                document.getElementById('new-company-name')?.focus();
+            };
+
+            const closeCreateModal = () => {
+                if (!createModal) return;
+                createModal.classList.add('hidden');
+                createModal.classList.remove('flex');
+                createForm?.reset();
+                createErrorEl?.classList.add('hidden');
+            };
+
+            createBtn?.addEventListener('click', openCreateModal);
+            closeCreateModalBtn?.addEventListener('click', closeCreateModal);
+            cancelCreateModalBtn?.addEventListener('click', closeCreateModal);
+            createModal?.addEventListener('click', (e) => {
+                if (e.target === createModal) closeCreateModal();
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && createModal && !createModal.classList.contains('hidden')) {
+                    closeCreateModal();
+                }
+            });
+
+            createForm?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const nameInput = document.getElementById('new-company-name');
+                const codeInput = document.getElementById('new-company-code');
+                const cityInput = document.getElementById('new-company-city');
+                const razonInput = document.getElementById('new-company-razon');
+
+                const companyName = (nameInput?.value || '').trim();
+                if (!companyName) return;
+
+                const rawCode = (codeInput?.value || '').trim().toUpperCase();
+                const companyCode = rawCode || companyName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase() || 'EMP';
+                const companyCity = (cityInput?.value || '').trim() || 'BOGOTÁ DC, COLOMBIA';
+                const razonSocial = (razonInput?.value || '').trim() || companyName;
+
+                const userEmail = (userAccount && userAccount.username) ? userAccount.username.toLowerCase().trim() : '';
+                const ts = Date.now();
+                const id = 'empresa-' + ts;
+                const configUrl = `config-${id}.json`;
+
+                const newCompany = {
+                    id,
+                    name: companyName,
+                    razonSocial,
+                    code: companyCode,
+                    city: companyCity,
+                    admins: userEmail ? [userEmail] : [],
+                    members: [],
+                    zonaHoraria: 'America/Bogota',
+                    configUrl
+                };
+
+                const newConfig = {
+                    portal: { name: companyName },
+                    projects: []
+                };
+
+                createErrorEl?.classList.add('hidden');
+                if (createSubmitBtn) {
+                    createSubmitBtn.disabled = true;
+                    createSubmitBtn.textContent = 'Creando...';
+                }
+
+                try {
+                    if (!window.NoraDriveStore || typeof window.NoraDriveStore.saveJson !== 'function') {
+                        throw new Error('El servicio de almacenamiento no está disponible.');
+                    }
+
+                    let currentEmpresas = Array.isArray(staticEmpresas) ? [...staticEmpresas] : [];
+                    try {
+                        const fresh = await window.NoraDriveStore.getJson('empresas.json', { force: true });
+                        if (Array.isArray(fresh)) currentEmpresas = fresh;
+                    } catch (_) {}
+
+                    currentEmpresas.push(newCompany);
+
+                    await window.NoraDriveStore.saveJson('empresas.json', currentEmpresas);
+                    await window.NoraDriveStore.saveJson(configUrl, newConfig);
+
+                    staticEmpresas = currentEmpresas;
+                    renderCompaniesUI(staticEmpresas, [], []);
+                    closeCreateModal();
+                } catch (err) {
+                    console.error('Error al crear empresa:', err);
+                    if (createErrorEl) {
+                        createErrorEl.textContent = err?.message || 'No se pudo crear la empresa. Inténtalo de nuevo.';
+                        createErrorEl.classList.remove('hidden');
+                    }
+                } finally {
+                    if (createSubmitBtn) {
+                        createSubmitBtn.disabled = false;
+                        createSubmitBtn.textContent = 'Crear Empresa';
+                    }
+                }
+            });
         });
     </script>
+
+    <!-- Modal Crear Nueva Empresa -->
+    <div id="create-company-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-2xl p-6">
+            <div class="flex items-center justify-between mb-5">
+                <div>
+                    <h2 class="text-lg font-bold tracking-tight text-gray-900 dark:text-white">Nueva Empresa</h2>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Crea un nuevo espacio de trabajo corporativo.</p>
+                </div>
+                <button id="close-create-company-modal" type="button" class="rounded-lg p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+            </div>
+            <form id="create-company-form" class="space-y-4">
+                <div>
+                    <label for="new-company-name" class="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-1.5">Nombre de la Empresa *</label>
+                    <input id="new-company-name" type="text" required placeholder="Ej: ARQUITECTURA SAS"
+                        class="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3.5 py-2.5 text-sm text-gray-900 dark:text-white focus:border-black dark:focus:border-white focus:outline-none" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label for="new-company-code" class="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-1.5">Código</label>
+                        <input id="new-company-code" type="text" maxlength="6" placeholder="Ej: ARQ"
+                            class="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3.5 py-2.5 text-sm uppercase text-gray-900 dark:text-white focus:border-black dark:focus:border-white focus:outline-none" />
+                    </div>
+                    <div>
+                        <label for="new-company-city" class="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-1.5">Ciudad</label>
+                        <input id="new-company-city" type="text" placeholder="BOGOTÁ DC, COLOMBIA"
+                            class="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3.5 py-2.5 text-sm text-gray-900 dark:text-white focus:border-black dark:focus:border-white focus:outline-none" />
+                    </div>
+                </div>
+                <div>
+                    <label for="new-company-razon" class="block text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300 mb-1.5">Razón Social (Opcional)</label>
+                    <input id="new-company-razon" type="text" placeholder="Si es igual al nombre, déjalo vacío"
+                        class="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3.5 py-2.5 text-sm text-gray-900 dark:text-white focus:border-black dark:focus:border-white focus:outline-none" />
+                </div>
+                <p id="create-company-error" class="hidden text-xs font-medium text-red-600 dark:text-red-400"></p>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button id="cancel-create-company-btn" type="button" class="rounded-xl border border-gray-300 dark:border-gray-700 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer">
+                        Cancelar
+                    </button>
+                    <button id="submit-create-company-btn" type="submit" class="rounded-xl bg-black dark:bg-white px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white dark:text-black hover:opacity-85 transition-opacity cursor-pointer">
+                        Crear Empresa
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
     <script src="pwa-helper.js"></script>
 </body>
 
