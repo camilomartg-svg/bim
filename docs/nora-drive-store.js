@@ -255,14 +255,32 @@
     return await res.json();
   }
 
+  async function fetchWithTimeout(url, options, timeoutMs) {
+    if (!originalFetch) throw new Error('fetch no disponible');
+    var ms = typeof timeoutMs === 'number' ? timeoutMs : 5000;
+    if (typeof AbortController === 'undefined') {
+      return await originalFetch(url, options);
+    }
+    var controller = new AbortController();
+    var timer = setTimeout(function () {
+      try { controller.abort(); } catch (e) {}
+    }, ms);
+    try {
+      var opts = Object.assign({}, options || {}, { signal: controller.signal });
+      return await originalFetch(url, opts);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function fetchDriveJsonNetwork(cleanFile, forceRefresh, fallbackUrl) {
     if (!originalFetch) throw new Error('fetch no disponible');
     var qs = '?action=getDriveJson&file=' + encodeURIComponent(cleanFile) + (forceRefresh ? '&force=1' : '') + '&_t=' + Date.now();
-    var res = await originalFetch(API_URL + qs, {
+    var res = await fetchWithTimeout(API_URL + qs, {
       method: 'GET',
       cache: 'no-store',
       _noraStaticBypass: true
-    });
+    }, 5000);
 
     if (!res.ok) {
       throw new Error('HTTP ' + res.status + ' leyendo Drive JSON');
@@ -358,11 +376,11 @@
       '&_t=' + Date.now();
 
     try {
-      var res = await originalFetch(API_URL + qs, {
+      var res = await fetchWithTimeout(API_URL + qs, {
         method: 'GET',
         cache: 'no-store',
         _noraStaticBypass: true
-      });
+      }, 5000);
       if (res.ok) {
         var json = await res.json();
         if (json && json.source === 'drive_json' && json.status === 'success') {
