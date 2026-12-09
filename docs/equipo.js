@@ -4557,8 +4557,8 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
             <div class="text-[11px] text-slate-400">${escapeHtml(leadMeta.company)} • ${escapeHtml(leadMeta.cargo)}</div>
           </div>
 
-          <!-- 3. Equipo de Tarea Section -->
-          <div class="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-700/60">
+          <!-- 3. Equipo de Tarea Section (Indentado jerárquico) -->
+          <div class="ml-3 sm:ml-6 pl-4 border-l-2 border-purple-200 dark:border-purple-800/70 space-y-3 pt-1">
             <div class="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
               <span class="flex items-center gap-1.5 uppercase tracking-wider text-[11px] text-emerald-700 dark:text-emerald-300">
                 <span class="material-symbols-outlined text-[16px]">task_alt</span> 3. Equipo de Tarea (Miembros C) (${nonLeaderMembers.length})
@@ -4578,20 +4578,28 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
               </div>
             </div>
 
-            <!-- Disciplines / Sub-teams List (If any exist) -->
+            <!-- Disciplines / Sub-teams List (Separados visualmente) -->
             ${taskTeams.length > 0 ? `
-              <div class="flex flex-wrap gap-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/60 dark:border-slate-700/40">
-                <span class="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-500 w-full mb-1">Disciplinas / Sub-equipos:</span>
-                ${taskTeams.map(tt => `
-                  <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-100/80 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 text-xs font-bold border border-emerald-200 dark:border-emerald-800">
-                    <span class="material-symbols-outlined text-[13px]">check_box</span> ${escapeHtml(tt.name)} (${escapeHtml(tt.discipline || 'General')})
-                    ${(canCreateDeliveryTeams || isCurrentLeader) ? `
-                      <button onclick="deleteTaskTeam('${dt.id}', '${tt.id}')" class="text-emerald-600 dark:text-emerald-400 hover:text-rose-600 ml-1 transition-colors flex items-center cursor-pointer" title="Eliminar disciplina">
-                        <span class="material-symbols-outlined text-[12px] font-bold">close</span>
-                      </button>
-                    ` : ''}
-                  </span>
-                `).join('')}
+              <div class="space-y-2">
+                <span class="block text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">Equipos de Tarea / Disciplinas (${taskTeams.length}):</span>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  ${taskTeams.map(tt => `
+                    <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span class="material-symbols-outlined text-[16px] text-emerald-600 dark:text-emerald-400 shrink-0">check_box</span>
+                        <div class="min-w-0">
+                          <div class="text-xs font-bold text-emerald-900 dark:text-emerald-100 truncate">${escapeHtml(tt.name)}</div>
+                          <div class="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 truncate">${escapeHtml(tt.discipline || 'General')}</div>
+                        </div>
+                      </div>
+                      ${(canCreateDeliveryTeams || isCurrentLeader) ? `
+                        <button onclick="deleteTaskTeam('${dt.id}', '${tt.id}')" class="p-1 rounded-lg text-emerald-600 dark:text-emerald-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors flex items-center shrink-0 cursor-pointer" title="Eliminar disciplina">
+                          <span class="material-symbols-outlined text-[14px] font-bold">close</span>
+                        </button>
+                      ` : ''}
+                    </div>
+                  `).join('')}
+                </div>
               </div>
             ` : ''}
 
