@@ -1096,60 +1096,68 @@
 
     if (el.breadcrumbProyecto) el.breadcrumbProyecto.textContent = (activeProject.name || projectSlug || 'PROYECTO').toUpperCase();
 
-    // 4. Cargar Directorio de Nora desde Google Apps Script
-    try {
-      const dirRes = await fetch(GOOGLE_SCRIPT_URL);
-      if (dirRes.ok) {
-        allDirectoryUsers = await dirRes.json();
-        const myEmail = (currentUser?.username || currentUser?.email || '').toLowerCase().trim();
-        if (myEmail && Array.isArray(allDirectoryUsers)) {
-          const myDir = allDirectoryUsers.find(du => du.email && du.email.toLowerCase().trim() === myEmail);
-          const dirName = myDir?.nombre || myDir?.name || myDir?.Nombre;
-          if (dirName && dirName.trim() && (!currentUser.name || currentUser.name === myEmail || currentUser.name.toLowerCase() === 'nuevo usuario')) {
-            currentUser.name = dirName.trim();
-            try {
-              const storageLoc = localStorage.getItem('userAccount') ? localStorage : sessionStorage;
-              storageLoc.setItem('userAccount', JSON.stringify(currentUser));
-            } catch (e) {}
-          }
-        }
-        evaluatePermissions();
-      }
-    } catch (e) {
-      console.warn('Directorio Nora no disponible:', e);
-    }
-
-    // 5. Cargar Equipos de Tarea desde Google Sheets automáticamente
-    try {
-      const teamsRes = await fetch(`${GOOGLE_SCRIPT_URL}?action=getTeams&empresa=${encodeURIComponent(companyId)}&proyecto=${encodeURIComponent(projectSlug)}&t=${Date.now()}`);
-      if (teamsRes.ok) {
-        const remoteTeams = await teamsRes.json();
-        if (Array.isArray(remoteTeams) && remoteTeams.length > 0) {
-          if (!Array.isArray(activeProject.equiposDeTarea)) {
-            activeProject.equiposDeTarea = [];
-          }
-          remoteTeams.forEach(rt => {
-            const existing = activeProject.equiposDeTarea.find(lt => lt.name.toUpperCase().trim() === rt.name.toUpperCase().trim());
-            if (existing) {
-              const memberSet = new Set([...(existing.members || []), ...(rt.members || [])]);
-              existing.members = Array.from(memberSet);
-            } else {
-              activeProject.equiposDeTarea.push({
-                name: rt.name.toUpperCase().trim(),
-                members: rt.members || []
-              });
-            }
-          });
-        }
-      }
-    } catch (err) {
-      console.warn('No se pudieron obtener equipos desde Google Sheets:', err);
-    }
-
     normalizeProjectIsoStructure();
     evaluatePermissions();
     renderAllViews();
     setupDiagramInteractions();
+
+    // 4 y 5. Cargar Directorio y Equipos de Tarea en paralelo en segundo plano sin bloquear el render inicial
+    Promise.allSettled([
+      (async () => {
+        try {
+          const dirRes = await fetch(GOOGLE_SCRIPT_URL);
+          if (dirRes.ok) {
+            allDirectoryUsers = await dirRes.json();
+            const myEmail = (currentUser?.username || currentUser?.email || '').toLowerCase().trim();
+            if (myEmail && Array.isArray(allDirectoryUsers)) {
+              const myDir = allDirectoryUsers.find(du => du.email && du.email.toLowerCase().trim() === myEmail);
+              const dirName = myDir?.nombre || myDir?.name || myDir?.Nombre;
+              if (dirName && dirName.trim() && (!currentUser.name || currentUser.name === myEmail || currentUser.name.toLowerCase() === 'nuevo usuario')) {
+                currentUser.name = dirName.trim();
+                try {
+                  const storageLoc = localStorage.getItem('userAccount') ? localStorage : sessionStorage;
+                  storageLoc.setItem('userAccount', JSON.stringify(currentUser));
+                } catch (e) {}
+              }
+            }
+            evaluatePermissions();
+            renderAllViews();
+          }
+        } catch (e) {
+          console.warn('Directorio Nora no disponible:', e);
+        }
+      })(),
+      (async () => {
+        try {
+          const teamsRes = await fetch(`${GOOGLE_SCRIPT_URL}?action=getTeams&empresa=${encodeURIComponent(companyId)}&proyecto=${encodeURIComponent(projectSlug)}&t=${Date.now()}`);
+          if (teamsRes.ok) {
+            const remoteTeams = await teamsRes.json();
+            if (Array.isArray(remoteTeams) && remoteTeams.length > 0) {
+              if (!Array.isArray(activeProject.equiposDeTarea)) {
+                activeProject.equiposDeTarea = [];
+              }
+              remoteTeams.forEach(rt => {
+                const existing = activeProject.equiposDeTarea.find(lt => lt.name.toUpperCase().trim() === rt.name.toUpperCase().trim());
+                if (existing) {
+                  const memberSet = new Set([...(existing.members || []), ...(rt.members || [])]);
+                  existing.members = Array.from(memberSet);
+                } else {
+                  activeProject.equiposDeTarea.push({
+                    name: rt.name.toUpperCase().trim(),
+                    members: rt.members || []
+                  });
+                }
+              });
+              normalizeProjectIsoStructure();
+              evaluatePermissions();
+              renderAllViews();
+            }
+          }
+        } catch (err) {
+          console.warn('No se pudieron obtener equipos desde Google Sheets:', err);
+        }
+      })()
+    ]);
   }
 
   // --- RENDERIZADO GENERAL ---
