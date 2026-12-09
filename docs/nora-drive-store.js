@@ -658,6 +658,12 @@
       } catch (interceptErr) {
         return originalFetch(input, init);
       }
+      var targetUrl = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      var lowerTarget = String(targetUrl || '').toLowerCase();
+      if ((lowerTarget.indexOf('script.google.com') !== -1 || lowerTarget.indexOf('googleusercontent.com') !== -1) && !(init && init.signal)) {
+        var reqMethod = ((init && init.method) || (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET') || 'GET').toUpperCase();
+        return fetchWithTimeout(input, init, reqMethod === 'POST' ? 30000 : 10000);
+      }
       return originalFetch(input, init);
     };
   }
