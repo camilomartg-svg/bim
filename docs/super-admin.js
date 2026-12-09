@@ -2908,79 +2908,209 @@ window.fetchGlobalUsers = async function() {
     }
 }
 
+window.collapsedUserCompanies = window.collapsedUserCompanies || new Set();
+window.companyUserSearchTerms = window.companyUserSearchTerms || {};
+
+window.toggleUserCompanyGroup = function(companyName) {
+    if (window.collapsedUserCompanies.has(companyName)) {
+        window.collapsedUserCompanies.delete(companyName);
+    } else {
+        window.collapsedUserCompanies.add(companyName);
+    }
+    window.renderGlobalUsers(document.getElementById('global-user-search')?.value || '');
+};
+
+window.toggleAllUserCompanyGroups = function() {
+    const usersArr = Array.from(window.globalUsersMap ? window.globalUsersMap.values() : []);
+    const allCompanies = Array.from(new Set(usersArr.map(u => u.companyName || 'Sin Empresa Asignada')));
+    const allCollapsed = allCompanies.length > 0 && allCompanies.every(c => window.collapsedUserCompanies.has(c));
+    if (allCollapsed) {
+        window.collapsedUserCompanies.clear();
+    } else {
+        allCompanies.forEach(c => window.collapsedUserCompanies.add(c));
+    }
+    const btn = document.getElementById('global-user-toggle-all-btn');
+    if (btn) btn.textContent = allCollapsed ? 'Recoger todas' : 'Expandir todas';
+    window.renderGlobalUsers(document.getElementById('global-user-search')?.value || '');
+};
+
+function createGlobalUserRow(u) {
+    const tr = document.createElement('tr');
+    tr.className = "hover:bg-slate-50 transition-colors group";
+
+    let roleStyle = 'bg-slate-100 text-slate-600';
+    if(u.role === 'SUPER_ADMINISTRADOR') roleStyle = 'bg-purple-100 text-purple-700';
+    else if(u.role === 'ADMINISTRADOR_EMPRESA' || u.role === 'ADMINISTRADOR') roleStyle = 'bg-blue-100 text-blue-700';
+    else if(u.role === 'MIEMBRO') roleStyle = 'bg-emerald-100 text-emerald-700';
+    else if(u.role === 'EDITOR') roleStyle = 'bg-teal-100 text-teal-700';
+    else if(u.role === 'INVITADO') roleStyle = 'bg-amber-100 text-amber-700';
+
+    let statusBadge = '';
+    if(u.estado === 'PENDIENTE') statusBadge = '<span class="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">Pendiente</span>';
+
+    tr.innerHTML = `
+        <td class="py-3 px-6 whitespace-nowrap">
+            <div class="flex items-center">
+                <div class="h-8 w-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-xs uppercase mr-3">
+                    ${u.name.substring(0,2)}
+                </div>
+                <div>
+                    <div class="text-sm font-bold text-slate-900">${u.name} ${statusBadge}</div>
+                    <div class="text-xs text-slate-500">${u.email}</div>
+                </div>
+            </div>
+        </td>
+        <td class="py-3 px-6 whitespace-nowrap">
+            <span class="px-2.5 py-1 inline-flex text-[10px] leading-4 font-bold rounded-full uppercase tracking-wide ${roleStyle}">
+                ${u.role}
+            </span>
+        </td>
+        <td class="py-3 px-6 whitespace-nowrap">
+            <div class="text-sm text-slate-600 font-medium">${u.companyName}</div>
+        </td>
+        <td class="py-3 px-6 whitespace-nowrap text-sm text-slate-500">
+            ${u.specialty || '-'}
+        </td>
+        <td class="py-3 px-6 whitespace-nowrap text-right text-sm font-medium">
+            ${u.estado === 'PENDIENTE' ? `<button onclick='quickApproveUser("${u.email}", "${u.name}", "${(u.companyName || '').replace(/'/g, "\\'")}")' class="mr-1 inline-flex items-center gap-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors">
+                <span class="material-symbols-outlined text-[14px]">check_circle</span> Aprobar
+            </button>` : ''}
+            <button onclick='openEditUserModal("${u.email}", "${(u.companyName || '').replace(/'/g, "\\'")}")' class="text-slate-400 hover:text-blue-600 transition-colors p-1.5 rounded-lg hover:bg-blue-50">
+                <span class="material-symbols-outlined text-[20px]">edit</span>
+            </button>
+            <button onclick='deleteGlobalUser("${u.email}", "${(u.companyName || '').replace(/'/g, "\\'")}")' class="text-slate-400 hover:text-rose-600 transition-colors p-1.5 rounded-lg hover:bg-rose-50 ml-1">
+                <span class="material-symbols-outlined text-[20px]">delete</span>
+            </button>
+        </td>
+    `;
+    return tr;
+}
+
 window.renderGlobalUsers = function(searchTerm = '') {
     const tbody = document.getElementById('global-users-tbody');
+    if (!tbody) return;
     tbody.innerHTML = '';
-    
-    const term = searchTerm.toLowerCase();
-    const usersArr = Array.from(window.globalUsersMap.values()).sort((a, b) => a.name.localeCompare(b.name));
 
-    usersArr.forEach(u => {
-        if(term) {
-            const matches = u.name.toLowerCase().includes(term) || u.email.toLowerCase().includes(term) || u.companyName.toLowerCase().includes(term);
-            if(!matches) return;
+    const allUsers = Array.from(window.globalUsersMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+
+    // Poblar selector de empresas en orden alfabético conservando selección actual
+    const companySelect = document.getElementById('global-user-company-filter');
+    if (companySelect) {
+        const currentVal = companySelect.value;
+        const uniqueCompanies = Array.from(new Set(allUsers.map(u => u.companyName || 'Sin Empresa Asignada')))
+            .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+        companySelect.innerHTML = '<option value="">Todas las empresas</option>' +
+            uniqueCompanies.map(c => `<option value="${c.replace(/"/g, '&quot;')}">${c}</option>`).join('');
+        if (uniqueCompanies.includes(currentVal)) {
+            companySelect.value = currentVal;
         }
+    }
 
-        const tr = document.createElement('tr');
-        tr.className = "hover:bg-slate-50 transition-colors group";
-        
-        let roleStyle = 'bg-slate-100 text-slate-600';
-        if(u.role === 'SUPER_ADMINISTRADOR') roleStyle = 'bg-purple-100 text-purple-700';
-        else if(u.role === 'ADMINISTRADOR_EMPRESA' || u.role === 'ADMINISTRADOR') roleStyle = 'bg-blue-100 text-blue-700';
-        else if(u.role === 'MIEMBRO') roleStyle = 'bg-emerald-100 text-emerald-700';
-        else if(u.role === 'EDITOR') roleStyle = 'bg-teal-100 text-teal-700';
-        else if(u.role === 'INVITADO') roleStyle = 'bg-amber-100 text-amber-700';
-        
-        let statusBadge = '';
-        if(u.estado === 'PENDIENTE') statusBadge = '<span class="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">Pendiente</span>';
+    const term = (searchTerm || '').toLowerCase().trim();
+    const selectedCompany = companySelect ? companySelect.value : '';
+    const selectedRole = document.getElementById('global-user-role-filter')?.value || '';
+    const groupByCompany = document.getElementById('global-user-group-toggle')?.checked !== false;
 
-        tr.innerHTML = `
-            <td class="py-3 px-6 whitespace-nowrap">
-                <div class="flex items-center">
-                    <div class="h-8 w-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-xs uppercase mr-3">
-                        ${u.name.substring(0,2)}
-                    </div>
-                    <div>
-                        <div class="text-sm font-bold text-slate-900">${u.name} ${statusBadge}</div>
-                        <div class="text-xs text-slate-500">${u.email}</div>
-                    </div>
+    const toggleAllBtn = document.getElementById('global-user-toggle-all-btn');
+    if (toggleAllBtn) {
+        toggleAllBtn.classList.toggle('hidden', !groupByCompany);
+    }
+
+    const filteredUsers = allUsers.filter(u => {
+        const comp = u.companyName || 'Sin Empresa Asignada';
+        if (selectedCompany && comp !== selectedCompany) return false;
+        if (selectedRole && u.role !== selectedRole) return false;
+        if (term) {
+            const matches = u.name.toLowerCase().includes(term) ||
+                u.email.toLowerCase().includes(term) ||
+                comp.toLowerCase().includes(term) ||
+                (u.specialty || '').toLowerCase().includes(term);
+            if (!matches) return false;
+        }
+        return true;
+    });
+
+    if (filteredUsers.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="p-8 text-center text-sm text-slate-400">No se encontraron usuarios con los filtros aplicados.</td></tr>';
+        return;
+    }
+
+    if (!groupByCompany) {
+        filteredUsers.forEach(u => tbody.appendChild(createGlobalUserRow(u)));
+        return;
+    }
+
+    // Agrupar por empresa en orden alfabético
+    const groups = new Map();
+    filteredUsers.forEach(u => {
+        const comp = u.companyName || 'Sin Empresa Asignada';
+        if (!groups.has(comp)) groups.set(comp, []);
+        groups.get(comp).push(u);
+    });
+
+    const sortedCompanies = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+
+    sortedCompanies.forEach(compName => {
+        const compUsers = groups.get(compName);
+        const isCollapsed = window.collapsedUserCompanies.has(compName);
+        const localSearch = (window.companyUserSearchTerms[compName] || '').toLowerCase().trim();
+        const visibleCompUsers = localSearch
+            ? compUsers.filter(u =>
+                u.name.toLowerCase().includes(localSearch) ||
+                u.email.toLowerCase().includes(localSearch) ||
+                (u.role || '').toLowerCase().includes(localSearch) ||
+                (u.specialty || '').toLowerCase().includes(localSearch))
+            : compUsers;
+
+        const headerTr = document.createElement('tr');
+        headerTr.className = 'bg-slate-100/90 hover:bg-slate-200/70 transition-colors border-y border-slate-200';
+        const safeCompAttr = compName.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        headerTr.innerHTML = `
+            <td colspan="5" class="py-2.5 px-6">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <button type="button" onclick="toggleUserCompanyGroup('${safeCompAttr}')" class="flex items-center gap-2 text-left font-bold text-slate-800 text-sm cursor-pointer">
+                        <span class="material-symbols-outlined text-[18px] text-slate-500 transition-transform ${isCollapsed ? '' : 'rotate-90'}">chevron_right</span>
+                        <span>${compName}</span>
+                        <span class="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-600">${visibleCompUsers.length}${localSearch ? '/' + compUsers.length : ''}</span>
+                    </button>
+                    ${!isCollapsed ? `
+                        <div class="relative w-64" onclick="event.stopPropagation()">
+                            <span class="material-symbols-outlined absolute left-2.5 top-1.5 text-[16px] text-slate-400">search</span>
+                            <input type="text" value="${(window.companyUserSearchTerms[compName] || '').replace(/"/g, '&quot;')}"
+                                placeholder="Filtrar dentro de esta empresa..."
+                                oninput="window.companyUserSearchTerms['${safeCompAttr}'] = this.value; window.renderGlobalUsers(document.getElementById('global-user-search')?.value || '');"
+                                class="w-full pl-8 pr-3 py-1 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+                        </div>
+                    ` : ''}
                 </div>
             </td>
-            <td class="py-3 px-6 whitespace-nowrap">
-                <span class="px-2.5 py-1 inline-flex text-[10px] leading-4 font-bold rounded-full uppercase tracking-wide ${roleStyle}">
-                    ${u.role}
-                </span>
-            </td>
-            <td class="py-3 px-6 whitespace-nowrap">
-                <div class="text-sm text-slate-600 font-medium">${u.companyName}</div>
-            </td>
-            <td class="py-3 px-6 whitespace-nowrap text-sm text-slate-500">
-                ${u.specialty || '-'}
-            </td>
-            <td class="py-3 px-6 whitespace-nowrap text-right text-sm font-medium">
-                ${u.estado === 'PENDIENTE' ? `<button onclick='quickApproveUser("${u.email}", "${u.name}", "${(u.companyName || '').replace(/'/g, "\\'")}")' class="mr-1 inline-flex items-center gap-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors">
-                    <span class="material-symbols-outlined text-[14px]">check_circle</span> Aprobar
-                </button>` : ''}
-                <button onclick='openEditUserModal("${u.email}", "${(u.companyName || '').replace(/'/g, "\\'")}")' class="text-slate-400 hover:text-blue-600 transition-colors p-1.5 rounded-lg hover:bg-blue-50">
-                    <span class="material-symbols-outlined text-[20px]">edit</span>
-                </button>
-                <button onclick='deleteGlobalUser("${u.email}", "${(u.companyName || '').replace(/'/g, "\\'")}")' class="text-slate-400 hover:text-rose-600 transition-colors p-1.5 rounded-lg hover:bg-rose-50 ml-1">
-                    <span class="material-symbols-outlined text-[20px]">delete</span>
-                </button>
-            </td>
         `;
-        tbody.appendChild(tr);
+        tbody.appendChild(headerTr);
+
+        if (!isCollapsed) {
+            if (visibleCompUsers.length === 0) {
+                const emptyTr = document.createElement('tr');
+                emptyTr.innerHTML = '<td colspan="5" class="py-3 px-6 text-xs text-slate-400 italic">Sin coincidencias dentro de esta empresa.</td>';
+                tbody.appendChild(emptyTr);
+            } else {
+                visibleCompUsers.forEach(u => tbody.appendChild(createGlobalUserRow(u)));
+            }
+        }
     });
 }
 
-// Search listener
+// Search & Filter listeners
 document.addEventListener('DOMContentLoaded', () => {
     const searchInput = document.getElementById('global-user-search');
-    if(searchInput) {
-        searchInput.addEventListener('input', (e) => {
-            window.renderGlobalUsers(e.target.value);
-        });
-    }
+    const companyFilter = document.getElementById('global-user-company-filter');
+    const roleFilter = document.getElementById('global-user-role-filter');
+    const groupToggle = document.getElementById('global-user-group-toggle');
+
+    const triggerRender = () => window.renderGlobalUsers(searchInput ? searchInput.value : '');
+    if (searchInput) searchInput.addEventListener('input', triggerRender);
+    if (companyFilter) companyFilter.addEventListener('change', triggerRender);
+    if (roleFilter) roleFilter.addEventListener('change', triggerRender);
+    if (groupToggle) groupToggle.addEventListener('change', triggerRender);
 });
 
 window.openEditUserModal = function(email, companyName = '') {
