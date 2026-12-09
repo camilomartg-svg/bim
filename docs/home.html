@@ -77,7 +77,10 @@
             const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount'));
             if(ua && ua.username) {
                 try {
-                    const res = await fetch('https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec?t=' + Date.now());
+                    const valCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                    const valTimer = valCtrl ? setTimeout(() => valCtrl.abort(), 5000) : null;
+                    const res = await fetch('https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec?t=' + Date.now(), valCtrl ? { signal: valCtrl.signal } : undefined);
+                    if (valTimer) clearTimeout(valTimer);
                     const users = await res.json();
                     if (ua.role === 'SUPER_ADMINISTRADOR' || ua.username === 'imagina3ddesign@gmail.com') {
                         // Bypass validation for super administrators

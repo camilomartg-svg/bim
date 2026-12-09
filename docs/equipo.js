@@ -1027,7 +1027,10 @@
         proyecto: projectSlug || '',
         projectName: (projectSlug ? projectSlug.replace(/[-_]/g, ' ') : '')
       });
-      const driveRes = await fetch(`${GOOGLE_SCRIPT_URL}?${driveQuery.toString()}`);
+      const driveCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const driveTimer = driveCtrl ? setTimeout(() => driveCtrl.abort(), 5000) : null;
+      const driveRes = await fetch(`${GOOGLE_SCRIPT_URL}?${driveQuery.toString()}`, driveCtrl ? { signal: driveCtrl.signal } : undefined);
+      if (driveTimer) clearTimeout(driveTimer);
       if (driveRes.ok) {
         const driveData = await driveRes.json();
         if (driveData && driveData.status === 'success' && driveData.data) {

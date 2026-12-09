@@ -472,7 +472,10 @@
         const driveApiUrl = 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
         const urlParams = new URLSearchParams(window.location.search);
         const empParam = urlParams.get('empresa') || '';
-        const driveRes = await fetch(`${driveApiUrl}?action=getProjectConfig&empresa=${encodeURIComponent(empParam)}&proyecto=${encodeURIComponent(requestedProject || '')}`);
+        const driveCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const driveTimer = driveCtrl ? setTimeout(() => driveCtrl.abort(), 5000) : null;
+        const driveRes = await fetch(`${driveApiUrl}?action=getProjectConfig&empresa=${encodeURIComponent(empParam)}&proyecto=${encodeURIComponent(requestedProject || '')}`, driveCtrl ? { signal: driveCtrl.signal } : undefined);
+        if (driveTimer) clearTimeout(driveTimer);
         if (driveRes.ok) {
           const driveData = await driveRes.json();
           if (driveData && driveData.status === 'success' && driveData.data) {
