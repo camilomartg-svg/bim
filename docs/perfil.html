@@ -354,6 +354,19 @@
                         </div>
                         <input type="text" id="input-empresa" disabled
                             class="w-full py-2 px-3.5 text-sm rounded-xl border border-border-light dark:border-border-dark bg-zinc-50 dark:bg-zinc-800/40 text-zinc-400 dark:text-zinc-500 font-medium cursor-not-allowed shadow-inner" />
+                        <div id="empresa-join-box" class="hidden pt-1">
+                            <button type="button" id="btn-open-join-company" onclick="openJoinCompanyModal()"
+                                class="w-full py-2 px-3 rounded-xl border border-dashed border-blue-400 bg-blue-50/70 hover:bg-blue-100/80 dark:bg-blue-950/30 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer">
+                                <span class="material-symbols-outlined text-[16px]">domain_add</span>
+                                Unirse a una empresa o crear nueva
+                            </button>
+                        </div>
+                        <div id="empresa-pending-box" class="hidden pt-1">
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-semibold">
+                                <span class="material-symbols-outlined text-[15px]">hourglass_top</span>
+                                <span id="empresa-pending-text">Solicitud pendiente de aprobación</span>
+                            </span>
+                        </div>
                     </div>
 
                     <!-- Cargo -->
@@ -1510,6 +1523,227 @@
                 applyTheme(newTheme);
             });
         });
+    </script>
+    <!-- Modal Unirse o Crear Empresa -->
+    <div id="join-company-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="w-full max-w-lg rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h3 class="text-lg font-bold text-zinc-900 dark:text-white">Unirse a una Empresa</h3>
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400">Solo puedes pertenecer a una empresa. Busca la tuya o créala si no aparece.</p>
+                </div>
+                <button type="button" onclick="closeJoinCompanyModal()" class="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+
+            <div class="relative">
+                <span class="material-symbols-outlined absolute left-3 top-2.5 text-zinc-400 text-[18px]">search</span>
+                <input id="join-company-search" type="text" placeholder="Buscar empresa por nombre o palabra clave..."
+                    class="w-full pl-9 pr-4 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-sm text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-zinc-500" />
+            </div>
+
+            <div id="join-company-list" class="max-h-60 overflow-y-auto space-y-2 pr-1"></div>
+
+            <div class="pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                <button type="button" id="toggle-create-company-btn" onclick="toggleCreateCompanyForm()"
+                    class="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer">
+                    <span class="material-symbols-outlined text-[16px]">add_business</span>
+                    ¿No aparece tu empresa? Créala aquí y sé administrador
+                </button>
+                <div id="profile-create-company-box" class="hidden mt-3 space-y-3 p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700">
+                    <input id="profile-new-company-name" type="text" placeholder="Nombre de la nueva empresa *"
+                        class="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-zinc-900 dark:text-white" />
+                    <input id="profile-new-company-city" type="text" placeholder="Ciudad (Ej: BOGOTÁ DC, COLOMBIA)"
+                        class="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-zinc-900 dark:text-white" />
+                    <button type="button" id="profile-create-company-submit" onclick="createCompanyFromProfile()"
+                        class="w-full py-2 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-bold uppercase tracking-wider hover:opacity-90 cursor-pointer">
+                        Crear Empresa y Unirme como Administrador
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            let cachedEmpresas = [];
+            const getUserAcc = () => {
+                try { return JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null'); } catch (e) { return null; }
+            };
+            const saveUserAcc = (ua) => {
+                if (!ua) return;
+                const str = JSON.stringify(ua);
+                if (localStorage.getItem('userAccount')) localStorage.setItem('userAccount', str);
+                if (sessionStorage.getItem('userAccount')) sessionStorage.setItem('userAccount', str);
+            };
+
+            async function syncUserCompanyStatus() {
+                const ua = getUserAcc();
+                const email = (ua?.username || ua?.email || '').toLowerCase().trim();
+                if (!email) return;
+
+                try {
+                    const res = await fetch('empresas.json?t=' + Date.now());
+                    if (res.ok) cachedEmpresas = await res.json();
+                } catch (e) {}
+
+                const inputEmpresa = document.getElementById('input-empresa');
+                const joinBox = document.getElementById('empresa-join-box');
+                const pendingBox = document.getElementById('empresa-pending-box');
+                const pendingText = document.getElementById('empresa-pending-text');
+
+                const memberCompany = (cachedEmpresas || []).find(c => !c.deleted && (
+                    (Array.isArray(c.admins) && c.admins.some(a => String(a).toLowerCase().trim() === email)) ||
+                    (Array.isArray(c.members) && c.members.some(m => String(m).toLowerCase().trim() === email))
+                ));
+
+                if (memberCompany) {
+                    if (inputEmpresa) inputEmpresa.value = memberCompany.name;
+                    joinBox?.classList.add('hidden');
+                    pendingBox?.classList.add('hidden');
+                    if (ua.company !== memberCompany.name) {
+                        ua.company = memberCompany.name;
+                        saveUserAcc(ua);
+                    }
+                    return;
+                }
+
+                const pendingCompany = (cachedEmpresas || []).find(c => !c.deleted &&
+                    Array.isArray(c.pendingMembers) && c.pendingMembers.some(p => String(p.email || '').toLowerCase().trim() === email)
+                );
+
+                if (pendingCompany) {
+                    if (inputEmpresa) inputEmpresa.value = '';
+                    joinBox?.classList.add('hidden');
+                    pendingBox?.classList.remove('hidden');
+                    if (pendingText) pendingText.textContent = `Solicitud pendiente para: ${pendingCompany.name}`;
+                    return;
+                }
+
+                if (!inputEmpresa?.value?.trim()) {
+                    joinBox?.classList.remove('hidden');
+                }
+            }
+
+            window.openJoinCompanyModal = async function() {
+                const modal = document.getElementById('join-company-modal');
+                if (!modal) return;
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                if (!cachedEmpresas.length) {
+                    try {
+                        const res = await fetch('empresas.json?t=' + Date.now());
+                        if (res.ok) cachedEmpresas = await res.json();
+                    } catch (e) {}
+                }
+                renderJoinCompanyList('');
+            };
+
+            window.closeJoinCompanyModal = function() {
+                const modal = document.getElementById('join-company-modal');
+                if (!modal) return;
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            };
+
+            window.toggleCreateCompanyForm = function() {
+                document.getElementById('profile-create-company-box')?.classList.toggle('hidden');
+            };
+
+            function renderJoinCompanyList(term) {
+                const listEl = document.getElementById('join-company-list');
+                if (!listEl) return;
+                const q = (term || '').toLowerCase().trim();
+                const active = (cachedEmpresas || []).filter(c => !c.deleted && (!q || (c.name || '').toLowerCase().includes(q)))
+                    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'es', { sensitivity: 'base' }));
+
+                if (!active.length) {
+                    listEl.innerHTML = '<div class="py-6 text-center text-xs text-zinc-400">No se encontraron empresas con ese nombre. Puedes crearla abajo.</div>';
+                    return;
+                }
+
+                listEl.innerHTML = active.map(c => `
+                    <div class="flex items-center justify-between p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40">
+                        <div>
+                            <div class="text-sm font-bold text-zinc-900 dark:text-white">${c.name}</div>
+                            <div class="text-[11px] text-zinc-500">${c.city || 'Colombia'}</div>
+                        </div>
+                        <button type="button" onclick="requestJoinCompany('${c.id}')"
+                            class="px-3 py-1.5 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-bold hover:opacity-85 cursor-pointer">
+                            Unirse
+                        </button>
+                    </div>
+                `).join('');
+            }
+
+            window.requestJoinCompany = async function(companyId) {
+                const ua = getUserAcc();
+                const email = (ua?.username || ua?.email || '').toLowerCase().trim();
+                if (!email) return;
+
+                try {
+                    const fresh = window.NoraDriveStore ? await window.NoraDriveStore.getJson('empresas.json', { force: true }) : cachedEmpresas;
+                    const list = Array.isArray(fresh) ? fresh : cachedEmpresas;
+                    const target = list.find(c => c.id === companyId);
+                    if (!target) return;
+                    if (!Array.isArray(target.pendingMembers)) target.pendingMembers = [];
+                    if (!target.pendingMembers.some(p => String(p.email || '').toLowerCase().trim() === email)) {
+                        target.pendingMembers.push({ email, name: ua.name || email, requestedAt: new Date().toISOString() });
+                    }
+                    if (window.NoraDriveStore) {
+                        await window.NoraDriveStore.saveJson('empresas.json', list);
+                    }
+                    cachedEmpresas = list;
+                    closeJoinCompanyModal();
+                    syncUserCompanyStatus();
+                } catch (err) {
+                    alert('No se pudo enviar la solicitud: ' + (err?.message || err));
+                }
+            };
+
+            window.createCompanyFromProfile = async function() {
+                const ua = getUserAcc();
+                const email = (ua?.username || ua?.email || '').toLowerCase().trim();
+                const name = (document.getElementById('profile-new-company-name')?.value || '').trim();
+                const city = (document.getElementById('profile-new-company-city')?.value || '').trim() || 'BOGOTÁ DC, COLOMBIA';
+                if (!name || !email) return;
+
+                const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+                const fresh = window.NoraDriveStore ? await window.NoraDriveStore.getJson('empresas.json', { force: true }).catch(() => cachedEmpresas) : cachedEmpresas;
+                const list = Array.isArray(fresh) ? fresh : [];
+                const existingCodes = new Set(list.map(c => String(c?.code || '').toUpperCase()));
+                let code = '';
+                do {
+                    code = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+                } while (existingCodes.has(code));
+
+                const id = 'empresa-' + Date.now();
+                const configUrl = `config-${id}.json`;
+                list.push({
+                    id, name, razonSocial: name, code, city,
+                    admins: [email], members: [], zonaHoraria: 'America/Bogota', configUrl
+                });
+
+                if (window.NoraDriveStore) {
+                    await window.NoraDriveStore.saveJson('empresas.json', list);
+                    await window.NoraDriveStore.saveJson(configUrl, { portal: { name }, projects: [] });
+                }
+                ua.company = name;
+                ua.role = 'ADMINISTRADOR_EMPRESA';
+                saveUserAcc(ua);
+                cachedEmpresas = list;
+                closeJoinCompanyModal();
+                syncUserCompanyStatus();
+            };
+
+            document.addEventListener('DOMContentLoaded', () => {
+                syncUserCompanyStatus();
+                document.getElementById('join-company-search')?.addEventListener('input', (e) => {
+                    renderJoinCompanyList(e.target.value);
+                });
+            });
+        })();
     </script>
 </body>
 </html>

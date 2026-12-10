@@ -327,4 +327,89 @@
     window.NoraUserHeader.init();
   }
 
+  // Notificación de solicitudes pendientes para Administradores de Empresa
+  async function checkPendingCompanyRequests() {
+    try {
+      const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null');
+      const email = (ua && (ua.username || ua.email) ? String(ua.username || ua.email) : '').toLowerCase().trim();
+      if (!email) return;
+
+      const res = await fetch('empresas.json?t=' + Date.now());
+      if (!res.ok) return;
+      const empresas = await res.json();
+      if (!Array.isArray(empresas)) return;
+
+      const adminCompanies = empresas.filter(c =>
+        !c.deleted &&
+        Array.isArray(c.admins) &&
+        c.admins.some(a => String(a).toLowerCase().trim() === email) &&
+        Array.isArray(c.pendingMembers) &&
+        c.pendingMembers.length > 0
+      );
+
+      if (adminCompanies.length === 0) return;
+
+      let container = document.getElementById('nora-pending-join-toast');
+      if (container) container.remove();
+
+      container = document.createElement('div');
+      container.id = 'nora-pending-join-toast';
+      container.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:9999;max-width:380px;width:calc(100% - 40px);background:#fff;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 20px 25px -5px rgba(0,0,0,0.12);padding:16px;font-family:Inter,sans-serif;';
+
+      const itemsHtml = adminCompanies.map(c => c.pendingMembers.map(pm => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid #f1f5f9;">
+          <div style="min-width:0;">
+            <div style="font-size:12px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pm.name || pm.email}</div>
+            <div style="font-size:11px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pm.email} • ${c.name}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button onclick="window._noraHandleJoinRequest('${c.id}','${pm.email}',true)" style="background:#10b981;color:#fff;border:none;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">Aceptar</button>
+            <button onclick="window._noraHandleJoinRequest('${c.id}','${pm.email}',false)" style="background:#f1f5f9;color:#475569;border:none;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">Rechazar</button>
+          </div>
+        </div>
+      `).join('')).join('');
+
+      container.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <div style="font-size:12px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.04em;">Solicitudes de ingreso a tu empresa</div>
+          <button onclick="document.getElementById('nora-pending-join-toast')?.remove()" style="background:none;border:none;color:#94a3b8;font-size:16px;cursor:pointer;line-height:1;">&times;</button>
+        </div>
+        ${itemsHtml}
+      `;
+      document.body.appendChild(container);
+    } catch (e) {}
+  }
+
+  window._noraHandleJoinRequest = async function(companyId, reqEmail, accept) {
+    try {
+      const list = window.NoraDriveStore
+        ? await window.NoraDriveStore.getJson('empresas.json', { force: true })
+        : await (await fetch('empresas.json?t=' + Date.now())).json();
+      if (!Array.isArray(list)) return;
+
+      const comp = list.find(c => c.id === companyId);
+      if (!comp) return;
+      const cleanReq = String(reqEmail || '').toLowerCase().trim();
+      comp.pendingMembers = (comp.pendingMembers || []).filter(p => String(p.email || '').toLowerCase().trim() !== cleanReq);
+      if (accept) {
+        if (!Array.isArray(comp.members)) comp.members = [];
+        if (!comp.members.some(m => String(m).toLowerCase().trim() === cleanReq)) {
+          comp.members.push(cleanReq);
+        }
+      }
+      if (window.NoraDriveStore) {
+        await window.NoraDriveStore.saveJson('empresas.json', list);
+      }
+      checkPendingCompanyRequests();
+    } catch (e) {
+      alert('Error procesando solicitud: ' + (e?.message || e));
+    }
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', checkPendingCompanyRequests);
+  } else {
+    checkPendingCompanyRequests();
+  }
+
 })();
