@@ -416,7 +416,7 @@
       if (!email) return;
 
       const hasPhoto = Boolean(ua.photo || ua.avatar || ua.picture || localStorage.getItem('nora_profile_photo_' + email));
-      const hasSignature = Boolean(ua.signature || ua.firma || localStorage.getItem('nora_user_signature_' + email));
+      const hasSignature = Boolean(ua.signature || ua.firma || ua.signatureDataUrl || ua.signatureUrl || localStorage.getItem('nora_user_sig_v1_' + email) || localStorage.getItem('nora_user_signature_' + email));
       let hasCompany = Boolean(ua.company && String(ua.company).trim() && String(ua.company).trim().toLowerCase() !== 'sin empresa asignada');
 
       if (!hasCompany) {

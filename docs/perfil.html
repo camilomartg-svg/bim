@@ -1631,7 +1631,7 @@
 
             function checkMandatoryOnboarding(ua, email, hasCompany) {
                 const hasPhoto = Boolean(ua?.photo || ua?.avatar || ua?.picture || localStorage.getItem('nora_profile_photo_' + email));
-                const hasSignature = Boolean(ua?.signature || ua?.firma || localStorage.getItem('nora_user_signature_' + email));
+                const hasSignature = Boolean(ua?.signature || ua?.firma || ua?.signatureDataUrl || ua?.signatureUrl || localStorage.getItem('nora_user_sig_v1_' + email) || localStorage.getItem('nora_user_signature_' + email));
                 const backBtn = Array.from(document.querySelectorAll('a, button')).find(el => (el.textContent || '').trim().includes('Volver'));
                 let banner = document.getElementById('mandatory-onboarding-banner');
 
