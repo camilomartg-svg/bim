@@ -354,7 +354,17 @@
 
       const bellWrapper = document.createElement('div');
       bellWrapper.id = 'nora-bell-wrapper';
-      bellWrapper.style.cssText = 'position:fixed;top:14px;right:18px;z-index:9998;font-family:Inter,sans-serif;';
+      const headerTarget = document.getElementById('auth-container') ||
+                           document.getElementById('user-header-container') ||
+                           document.getElementById('user-role-badge') ||
+                           document.querySelector('.nora-user-header-slot');
+      const headerRow = headerTarget ? headerTarget.parentElement : null;
+
+      if (headerRow) {
+        bellWrapper.style.cssText = 'position:relative;display:inline-flex;align-items:center;z-index:9998;font-family:Inter,sans-serif;flex-shrink:0;';
+      } else {
+        bellWrapper.style.cssText = 'position:fixed;top:14px;right:18px;z-index:9998;font-family:Inter,sans-serif;';
+      }
 
       const itemsHtml = totalPending > 0
         ? adminCompanies.map(c => c.pendingMembers.map(pm => `
@@ -382,7 +392,11 @@
           ${itemsHtml}
         </div>
       `;
-      document.body.appendChild(bellWrapper);
+      if (headerRow) {
+        headerRow.appendChild(bellWrapper);
+      } else {
+        document.body.appendChild(bellWrapper);
+      }
     } catch (e) {}
   }
 
@@ -449,20 +463,17 @@
       if (!hasSignature) missing.push('Firma digital');
       if (!hasCompany) missing.push('Empresa');
 
-      if (missing.length > 0) {
-        if (!path.includes('perfil.html')) {
-          let banner = document.getElementById('nora-mandatory-profile-banner');
-          if (!banner) {
-            banner = document.createElement('div');
-            banner.id = 'nora-mandatory-profile-banner';
-            banner.style.cssText = 'position:sticky;top:0;left:0;right:0;z-index:99999;background:#dc2626;color:#ffffff;padding:10px 16px;font-family:Inter,sans-serif;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:12px;box-shadow:0 4px 12px rgba(220,38,38,0.35);';
-            banner.innerHTML = `
-              <span>⚠️ Perfil incompleto. Debes registrar: ${missing.join(', ')}.</span>
-              <a href="perfil.html?onboarding=1" style="background:#ffffff;color:#dc2626;padding:4px 12px;border-radius:8px;text-decoration:none;font-weight:800;font-size:11px;text-transform:uppercase;">Completar Perfil</a>
-            `;
-            document.body.prepend(banner);
-          }
-          window.location.replace('perfil.html?onboarding=1');
+      if (missing.length > 0 && !path.includes('perfil.html')) {
+        let banner = document.getElementById('nora-mandatory-profile-banner');
+        if (!banner) {
+          banner = document.createElement('div');
+          banner.id = 'nora-mandatory-profile-banner';
+          banner.style.cssText = 'position:sticky;top:0;left:0;right:0;z-index:99999;background:#dc2626;color:#ffffff;padding:10px 16px;font-family:Inter,sans-serif;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:12px;box-shadow:0 4px 12px rgba(220,38,38,0.35);';
+          banner.innerHTML = `
+            <span>⚠️ Perfil incompleto. Debes registrar: ${missing.join(', ')}.</span>
+            <a href="perfil.html" style="background:#ffffff;color:#dc2626;padding:4px 12px;border-radius:8px;text-decoration:none;font-weight:800;font-size:11px;text-transform:uppercase;">Completar Perfil</a>
+          `;
+          document.body.prepend(banner);
         }
       }
     } catch (e) {}
