@@ -482,11 +482,11 @@
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       checkPendingCompanyRequests();
-      enforceProfileOnboarding();
+      setTimeout(enforceProfileOnboarding, 2500);
     });
   } else {
     checkPendingCompanyRequests();
-    enforceProfileOnboarding();
+    setTimeout(enforceProfileOnboarding, 2500);
   }
 
 })();
