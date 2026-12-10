@@ -406,10 +406,48 @@
     }
   };
 
+  async function enforceProfileOnboarding() {
+    try {
+      const path = (window.location.pathname || '').toLowerCase();
+      if (path.includes('perfil.html') || path.includes('inse.html') || path.includes('index.html')) return;
+
+      const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null');
+      const email = (ua && (ua.username || ua.email) ? String(ua.username || ua.email) : '').toLowerCase().trim();
+      if (!email) return;
+
+      const hasPhoto = Boolean(ua.photo || ua.avatar || ua.picture || localStorage.getItem('nora_profile_photo_' + email));
+      let hasCompany = Boolean(ua.company && String(ua.company).trim() && String(ua.company).trim().toLowerCase() !== 'sin empresa asignada');
+
+      if (!hasCompany) {
+        try {
+          const res = await fetch('empresas.json?t=' + Date.now());
+          if (res.ok) {
+            const empresas = await res.json();
+            if (Array.isArray(empresas)) {
+              hasCompany = empresas.some(c => !c.deleted && (
+                (Array.isArray(c.admins) && c.admins.some(a => String(a).toLowerCase().trim() === email)) ||
+                (Array.isArray(c.members) && c.members.some(m => String(m).toLowerCase().trim() === email)) ||
+                (Array.isArray(c.pendingMembers) && c.pendingMembers.some(p => String(p.email || '').toLowerCase().trim() === email))
+              ));
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (!hasPhoto || !hasCompany) {
+        window.location.replace('perfil.html?onboarding=1');
+      }
+    } catch (e) {}
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', checkPendingCompanyRequests);
+    document.addEventListener('DOMContentLoaded', () => {
+      checkPendingCompanyRequests();
+      enforceProfileOnboarding();
+    });
   } else {
     checkPendingCompanyRequests();
+    enforceProfileOnboarding();
   }
 
 })();

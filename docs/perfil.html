@@ -1606,6 +1606,7 @@
                         ua.company = memberCompany.name;
                         saveUserAcc(ua);
                     }
+                    checkMandatoryOnboarding(ua, email, true);
                     return;
                 }
 
@@ -1618,11 +1619,38 @@
                     joinBox?.classList.add('hidden');
                     pendingBox?.classList.remove('hidden');
                     if (pendingText) pendingText.textContent = `Solicitud pendiente para: ${pendingCompany.name}`;
+                    checkMandatoryOnboarding(ua, email, true);
                     return;
                 }
 
                 if (!inputEmpresa?.value?.trim()) {
                     joinBox?.classList.remove('hidden');
+                }
+                checkMandatoryOnboarding(ua, email, Boolean(inputEmpresa?.value?.trim()));
+            }
+
+            function checkMandatoryOnboarding(ua, email, hasCompany) {
+                const hasPhoto = Boolean(ua?.photo || ua?.avatar || ua?.picture || localStorage.getItem('nora_profile_photo_' + email));
+                const backBtn = document.querySelector('a[href*="empresas"], button[onclick*="history.back"], a[title*="Volver"], button:has(span:contains("Volver"))') ||
+                                Array.from(document.querySelectorAll('a, button')).find(el => (el.textContent || '').trim().includes('Volver'));
+                let banner = document.getElementById('mandatory-onboarding-banner');
+
+                if (!hasPhoto || !hasCompany) {
+                    if (backBtn) backBtn.style.display = 'none';
+                    if (!banner) {
+                        banner = document.createElement('div');
+                        banner.id = 'mandatory-onboarding-banner';
+                        banner.className = 'max-w-4xl mx-auto mb-4 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-semibold flex items-center gap-2.5';
+                        const main = document.querySelector('main') || document.body;
+                        main.prepend(banner);
+                    }
+                    const missing = [];
+                    if (!hasPhoto) missing.push('subir tu foto de perfil');
+                    if (!hasCompany) missing.push('unirte a una empresa (o crear una)');
+                    banner.innerHTML = `<span class="material-symbols-outlined text-[18px] text-amber-600">warning</span><span>Para continuar en la plataforma, es obligatorio: <strong>${missing.join(' y ')}</strong>.</span>`;
+                } else {
+                    if (backBtn) backBtn.style.display = '';
+                    if (banner) banner.remove();
                 }
             }
 
