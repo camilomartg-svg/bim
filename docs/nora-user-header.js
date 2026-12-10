@@ -440,7 +440,8 @@
 
       const hasPhoto = Boolean(ua.photo || ua.avatar || ua.picture || localStorage.getItem('nora_profile_photo_' + email));
       const hasSignature = Boolean(ua.signature || ua.firma || ua.signatureDataUrl || ua.signatureUrl || localStorage.getItem('nora_user_sig_v1_' + email) || localStorage.getItem('nora_user_signature_' + email));
-      let hasCompany = Boolean(ua.company && String(ua.company).trim() && String(ua.company).trim().toLowerCase() !== 'sin empresa asignada');
+      const rawCompany = ua.company || ua.companyName || ua.empresa || '';
+      let hasCompany = Boolean(rawCompany && String(rawCompany).trim() && String(rawCompany).trim().toLowerCase() !== 'sin empresa asignada');
 
       if (!hasCompany) {
         try {
