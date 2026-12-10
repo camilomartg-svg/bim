@@ -736,7 +736,16 @@
                     userSession.especialidad = dataToSend.especialidad;
                     
                     const storageLoc = localStorage.getItem('userAccount') ? localStorage : sessionStorage;
-                    storageLoc.setItem('userAccount', JSON.stringify(userSession));
+                    try {
+                        storageLoc.setItem('userAccount', JSON.stringify(userSession));
+                    } catch (storageErr) {
+                        console.warn('Cuota de almacenamiento local llena, guardando referencia sin base64:', storageErr);
+                        try {
+                            const slimSession = { ...userSession };
+                            delete slimSession.picture;
+                            storageLoc.setItem('userAccount', JSON.stringify(slimSession));
+                        } catch (_) {}
+                    }
                     
                     // Update UI immediately
                     summaryName.textContent = dataToSend.nombre;
@@ -1302,7 +1311,16 @@
                     userSession.picture = photoDataUrl;
                     userSession.hasPhoto = true;
                     const storageLoc = localStorage.getItem('userAccount') ? localStorage : sessionStorage;
-                    storageLoc.setItem('userAccount', JSON.stringify(userSession));
+                    try {
+                        storageLoc.setItem('userAccount', JSON.stringify(userSession));
+                    } catch (storageErr) {
+                        console.warn('Cuota de almacenamiento local llena, guardando referencia sin base64:', storageErr);
+                        try {
+                            const slimSession = { ...userSession };
+                            delete slimSession.picture;
+                            storageLoc.setItem('userAccount', JSON.stringify(slimSession));
+                        } catch (_) {}
+                    }
 
                     const res = await window.NoraSignature.saveUserIdentity(sigUserEmail, {
                         uid: currentSigRecord.uid,
