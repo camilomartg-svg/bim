@@ -409,13 +409,14 @@
   async function enforceProfileOnboarding() {
     try {
       const path = (window.location.pathname || '').toLowerCase();
-      if (path.includes('perfil.html') || path.includes('inse.html') || path.includes('index.html')) return;
+      if (path.includes('inse.html') || path.includes('index.html')) return;
 
       const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null');
       const email = (ua && (ua.username || ua.email) ? String(ua.username || ua.email) : '').toLowerCase().trim();
       if (!email) return;
 
       const hasPhoto = Boolean(ua.photo || ua.avatar || ua.picture || localStorage.getItem('nora_profile_photo_' + email));
+      const hasSignature = Boolean(ua.signature || ua.firma || localStorage.getItem('nora_user_signature_' + email));
       let hasCompany = Boolean(ua.company && String(ua.company).trim() && String(ua.company).trim().toLowerCase() !== 'sin empresa asignada');
 
       if (!hasCompany) {
@@ -434,8 +435,26 @@
         } catch (e) {}
       }
 
-      if (!hasPhoto || !hasCompany) {
-        window.location.replace('perfil.html?onboarding=1');
+      const missing = [];
+      if (!hasPhoto) missing.push('Foto de perfil');
+      if (!hasSignature) missing.push('Firma digital');
+      if (!hasCompany) missing.push('Empresa');
+
+      if (missing.length > 0) {
+        if (!path.includes('perfil.html')) {
+          let banner = document.getElementById('nora-mandatory-profile-banner');
+          if (!banner) {
+            banner = document.createElement('div');
+            banner.id = 'nora-mandatory-profile-banner';
+            banner.style.cssText = 'position:sticky;top:0;left:0;right:0;z-index:99999;background:#dc2626;color:#ffffff;padding:10px 16px;font-family:Inter,sans-serif;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:12px;box-shadow:0 4px 12px rgba(220,38,38,0.35);';
+            banner.innerHTML = `
+              <span>⚠️ Perfil incompleto. Debes registrar: ${missing.join(', ')}.</span>
+              <a href="perfil.html?onboarding=1" style="background:#ffffff;color:#dc2626;padding:4px 12px;border-radius:8px;text-decoration:none;font-weight:800;font-size:11px;text-transform:uppercase;">Completar Perfil</a>
+            `;
+            document.body.prepend(banner);
+          }
+          window.location.replace('perfil.html?onboarding=1');
+        }
       }
     } catch (e) {}
   }
