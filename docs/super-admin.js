@@ -785,14 +785,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
           ${nombreHtml}
 
-          <label class="block">
+          <div class="block">
             <span class="mb-1 block text-xs font-semibold ${isUnsaved ? 'text-amber-800 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300'}">Rol del Sistema</span>
-            <select class="w-full text-xs rounded ${isUnsaved ? 'border-amber-300 bg-white focus:border-amber-500 focus:ring-amber-500' : 'border-slate-200'}" onchange="updateUser(${i}, 'role', this.value)">
-              <option value="MIEMBRO" ${m.role==='MIEMBRO' || (!m.role && isInternal) ? 'selected' : ''}>MIEMBRO</option>
-              <option value="ADMINISTRADOR_EMPRESA" ${m.role==='ADMINISTRADOR_EMPRESA'?'selected':''}>ADMINISTRADOR_EMPRESA</option>
-              <option value="INVITADO" ${m.role==='INVITADO'?'selected':''}>INVITADO</option>
-            </select>
-          </label>
+            <div class="w-full px-2.5 py-1.5 text-xs font-bold rounded border border-slate-200 bg-slate-100 text-slate-700">
+              ${m.role === 'ADMINISTRADOR_EMPRESA' ? 'ADMINISTRADOR_EMPRESA' : (isInternal ? 'MIEMBRO' : 'INVITADO')}
+            </div>
+          </div>
 
           ${cargoHtml}
         </div>

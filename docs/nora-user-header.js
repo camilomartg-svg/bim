@@ -327,7 +327,7 @@
     window.NoraUserHeader.init();
   }
 
-  // Notificación de solicitudes pendientes para Administradores de Empresa
+  // Notificación de solicitudes pendientes para Administradores de Empresa (Campana arriba a la derecha)
   async function checkPendingCompanyRequests() {
     try {
       const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null');
@@ -347,40 +347,49 @@
         c.pendingMembers.length > 0
       );
 
-      if (adminCompanies.length === 0) return;
+      document.getElementById('nora-pending-join-toast')?.remove();
+      document.getElementById('nora-bell-wrapper')?.remove();
 
-      let container = document.getElementById('nora-pending-join-toast');
-      if (container) container.remove();
+      const totalPending = adminCompanies.reduce((acc, c) => acc + c.pendingMembers.length, 0);
 
-      container = document.createElement('div');
-      container.id = 'nora-pending-join-toast';
-      container.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:9999;max-width:380px;width:calc(100% - 40px);background:#fff;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 20px 25px -5px rgba(0,0,0,0.12);padding:16px;font-family:Inter,sans-serif;';
+      const bellWrapper = document.createElement('div');
+      bellWrapper.id = 'nora-bell-wrapper';
+      bellWrapper.style.cssText = 'position:fixed;top:14px;right:18px;z-index:9998;font-family:Inter,sans-serif;';
 
-      const itemsHtml = adminCompanies.map(c => c.pendingMembers.map(pm => `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid #f1f5f9;">
-          <div style="min-width:0;">
-            <div style="font-size:12px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pm.name || pm.email}</div>
-            <div style="font-size:11px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pm.email} • ${c.name}</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-shrink:0;">
-            <button onclick="window._noraHandleJoinRequest('${c.id}','${pm.email}',true)" style="background:#10b981;color:#fff;border:none;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">Aceptar</button>
-            <button onclick="window._noraHandleJoinRequest('${c.id}','${pm.email}',false)" style="background:#f1f5f9;color:#475569;border:none;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">Rechazar</button>
-          </div>
+      const itemsHtml = totalPending > 0
+        ? adminCompanies.map(c => c.pendingMembers.map(pm => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid #f1f5f9;">
+              <div style="min-width:0;">
+                <div style="font-size:12px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pm.name || pm.email}</div>
+                <div style="font-size:11px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pm.email} • ${c.name}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0;">
+                <button onclick="window._noraHandleJoinRequest('${c.id}','${pm.email}',true)" style="background:#10b981;color:#fff;border:none;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">Aceptar</button>
+                <button onclick="window._noraHandleJoinRequest('${c.id}','${pm.email}',false)" style="background:#f1f5f9;color:#475569;border:none;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">Rechazar</button>
+              </div>
+            </div>
+          `).join('')).join('')
+        : '<div style="padding:10px 0;font-size:12px;color:#94a3b8;text-align:center;">Sin solicitudes pendientes</div>';
+
+      bellWrapper.innerHTML = `
+        <button type="button" onclick="document.getElementById('nora-bell-dropdown').style.display = document.getElementById('nora-bell-dropdown').style.display === 'block' ? 'none' : 'block'"
+          style="position:relative;width:36px;height:36px;border-radius:9999px;background:#fff;border:1px solid #e2e8f0;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.08);" title="Notificaciones">
+          <span class="material-symbols-outlined" style="font-size:20px;color:#334155;">notifications</span>
+          ${totalPending > 0 ? `<span style="position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:9999px;background:#dc2626;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;">${totalPending}</span>` : ''}
+        </button>
+        <div id="nora-bell-dropdown" style="display:none;position:absolute;top:44px;right:0;width:340px;max-width:90vw;background:#fff;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 20px 25px -5px rgba(0,0,0,0.12);padding:14px;">
+          <div style="font-size:11px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">Solicitudes de ingreso</div>
+          ${itemsHtml}
         </div>
-      `).join('')).join('');
-
-      container.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-          <div style="font-size:12px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.04em;">Solicitudes de ingreso a tu empresa</div>
-          <button onclick="document.getElementById('nora-pending-join-toast')?.remove()" style="background:none;border:none;color:#94a3b8;font-size:16px;cursor:pointer;line-height:1;">&times;</button>
-        </div>
-        ${itemsHtml}
       `;
-      document.body.appendChild(container);
+      document.body.appendChild(bellWrapper);
     } catch (e) {}
   }
 
   window._noraHandleJoinRequest = async function(companyId, reqEmail, accept) {
+    document.getElementById('nora-pending-join-toast')?.remove();
+    const dd = document.getElementById('nora-bell-dropdown');
+    if (dd) dd.style.display = 'none';
     try {
       const list = window.NoraDriveStore
         ? await window.NoraDriveStore.getJson('empresas.json', { force: true })
