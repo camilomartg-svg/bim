@@ -438,25 +438,56 @@
       const email = (ua && (ua.username || ua.email) ? String(ua.username || ua.email) : '').toLowerCase().trim();
       if (!email) return;
 
-      const hasPhoto = Boolean(ua.photo || ua.avatar || ua.picture || localStorage.getItem('nora_profile_photo_' + email));
-      const hasSignature = Boolean(ua.signature || ua.firma || ua.signatureDataUrl || ua.signatureUrl || localStorage.getItem('nora_user_sig_v1_' + email) || localStorage.getItem('nora_user_signature_' + email));
+      // Fuente de verdad: flags guardados por NoraSignature (hasPhoto / hasSignature / picture)
+      let hasPhoto = Boolean(ua.hasPhoto || ua.picture || ua.photo || ua.avatar);
+      let hasSignature = Boolean(ua.hasSignature || ua.signature || ua.firma || ua.signatureDataUrl || ua.signatureUrl);
+      let verified = hasPhoto && hasSignature;
+
+      // Si algún dato parece faltar, confirmarlo contra el registro real (local + Drive) antes de mostrar nada
+      if (!verified) {
+        try {
+          if (!window.NoraSignature) {
+            await new Promise((resolve) => {
+              const s = document.createElement('script');
+              s.src = 'nora-user-signature.js';
+              s.onload = resolve;
+              s.onerror = resolve;
+              document.head.appendChild(s);
+            });
+          }
+          if (window.NoraSignature && typeof window.NoraSignature.loadUserIdentity === 'function') {
+            const rec = await window.NoraSignature.loadUserIdentity(email);
+            if (rec) {
+              hasPhoto = hasPhoto || Boolean(rec.photoDataUrl || rec.photoUrl);
+              hasSignature = hasSignature || Boolean(rec.signatureDataUrl || rec.signatureUrl);
+            }
+            verified = true;
+          }
+        } catch (e) {
+          // No se pudo verificar: no molestar al usuario con un banner falso
+          return;
+        }
+        if (!verified) return;
+      }
+
       const rawCompany = ua.company || ua.companyName || ua.empresa || '';
       let hasCompany = Boolean(rawCompany && String(rawCompany).trim() && String(rawCompany).trim().toLowerCase() !== 'sin empresa asignada');
 
       if (!hasCompany) {
         try {
-          const res = await fetch('empresas.json?t=' + Date.now());
-          if (res.ok) {
-            const empresas = await res.json();
-            if (Array.isArray(empresas)) {
-              hasCompany = empresas.some(c => !c.deleted && (
-                (Array.isArray(c.admins) && c.admins.some(a => String(a).toLowerCase().trim() === email)) ||
-                (Array.isArray(c.members) && c.members.some(m => String(m).toLowerCase().trim() === email)) ||
-                (Array.isArray(c.pendingMembers) && c.pendingMembers.some(p => String(p.email || '').toLowerCase().trim() === email))
-              ));
-            }
+          const empresas = (window.NoraDriveStore && window.NoraDriveStore.getJson)
+            ? await window.NoraDriveStore.getJson('empresas.json')
+            : await (await fetch('empresas.json?t=' + Date.now())).json();
+          if (Array.isArray(empresas)) {
+            hasCompany = empresas.some(c => !c.deleted && (
+              (Array.isArray(c.admins) && c.admins.some(a => String(a).toLowerCase().trim() === email)) ||
+              (Array.isArray(c.members) && c.members.some(m => String(m).toLowerCase().trim() === email)) ||
+              (Array.isArray(c.pendingMembers) && c.pendingMembers.some(p => String(p.email || '').toLowerCase().trim() === email))
+            ));
           }
-        } catch (e) {}
+        } catch (e) {
+          return;
+        }
       }
 
       const missing = [];
@@ -464,6 +495,11 @@
       if (!hasSignature) missing.push('Firma digital');
       if (!hasCompany) missing.push('Empresa');
 
+      const existingBanner = document.getElementById('nora-mandatory-profile-banner');
+      if (missing.length === 0) {
+        if (existingBanner) existingBanner.remove();
+        return;
+      }
       if (missing.length > 0 && !path.includes('perfil.html')) {
         let banner = document.getElementById('nora-mandatory-profile-banner');
         if (!banner) {

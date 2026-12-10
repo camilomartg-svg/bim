@@ -1651,29 +1651,12 @@
                 checkMandatoryOnboarding(ua, email, Boolean(inputEmpresa?.value?.trim()));
             }
 
-            function checkMandatoryOnboarding(ua, email, hasCompany) {
-                const hasPhoto = Boolean(ua?.photo || ua?.avatar || ua?.picture || localStorage.getItem('nora_profile_photo_' + email));
-                const hasSignature = Boolean(ua?.signature || ua?.firma || ua?.signatureDataUrl || ua?.signatureUrl || localStorage.getItem('nora_user_sig_v1_' + email) || localStorage.getItem('nora_user_signature_' + email));
-                const backBtn = Array.from(document.querySelectorAll('a, button')).find(el => (el.textContent || '').trim().includes('Volver'));
-                let banner = document.getElementById('mandatory-onboarding-banner');
-
-                if (!hasPhoto || !hasSignature || !hasCompany) {
-                    if (backBtn) backBtn.style.display = 'none';
-                    if (!banner) {
-                        banner = document.createElement('div');
-                        banner.id = 'mandatory-onboarding-banner';
-                        banner.className = 'w-full bg-red-600 text-white px-4 py-3 text-xs font-bold flex items-center justify-center gap-2 shadow-md sticky top-0 z-50';
-                        document.body.prepend(banner);
-                    }
-                    const missing = [];
-                    if (!hasPhoto) missing.push('Foto de perfil');
-                    if (!hasSignature) missing.push('Firma digital');
-                    if (!hasCompany) missing.push('Empresa');
-                    banner.innerHTML = `<span class="material-symbols-outlined text-[18px]">error</span><span>OBLIGATORIO: Para usar la plataforma debes completar tu información: <strong>${missing.join(', ')}</strong>.</span>`;
-                } else {
-                    if (backBtn) backBtn.style.display = '';
-                    if (banner) banner.remove();
-                }
+            // El panel de requisitos propio de esta página (updateOnboardingBanner) ya valida foto y firma
+            // con el registro real (NoraSignature). Este banner rojo duplicado se elimina para evitar falsos positivos.
+            function checkMandatoryOnboarding() {
+                document.getElementById('mandatory-onboarding-banner')?.remove();
+                const backBtn = document.getElementById('back-btn');
+                if (backBtn) backBtn.style.display = '';
             }
 
             window.openJoinCompanyModal = async function() {
