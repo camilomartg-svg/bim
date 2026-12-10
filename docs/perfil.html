@@ -1584,8 +1584,12 @@
                 if (!email) return;
 
                 try {
-                    const res = await fetch('empresas.json?t=' + Date.now());
-                    if (res.ok) cachedEmpresas = await res.json();
+                    if (window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function') {
+                        cachedEmpresas = await window.NoraDriveStore.getJson('empresas.json', { force: true });
+                    } else {
+                        const res = await fetch('empresas.json?t=' + Date.now());
+                        if (res.ok) cachedEmpresas = await res.json();
+                    }
                 } catch (e) {}
 
                 const inputEmpresa = document.getElementById('input-empresa');
