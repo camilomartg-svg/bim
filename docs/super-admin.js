@@ -2934,16 +2934,21 @@ window.toggleAllUserCompanyGroups = function() {
     window.renderGlobalUsers(document.getElementById('global-user-search')?.value || '');
 };
 
+function normalizeSystemRole(role) {
+    const r = String(role || '').toUpperCase().trim();
+    if (r === 'SUPER_ADMINISTRADOR') return 'SUPER_ADMINISTRADOR';
+    if (r === 'ADMINISTRADOR_EMPRESA' || r === 'ADMINISTRADOR') return 'ADMINISTRADOR_EMPRESA';
+    return 'MIEMBRO';
+}
+
 function createGlobalUserRow(u) {
     const tr = document.createElement('tr');
     tr.className = "hover:bg-slate-50 transition-colors group";
 
-    let roleStyle = 'bg-slate-100 text-slate-600';
-    if(u.role === 'SUPER_ADMINISTRADOR') roleStyle = 'bg-purple-100 text-purple-700';
-    else if(u.role === 'ADMINISTRADOR_EMPRESA' || u.role === 'ADMINISTRADOR') roleStyle = 'bg-blue-100 text-blue-700';
-    else if(u.role === 'MIEMBRO') roleStyle = 'bg-emerald-100 text-emerald-700';
-    else if(u.role === 'EDITOR') roleStyle = 'bg-teal-100 text-teal-700';
-    else if(u.role === 'INVITADO') roleStyle = 'bg-amber-100 text-amber-700';
+    const displayRole = normalizeSystemRole(u.role);
+    let roleStyle = 'bg-emerald-100 text-emerald-700';
+    if (displayRole === 'SUPER_ADMINISTRADOR') roleStyle = 'bg-purple-100 text-purple-700';
+    else if (displayRole === 'ADMINISTRADOR_EMPRESA') roleStyle = 'bg-blue-100 text-blue-700';
 
     let statusBadge = '';
     if(u.estado === 'PENDIENTE') statusBadge = '<span class="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">Pendiente</span>';
@@ -2962,7 +2967,7 @@ function createGlobalUserRow(u) {
         </td>
         <td class="py-3 px-6 whitespace-nowrap">
             <span class="px-2.5 py-1 inline-flex text-[10px] leading-4 font-bold rounded-full uppercase tracking-wide ${roleStyle}">
-                ${u.role}
+                ${displayRole}
             </span>
         </td>
         <td class="py-3 px-6 whitespace-nowrap">
@@ -3019,7 +3024,7 @@ window.renderGlobalUsers = function(searchTerm = '') {
     const filteredUsers = allUsers.filter(u => {
         const comp = u.companyName || 'Sin Empresa Asignada';
         if (selectedCompany && comp !== selectedCompany) return false;
-        if (selectedRole && u.role !== selectedRole) return false;
+        if (selectedRole && normalizeSystemRole(u.role) !== selectedRole) return false;
         if (term) {
             const matches = u.name.toLowerCase().includes(term) ||
                 u.email.toLowerCase().includes(term) ||
