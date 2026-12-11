@@ -197,12 +197,20 @@
     let currentRep = getProjectRepCompany(projectSlug, '', cleanEmail);
 
     if (!currentRep) {
-      if (userAccount.empresaRepresentada) {
+      const isUserCompany = (nameOrId) => {
+        if (!nameOrId) return false;
+        const norm = String(nameOrId).toLowerCase().trim();
+        return userCompanies.some(c =>
+          (c.id && String(c.id).toLowerCase().trim() === norm) ||
+          (c.name && String(c.name).toLowerCase().trim() === norm)
+        );
+      };
+      if (userAccount.empresaRepresentada && isUserCompany(userAccount.empresaRepresentada)) {
         currentRep = userAccount.empresaRepresentada;
       } else if (empParamVal) {
-        const found = allEmpresas.find(e => e.id === empParamVal || (e.name && e.name.toLowerCase() === empParamVal.toLowerCase()));
+        const found = userCompanies.find(e => e.id === empParamVal || (e.name && e.name.toLowerCase() === empParamVal.toLowerCase()));
         if (found) currentRep = found.name;
-      } else if (userAccount.empresaUsuario || userAccount.empresa) {
+      } else if ((userAccount.empresaUsuario || userAccount.empresa) && isUserCompany(userAccount.empresaUsuario || userAccount.empresa)) {
         currentRep = userAccount.empresaUsuario || userAccount.empresa;
       } else if (userCompanies.length > 0) {
         currentRep = userCompanies[0].name;
