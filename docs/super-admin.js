@@ -2374,6 +2374,29 @@ let contentBase = '';
       if (Array.isArray(e.admins)) {
         e.admins = e.admins.filter(a => String(a || '').toLowerCase().trim() !== cleanEmail);
       }
+      const compConfig = (typeof companyConfigs !== 'undefined' && companyConfigs[e.id]) || (window.companyConfigs && window.companyConfigs[e.id]) || e;
+      if (compConfig && Array.isArray(compConfig.projects)) {
+        compConfig.projects.forEach(p => {
+          if (Array.isArray(p.members)) {
+            p.members = p.members.filter(pm => (typeof pm === 'string' ? pm : pm.email || '').toLowerCase().trim() !== cleanEmail);
+          }
+          if (p.iso19650) {
+            if (Array.isArray(p.iso19650.projectAdmins)) {
+              p.iso19650.projectAdmins = p.iso19650.projectAdmins.filter(a => (typeof a === 'string' ? a : a.email || '').toLowerCase().trim() !== cleanEmail);
+            }
+            if (Array.isArray(p.iso19650.deliveryTeams)) {
+              p.iso19650.deliveryTeams.forEach(dt => {
+                if (Array.isArray(dt.members)) dt.members = dt.members.filter(dm => (typeof dm === 'string' ? dm : dm.email || '').toLowerCase().trim() !== cleanEmail);
+              });
+            }
+            if (Array.isArray(p.iso19650.receiverTeams)) {
+              p.iso19650.receiverTeams.forEach(rt => {
+                if (Array.isArray(rt.members)) rt.members = rt.members.filter(rm => (typeof rm === 'string' ? rm : rm.email || '').toLowerCase().trim() !== cleanEmail);
+              });
+            }
+          }
+        });
+      }
     });
 
     if (!matchedEmp) {
