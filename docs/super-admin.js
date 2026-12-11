@@ -3227,7 +3227,7 @@ window.saveGlobalUser = async function() {
         saveBtn.innerHTML = '<span class="material-symbols-outlined animate-spin text-sm mr-2">autorenew</span> Guardando...';
       }
       try {
-        const res = await window.NoraDriveStore.postAction({
+        const payload = {
           action: 'saveUser',
           email: email,
           nombre: name,
@@ -3235,8 +3235,13 @@ window.saveGlobalUser = async function() {
           empresa: companyName,
           especialidad: specialty,
           estado: 'APROBADO'
+        };
+        const queryParams = new URLSearchParams(payload).toString();
+        await fetch(`${ROLES_SCRIPT_URL}?${queryParams}`, {
+          method: 'POST',
+          mode: 'no-cors',
+          body: JSON.stringify(payload)
         });
-        if (res && res.status === 'error') throw new Error(res.message || 'Error en servidor');
         window.globalUsersMap.set(email, {
           email: email,
           name: name,
