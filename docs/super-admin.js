@@ -974,9 +974,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       const removedEmail = (m?.email || '').toLowerCase().trim();
       empresas[selectedIndex].members.splice(idx, 1);
       
-      // Limpiar también de todos los proyectos de la empresa
+      // Limpiar también de admins de la empresa y de todos los proyectos de la empresa
       if (removedEmail) {
         const emp = empresas[selectedIndex];
+        if (Array.isArray(emp.admins)) {
+          emp.admins = emp.admins.filter(a => String(a || '').toLowerCase().trim() !== removedEmail);
+        }
         const compId = emp.id;
         const config = (window.companyConfigs && window.companyConfigs[compId]) || emp;
         if (config && Array.isArray(config.projects)) {
@@ -1000,6 +1003,40 @@ document.addEventListener('DOMContentLoaded', async () => {
               }
             }
           });
+        }
+
+        // Sincronizar con Google Sheets para limpiar empresa y rol del usuario eliminado
+        const existingGlobal = window.globalUsersMap && window.globalUsersMap.get(removedEmail);
+        const currentRole = (existingGlobal?.role || m?.role || '').toUpperCase();
+        const nextRole = (currentRole === 'SUPERADMIN' || currentRole === 'SUPER_ADMIN') ? currentRole : 'INVITADO';
+        const userName = existingGlobal?.name || m?.name || removedEmail.split('@')[0];
+        const userSpecialty = existingGlobal?.specialty || '';
+        const userEstado = existingGlobal?.estado || 'APROBADO';
+
+        if (window.globalUsersMap && existingGlobal) {
+          window.globalUsersMap.set(removedEmail, {
+            ...existingGlobal,
+            role: nextRole,
+            companyName: 'Sin Empresa Asignada'
+          });
+        }
+
+        if (typeof ROLES_SCRIPT_URL !== 'undefined') {
+          const payload = {
+            action: 'saveUser',
+            email: removedEmail,
+            nombre: userName,
+            rol: nextRole,
+            empresa: '',
+            especialidad: userSpecialty,
+            estado: userEstado
+          };
+          const queryParams = new URLSearchParams(payload).toString();
+          fetch(`${ROLES_SCRIPT_URL}?${queryParams}`, {
+            method: 'POST',
+            mode: 'no-cors',
+            body: JSON.stringify(payload)
+          }).catch(err => console.warn('No se pudo limpiar empresa en Google Sheets:', err));
         }
       }
       renderUsers();
