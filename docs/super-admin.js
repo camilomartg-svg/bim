@@ -2356,15 +2356,30 @@ let contentBase = '';
   });
 
   window._syncMemberIntoLocalEmpresas = function(email, name, role, companyName, specialty) {
-    if (!email || !companyName || companyName === 'Sin Empresa Asignada') return;
+    if (!email) return;
     const cleanEmail = String(email).toLowerCase().trim();
-    const cleanComp = String(companyName).toLowerCase().trim();
-    const matchedEmp = empresas.find(e => !e.deleted && (
+    const cleanComp = (companyName && companyName !== 'Sin Empresa Asignada') ? String(companyName).toLowerCase().trim() : '';
+    const matchedEmp = cleanComp ? empresas.find(e => !e.deleted && (
       (e.name && e.name.toLowerCase().trim() === cleanComp) ||
       (e.razonSocial && e.razonSocial.toLowerCase().trim() === cleanComp) ||
       (e.id && e.id.toLowerCase().trim() === cleanComp)
-    ));
-    if (!matchedEmp) return;
+    )) : null;
+
+    // Retirar al usuario de cualquier otra empresa en la que estuviera (o de todas si no tiene empresa)
+    empresas.forEach(e => {
+      if (!e || (matchedEmp && e.id === matchedEmp.id)) return;
+      if (Array.isArray(e.members)) {
+        e.members = e.members.filter(m => !m || !m.email || m.email.toLowerCase().trim() !== cleanEmail);
+      }
+      if (Array.isArray(e.admins)) {
+        e.admins = e.admins.filter(a => String(a || '').toLowerCase().trim() !== cleanEmail);
+      }
+    });
+
+    if (!matchedEmp) {
+      if (selectedIndex > -1) renderUsers();
+      return;
+    }
     if (!Array.isArray(matchedEmp.members)) matchedEmp.members = [];
     if (!Array.isArray(matchedEmp.admins)) matchedEmp.admins = [];
     const mIdx = matchedEmp.members.findIndex(m => m && m.email && m.email.toLowerCase().trim() === cleanEmail);
