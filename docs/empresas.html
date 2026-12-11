@@ -460,28 +460,14 @@
                     const isCorporateMember = memberMatch && (memberMatch.role === 'ADMINISTRADOR_EMPRESA' || memberMatch.role === 'ADMINISTRADOR' || memberMatch.role === 'MIEMBRO');
                     const isExplicitGuest = memberMatch && memberMatch.role === 'INVITADO';
                     
-                    const userHomeEmpClean = userAccount ? cleanText(userAccount.empresa) : '';
-                    const isCompanyMatchesUserHome = Boolean(userHomeEmpClean && (userHomeEmpClean === cNameClean || userHomeEmpClean === cRazonClean));
-
                     const hasProjectInvitation = projectAccessSet.has(c.id);
 
-                    if (isAdminOfCompany || isCorporateMember || isCompanyMatchesUserHome) {
+                    if (isAdminOfCompany || isCorporateMember) {
                         belongingCompanies.push(c);
                     } else if (isExplicitGuest || isRegisteredMember || hasProjectInvitation) {
                         guestCompanies.push(c);
                     }
                 });
-
-                if (belongingCompanies.length === 0 && guestCompanies.length === 0 && userAccount && userAccount.empresa) {
-                    const fallbackName = userAccount.empresa;
-                    const matchedFallback = consolidatedCompanies.find(c => 
-                        cleanText(c.name).includes(cleanText(fallbackName)) || 
-                        cleanText(fallbackName).includes(cleanText(c.name))
-                    );
-                    if (matchedFallback) {
-                        belongingCompanies.push(matchedFallback);
-                    }
-                }
 
                 countEl.textContent = `(${belongingCompanies.length + guestCompanies.length})`;
 
