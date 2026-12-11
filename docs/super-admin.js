@@ -3157,7 +3157,7 @@ window.openEditUserModal = function(email, companyName = '') {
     window.currentGlobalUserEmail = email;
     window.currentGlobalUserCompany = companyName; // Store company name for updating the correct map key
     const modal = document.getElementById('modal-global-user');
-    const title = document.getElementById('modal-gu-title');
+    const title = document.getElementById('modal-global-user-title') || document.getElementById('modal-gu-title');
     
     // Selects
     const companySelect = document.getElementById('gu-company');
