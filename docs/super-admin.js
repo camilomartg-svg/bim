@@ -3222,8 +3222,10 @@ window.saveGlobalUser = async function() {
         alert('Nombre y Correo son obligatorios.');
         return;
       }
-      saveBtn.disabled = true;
-      saveBtn.innerHTML = '<span class="material-symbols-outlined animate-spin text-sm mr-2">autorenew</span> Guardando...';
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<span class="material-symbols-outlined animate-spin text-sm mr-2">autorenew</span> Guardando...';
+      }
       try {
         const res = await window.NoraDriveStore.postAction({
           action: 'saveUser',
@@ -3263,8 +3265,10 @@ window.saveGlobalUser = async function() {
         console.error(e);
         alert('Error al guardar el usuario: ' + e.message);
       } finally {
-        saveBtn.disabled = false;
-        saveBtn.innerHTML = 'Guardar Cambios';
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.innerHTML = '<span class="material-symbols-outlined text-sm">save</span> Guardar Usuario';
+        }
       }
       return;
     }
