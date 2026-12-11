@@ -635,6 +635,11 @@
                                         const foundMem = foundEmp.members.find(m => m && m.email && m.email.toLowerCase().trim() === uMail);
                                         if (!resolvedEmpresa) resolvedEmpresa = foundEmp.name || '';
                                         if (foundMem && foundMem.role) resolvedRol = foundMem.role;
+                                    } else {
+                                        resolvedEmpresa = '';
+                                        if (resolvedRol !== 'SUPERADMIN' && resolvedRol !== 'SUPER_ADMIN') {
+                                            resolvedRol = 'INVITADO';
+                                        }
                                     }
                                 }
                             }
@@ -665,7 +670,7 @@
                         // Update local session properties just in case
                         userSession.name = dbUser.nombre || userSession.name;
                         userSession.role = resolvedRol || userSession.role;
-                        userSession.empresa = resolvedEmpresa || userSession.empresa;
+                        userSession.empresa = resolvedEmpresa;
                         userSession.cargo = dbUser.cargo || userSession.cargo;
                         userSession.especialidad = dbUser.especialidad || userSession.especialidad;
                         
