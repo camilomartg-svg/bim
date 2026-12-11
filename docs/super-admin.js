@@ -2913,6 +2913,11 @@ window.fetchGlobalUsers = async function() {
                             }
                             resolvedRole = m.role || 'INVITADO';
                         }
+                    } else {
+                        resolvedCompany = '';
+                        if (resolvedRole !== 'SUPERADMIN' && resolvedRole !== 'SUPER_ADMIN') {
+                            resolvedRole = 'INVITADO';
+                        }
                     }
                 }
             }
