@@ -1815,6 +1815,106 @@ function migrarTodoADrive() {
   return res;
 }
 
+// Ejecutar una vez desde el editor de Apps Script para eliminar todo rastro de usuarios
+// que ya no están en la hoja "Usuarios" (limpia empresas.json, config-*.json y firmas_usuarios.json).
+function limpiarUsuariosHuerfanosEnDrive() {
+  const doc = openMasterSpreadsheet_();
+  const rootFolder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
+  const validUsers = readUsersFromSheet_(doc);
+  const validSet = {};
+  validUsers.forEach(function(u) {
+    if (u && u.email) validSet[String(u.email).toLowerCase().trim()] = true;
+  });
+
+  const keepEmail = function(em) {
+    const clean = String(em || '').toLowerCase().trim();
+    return Boolean(clean && validSet[clean]);
+  };
+
+  // 1. Limpiar empresas.json y config-*.json
+  const empRes = readDriveJsonFileRaw_(rootFolder, 'empresas.json', false);
+  let removedFromEmp = 0;
+  let removedFromProj = 0;
+  if (empRes.exists && Array.isArray(empRes.data)) {
+    empRes.data.forEach(function(emp) {
+      if (!emp) return;
+      if (Array.isArray(emp.members)) {
+        const before = emp.members.length;
+        emp.members = emp.members.filter(function(m) { return m && keepEmail(m.email); });
+        removedFromEmp += (before - emp.members.length);
+      }
+      if (Array.isArray(emp.admins)) {
+        emp.admins = emp.admins.filter(keepEmail);
+      }
+      const cfgFile = sanitizeJsonFileName_(emp.configUrl || ('config-' + emp.id + '.json'));
+      if (cfgFile) {
+        const cfgRes = readDriveJsonFileRaw_(rootFolder, cfgFile, false);
+        if (cfgRes.exists && cfgRes.data && Array.isArray(cfgRes.data.projects)) {
+          let cfgChanged = false;
+          cfgRes.data.projects.forEach(function(p) {
+            if (!p) return;
+            if (Array.isArray(p.members)) {
+              const b = p.members.length;
+              p.members = p.members.filter(function(pm) { return keepEmail(typeof pm === 'string' ? pm : (pm && pm.email)); });
+              if (p.members.length !== b) { removedFromProj += (b - p.members.length); cfgChanged = true; }
+            }
+            if (p.iso19650) {
+              if (Array.isArray(p.iso19650.projectAdmins)) {
+                const b = p.iso19650.projectAdmins.length;
+                p.iso19650.projectAdmins = p.iso19650.projectAdmins.filter(function(a) { return keepEmail(typeof a === 'string' ? a : (a && a.email)); });
+                if (p.iso19650.projectAdmins.length !== b) cfgChanged = true;
+              }
+              if (Array.isArray(p.iso19650.deliveryTeams)) {
+                p.iso19650.deliveryTeams.forEach(function(dt) {
+                  if (dt && Array.isArray(dt.members)) {
+                    const b = dt.members.length;
+                    dt.members = dt.members.filter(function(dm) { return keepEmail(typeof dm === 'string' ? dm : (dm && dm.email)); });
+                    if (dt.members.length !== b) cfgChanged = true;
+                  }
+                });
+              }
+              if (Array.isArray(p.iso19650.receiverTeams)) {
+                p.iso19650.receiverTeams.forEach(function(rt) {
+                  if (rt && Array.isArray(rt.members)) {
+                    const b = rt.members.length;
+                    rt.members = rt.members.filter(function(rm) { return keepEmail(typeof rm === 'string' ? rm : (rm && rm.email)); });
+                    if (rt.members.length !== b) cfgChanged = true;
+                  }
+                });
+              }
+            }
+          });
+          if (cfgChanged) writeDriveJsonFileRaw_(rootFolder, cfgFile, cfgRes.data);
+        }
+      }
+    });
+    writeDriveJsonFileRaw_(rootFolder, 'empresas.json', empRes.data);
+  }
+
+  // 2. Limpiar firmas_usuarios.json
+  let removedAssets = 0;
+  try {
+    const assetsRoot = DriveApp.getFolderById(USERS_ASSETS_ROOT_FOLDER_ID);
+    const sigRes = readDriveJsonFileRaw_(assetsRoot, 'firmas_usuarios.json', false);
+    if (sigRes.exists && sigRes.data && typeof sigRes.data === 'object' && !Array.isArray(sigRes.data)) {
+      Object.keys(sigRes.data).forEach(function(k) {
+        if (!keepEmail(k)) {
+          delete sigRes.data[k];
+          removedAssets++;
+        }
+      });
+      writeDriveJsonFileRaw_(assetsRoot, 'firmas_usuarios.json', sigRes.data);
+    }
+  } catch (e) {}
+
+  // 3. Re-sincronizar usuarios.json
+  syncUsuariosJsonFromSheet_(doc, rootFolder);
+
+  const summary = { status: 'success', validUsers: validUsers.length, removedFromEmp, removedFromProj, removedAssets };
+  Logger.log(JSON.stringify(summary));
+  return summary;
+}
+
 function getDriveJson_(params, postData) {
   try {
     const p = Object.assign({}, params || {}, postData || {});
