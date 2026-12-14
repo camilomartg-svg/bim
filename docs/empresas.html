@@ -815,6 +815,22 @@
     </div>
     <script src="nora-user-header.js"></script>
     <script src="pwa-helper.js"></script>
+    <script>
+        (function() {
+            const hero = document.getElementById('home-hero-image');
+            if (!hero) return;
+            const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+            fetch(`${apiUrl}?action=listFolderImages&folderId=15r43ehBCNNHfyCyjuI4SM4Lk727390hW&t=${Date.now()}`)
+                .then(r => r.json())
+                .then(res => {
+                    if (res && Array.isArray(res.images) && res.images.length > 0) {
+                        const pick = res.images[Math.floor(Math.random() * res.images.length)];
+                        if (pick && pick.url) hero.style.backgroundImage = `url('${pick.url}')`;
+                    }
+                })
+                .catch(() => {});
+        })();
+    </script>
 </body>
 
 </html>
