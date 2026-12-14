@@ -3035,7 +3035,10 @@
                           (Array.isArray(currentCompany?.members) && currentCompany.members.some(m => m?.email?.toLowerCase().trim() === email && (m.role === 'ADMINISTRADOR_EMPRESA' || m.role === 'ADMINISTRADOR')));
       const isProjAdmin = Array.isArray(activeProject?.iso19650?.projectAdmins) &&
                           activeProject.iso19650.projectAdmins.some(a => (typeof a === 'string' ? a : a?.email || '').toLowerCase().trim() === email);
-      const isCompMember = Array.isArray(currentCompany?.members) &&
+      const userEmpNorm = String(u.empresa || '').toLowerCase().trim();
+      const curEmpNorm = String(currentCompany?.name || '').toLowerCase().trim();
+      const isSameCompany = !userEmpNorm || !curEmpNorm || userEmpNorm === curEmpNorm;
+      const isCompMember = isSameCompany && Array.isArray(currentCompany?.members) &&
                            currentCompany.members.some(m => m?.email?.toLowerCase().trim() === email && m.role !== 'INVITADO');
       const displayRol = isSuper ? 'SUPER_ADMINISTRADOR'
                        : isCompAdmin ? 'ADMINISTRADOR_EMPRESA'
