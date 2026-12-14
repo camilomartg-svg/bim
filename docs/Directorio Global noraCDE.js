@@ -2316,6 +2316,23 @@ function saveAdminBundle_(payload) {
     // 2. Sincronizar carpetas de modelos rápidamente (solo crea/abre cuando falta driveFolderId o cambió nombre)
     const foldersMap = syncDriveFoldersFast_(doc, finalEmpresas, companyConfigs);
 
+    // 2b. Guardar logos pendientes en la carpeta de Google Drive de cada empresa
+    finalEmpresas.forEach(function(emp) {
+      if (!emp || emp.deleted) return;
+      const pendingLogo = emp.logoBase64Pending || (emp.image && String(emp.image).indexOf('data:image/') === 0 ? emp.image : '');
+      if (pendingLogo && String(pendingLogo).indexOf('data:image/') === 0 && emp.driveFolderId) {
+        try {
+          const compFolder = DriveApp.getFolderById(emp.driveFolderId);
+          const savedLogo = writeOrReplaceDriveImageFromDataUrl_(compFolder, 'logo_empresa.png', pendingLogo);
+          if (savedLogo && savedLogo.url) {
+            emp.image = savedLogo.url;
+            emp.logoUrl = savedLogo.url;
+          }
+        } catch (logoErr) {}
+      }
+      delete emp.logoBase64Pending;
+    });
+
     // 3. Sincronizar hoja Usuarios + usuarios.json en Drive en una sola pasada rápida
     if (usersBatch.length > 0) {
       upsertUsersBatchInSheet_(doc, usersBatch);

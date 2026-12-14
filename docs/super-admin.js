@@ -485,6 +485,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     el.location.value = emp.location || '';
     el.code.value = emp.code || '';
     el.image.value = emp.image || '';
+    const logoPrev = document.getElementById('emp-logo-preview');
+    const logoPh = document.getElementById('emp-logo-placeholder');
+    const logoSrc = emp.logoUrl || emp.image || '';
+    if (logoPrev && logoPh) {
+      if (logoSrc) {
+        logoPrev.src = logoSrc;
+        logoPrev.classList.remove('hidden');
+        logoPh.classList.add('hidden');
+      } else {
+        logoPrev.src = '';
+        logoPrev.classList.add('hidden');
+        logoPh.classList.remove('hidden');
+      }
+    }
     
     // Fase 1
     el.razonSocial.value = emp.razonSocial || '';
@@ -1042,6 +1056,41 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderUsers();
     }
   };
+
+  document.getElementById('emp-logo-file')?.addEventListener('change', (ev) => {
+    if (selectedIndex === -1 || !empresas[selectedIndex]) return;
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 512;
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+          else { w = Math.round(w * maxDim / h); h = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/png');
+        empresas[selectedIndex].logoBase64Pending = dataUrl;
+        empresas[selectedIndex].image = dataUrl;
+        if (el.image) el.image.value = dataUrl;
+        const logoPrev = document.getElementById('emp-logo-preview');
+        const logoPh = document.getElementById('emp-logo-placeholder');
+        if (logoPrev && logoPh) {
+          logoPrev.src = dataUrl;
+          logoPrev.classList.remove('hidden');
+          logoPh.classList.add('hidden');
+        }
+        showBanner('Logo cargado. Haz clic en "Guardar Cambios" para subirlo a Google Drive.', 'info');
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
 
   document.getElementById('add-usuario-btn').addEventListener('click', () => {
     if (selectedIndex === -1) return;

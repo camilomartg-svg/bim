@@ -188,6 +188,24 @@
               </div>
 
               <div class="grid gap-6">
+                <!-- LOGO DE LA EMPRESA -->
+                <div class="bg-white p-4 rounded-xl border flex flex-wrap items-center justify-between gap-4">
+                  <div class="flex items-center gap-4">
+                    <div class="w-16 h-16 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+                      <img id="emp-logo-preview" src="" alt="Logo Empresa" class="hidden w-full h-full object-contain" />
+                      <span id="emp-logo-placeholder" class="material-symbols-outlined text-slate-400 text-2xl">domain</span>
+                    </div>
+                    <div>
+                      <h4 class="text-sm font-bold text-slate-800">Logo de la Empresa</h4>
+                      <p class="text-xs text-slate-500">Se almacena en Google Drive dentro de la carpeta de la empresa.</p>
+                    </div>
+                  </div>
+                  <label class="cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors">
+                    <span class="material-symbols-outlined text-sm">upload</span>
+                    <span>Cambiar Logo</span>
+                    <input id="emp-logo-file" type="file" accept="image/*" class="hidden" />
+                  </label>
+                </div>
                 <!-- BÃSICOS SISTEMA -->
                 <div class="bg-white p-4 rounded-xl border">
                   <h4 class="text-sm font-bold uppercase tracking-wider text-slate-500 mb-4 border-b pb-2">Configuración
