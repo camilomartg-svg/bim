@@ -1398,7 +1398,8 @@ function syncSingleUserIntoEmpresasDrive_(rootFolder, userObj, mode) {
                 }
               });
               if (cfgChanged) {
-                writeDriveJsonFileRaw_(folder, cfgFile, cfgRes.data);
+                const syncedCfg = syncCompanySubfolderAndProjects_(folder, emp, cfgRes.data, false);
+                writeDriveJsonFileRaw_(folder, cfgFile, syncedCfg);
               }
             }
           }
@@ -1884,14 +1885,20 @@ function limpiarUsuariosHuerfanosEnDrive() {
               }
             }
           });
-          if (cfgChanged) writeDriveJsonFileRaw_(rootFolder, cfgFile, cfgRes.data);
+          if (cfgChanged) {
+            const syncedCfg = syncCompanySubfolderAndProjects_(rootFolder, emp, cfgRes.data, false);
+            writeDriveJsonFileRaw_(rootFolder, cfgFile, syncedCfg);
+          }
         }
       }
     });
     writeDriveJsonFileRaw_(rootFolder, 'empresas.json', empRes.data);
   }
 
-  // 2. Limpiar firmas_usuarios.json
+  // 1b. Limpiar columna email en la hoja Empresas para usuarios que ya no existen
+  clearInvalidEmailsInEmpresasSheet_(doc, function(em) { return !keepEmail(em); });
+
+  // 2. Limpiar firmas_usuarios.json, config-user-signatures.json y archivos de fotos/firmas
   let removedAssets = 0;
   try {
     const assetsRoot = DriveApp.getFolderById(USERS_ASSETS_ROOT_FOLDER_ID);
@@ -1899,11 +1906,10 @@ function limpiarUsuariosHuerfanosEnDrive() {
     if (sigRes.exists && sigRes.data && typeof sigRes.data === 'object' && !Array.isArray(sigRes.data)) {
       Object.keys(sigRes.data).forEach(function(k) {
         if (!keepEmail(k)) {
-          delete sigRes.data[k];
+          purgeUserAssets_(k);
           removedAssets++;
         }
       });
-      writeDriveJsonFileRaw_(assetsRoot, 'firmas_usuarios.json', sigRes.data);
     }
   } catch (e) {}
 
@@ -2452,6 +2458,25 @@ function findProjectFolderRecursively(parentFolder, slug, driveFolderName) {
   return null;
 }
 
+function clearInvalidEmailsInEmpresasSheet_(doc, shouldClearFn) {
+  try {
+    const d = doc || openMasterSpreadsheet_();
+    const companySheet = d.getSheetByName('Empresas');
+    if (!companySheet || companySheet.getLastRow() <= 1) return;
+    const headers = companySheet.getRange(1, 1, 1, companySheet.getLastColumn()).getValues()[0].map(function(h) { return String(h).trim().toLowerCase(); });
+    const emailIdx = headers.indexOf('email');
+    if (emailIdx === -1) return;
+    const numRows = companySheet.getLastRow() - 1;
+    const vals = companySheet.getRange(2, emailIdx + 1, numRows, 1).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      const em = String(vals[i][0] || '').toLowerCase().trim();
+      if (em && shouldClearFn(em)) {
+        companySheet.getRange(i + 2, emailIdx + 1).setValue('');
+      }
+    }
+  } catch (e) {}
+}
+
 function purgeUserAssets_(email) {
   try {
     const cleanEmail = String(email || '').toLowerCase().trim();
@@ -2464,6 +2489,29 @@ function purgeUserAssets_(email) {
         writeDriveJsonFileRaw_(assetsRoot, 'firmas_usuarios.json', readRes.data);
       }
     }
+    try {
+      const rootFolder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
+      const cfgSigRes = readDriveJsonFileRaw_(rootFolder, 'config-user-signatures.json', false);
+      if (cfgSigRes.exists && cfgSigRes.data && typeof cfgSigRes.data === 'object' && cfgSigRes.data[cleanEmail]) {
+        delete cfgSigRes.data[cleanEmail];
+        writeDriveJsonFileRaw_(rootFolder, 'config-user-signatures.json', cfgSigRes.data);
+      }
+    } catch (e2) {}
+    try {
+      const prefix = sanitizeUserAssetPrefix_(cleanEmail) + '_';
+      ['Fotos', 'Firmas'].forEach(function(subName) {
+        const subIter = assetsRoot.getFoldersByName(subName);
+        if (subIter.hasNext()) {
+          const fIter = subIter.next().getFiles();
+          while (fIter.hasNext()) {
+            const f = fIter.next();
+            if (f.getName().indexOf(prefix) === 0) {
+              try { f.setTrashed(true); } catch (_) {}
+            }
+          }
+        }
+      });
+    } catch (e3) {}
   } catch (e) {}
 }
 
@@ -2532,8 +2580,9 @@ function softDeleteUser_(doc, email) {
   }));
   writeDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', trashList);
 
-  // Retirar accesos de empresas, proyectos y usuarios.json
+  // Retirar accesos de empresas, proyectos, hoja Empresas y usuarios.json
   try {
+    clearInvalidEmailsInEmpresasSheet_(doc, function(em) { return em === cleanEmail; });
     syncUsuariosJsonFromSheet_(doc, folder);
     syncSingleUserIntoEmpresasDrive_(folder, { email: cleanEmail }, 'delete');
   } catch (e) {}
@@ -2736,6 +2785,7 @@ function doPost(e) {
             }
             if (deletedAny) {
               try {
+                clearInvalidEmailsInEmpresasSheet_(doc, function(em) { return em === email; });
                 syncUsuariosJsonFromSheet_(doc, null);
                 syncSingleUserIntoEmpresasDrive_(null, { email: email }, 'delete');
                 purgeUserAssets_(email);

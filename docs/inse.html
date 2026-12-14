@@ -621,46 +621,41 @@
                         }
                     } catch (err) {}
 
-                    // 2. Check Company Admins/Members in empresas.json
+                    // 2. Check authoritative Remote Google Sheets Database (Usuarios)
                     if (!dbUser) {
                         try {
-                            const empRes = await fetch('empresas.json');
-                            if (empRes.ok) {
-                                const empresas = await empRes.json();
-                                // First check if user is an administrator in any company
+                            const response = await fetch(ROLES_SCRIPT_URL + '?force=1&t=' + Date.now());
+                            const usersList = await response.json();
+                            const arr = Array.isArray(usersList) ? usersList : (usersList.data || []);
+                            const dbUserMatches = arr.filter(u => u && u.email && String(u.email).toLowerCase().trim() === normalizedAccountEmail);
+                            dbUser = dbUserMatches.length > 0 ? dbUserMatches[dbUserMatches.length - 1] : null;
+                        } catch (e) {
+                            console.error('Remote DB connection timed out/failed. Proceeding with registration fallback.', e);
+                        }
+                    }
+
+                    // 3. Enrich Company Admins/Members from Drive empresas.json ONLY if user exists in Usuarios
+                    if (dbUser) {
+                        try {
+                            const empresas = window.NoraDriveStore
+                                ? await window.NoraDriveStore.getJson('empresas.json', { force: true })
+                                : await (await fetch('empresas.json?t=' + Date.now())).json();
+                            if (Array.isArray(empresas)) {
                                 for (const empresa of empresas) {
-                                    if (empresa.admins && empresa.admins.some(e => e.toLowerCase() === normalizedAccountEmail)) {
-                                        dbUser = {
-                                            nombre: account.name || 'Admin',
-                                            email: normalizedAccountEmail,
-                                            rol: 'ADMINISTRADOR_EMPRESA',
-                                            estado: 'APROBADO',
-                                            empresa: empresa.name,
-                                            especialidad: '',
-                                            cargo: 'Administrador de Empresa'
-                                        };
+                                    if (!empresa || empresa.deleted) continue;
+                                    if (Array.isArray(empresa.admins) && empresa.admins.some(e => String(e).toLowerCase().trim() === normalizedAccountEmail)) {
+                                        dbUser.rol = 'ADMINISTRADOR_EMPRESA';
+                                        dbUser.empresa = empresa.name;
                                         window.adminEmpresaId = empresa.id;
                                         break;
                                     }
-                                }
-                                // If not an administrator, check company membership
-                                if (!dbUser) {
-                                    for (const empresa of empresas) {
-                                        if (empresa.members) {
-                                            const member = empresa.members.find(m => m.email.toLowerCase() === normalizedAccountEmail);
-                                            if (member) {
-                                                dbUser = {
-                                                    nombre: member.name || account.name,
-                                                    email: normalizedAccountEmail,
-                                                    rol: member.role || 'INVITADO',
-                                                    estado: 'APROBADO',
-                                                    empresa: member.empresaUsuario || empresa.name,
-                                                    especialidad: member.especialidad || '',
-                                                    cargo: member.cargo || ''
-                                                };
-                                                window.adminEmpresaId = empresa.id;
-                                                break;
-                                            }
+                                    if (Array.isArray(empresa.members)) {
+                                        const member = empresa.members.find(m => m && m.email && m.email.toLowerCase().trim() === normalizedAccountEmail);
+                                        if (member) {
+                                            dbUser.rol = member.role || dbUser.rol || 'INVITADO';
+                                            dbUser.empresa = member.empresaUsuario || empresa.name;
+                                            window.adminEmpresaId = empresa.id;
+                                            break;
                                         }
                                     }
                                 }
@@ -668,21 +663,10 @@
                         } catch (err) {}
                     }
 
-                    // 3. Fallback to Remote Google Sheets Database
                     if (!dbUser) {
-                        try {
-                            const response = await fetch(ROLES_SCRIPT_URL);
-                            const usersList = await response.json();
-                            const dbUserMatches = usersList.filter(u => u.email === normalizedAccountEmail);
-                            dbUser = dbUserMatches.length > 0 ? dbUserMatches[dbUserMatches.length - 1] : null;
-                        } catch (e) {
-                            console.error('Remote DB connection timed out/failed. Proceeding with registration fallback.', e);
-                        }
-                    }
-
-                    if (!dbUser) {
+                        localStorage.removeItem('nora_user_sig_v1_' + normalizedAccountEmail);
                         window.showRegistrationForm({
-                            name: account.name || '',
+                            name: '',
                             email: normalizedAccountEmail,
                             picture: ''
                         });
@@ -781,41 +765,35 @@
 
                             if (!userRole) {
                                 try {
-                                    const empRes = await fetch('empresas.json');
-                                    if (empRes.ok) {
-                                        const empresas = await empRes.json();
-                                        // First check if user is an administrator in any company
-                                        for (const empresa of empresas) {
-                                            if (empresa.admins && empresa.admins.some(email => email.toLowerCase() === normalizedAccountEmail)) {
-                                                userRole = 'ADMINISTRADOR_EMPRESA';
-                                                window.adminEmpresaId = empresa.id;
-                                                break;
-                                            }
-                                        }
-                                        // If not an administrator, check company membership
-                                        if (!userRole) {
-                                            for (const empresa of empresas) {
-                                                if (empresa.members) {
-                                                    const member = empresa.members.find(m => m.email.toLowerCase() === normalizedAccountEmail);
-                                                    if (member) {
-                                                        userRole = member.role || 'INVITADO';
+                                    const response = await fetch(ROLES_SCRIPT_URL + '?force=1&t=' + Date.now());
+                                    const rolesList = await response.json();
+                                    const arr = Array.isArray(rolesList) ? rolesList : (rolesList.data || []);
+                                    const userData = arr.slice().reverse().find(u => u && u.email && u.email.trim().toLowerCase() === normalizedAccountEmail);
+                                    if (userData) {
+                                        userRole = userData.rol || 'INVITADO';
+                                        try {
+                                            const empresas = window.NoraDriveStore
+                                                ? await window.NoraDriveStore.getJson('empresas.json', { force: true })
+                                                : await (await fetch('empresas.json?t=' + Date.now())).json();
+                                            if (Array.isArray(empresas)) {
+                                                for (const empresa of empresas) {
+                                                    if (!empresa || empresa.deleted) continue;
+                                                    if (Array.isArray(empresa.admins) && empresa.admins.some(email => String(email).toLowerCase().trim() === normalizedAccountEmail)) {
+                                                        userRole = 'ADMINISTRADOR_EMPRESA';
                                                         window.adminEmpresaId = empresa.id;
                                                         break;
                                                     }
+                                                    if (Array.isArray(empresa.members)) {
+                                                        const member = empresa.members.find(m => m && m.email && m.email.toLowerCase().trim() === normalizedAccountEmail);
+                                                        if (member) {
+                                                            userRole = member.role || userRole;
+                                                            window.adminEmpresaId = empresa.id;
+                                                            break;
+                                                        }
+                                                    }
                                                 }
                                             }
-                                        }
-                                    }
-                                } catch (e) {}
-                            }
-
-                            if (!userRole) {
-                                try {
-                                    const response = await fetch(ROLES_SCRIPT_URL);
-                                    const rolesList = await response.json();
-                                    const userData = rolesList.reverse().find(u => u.email && u.email.trim().toLowerCase() === normalizedAccountEmail);
-                                    if (userData) {
-                                        userRole = userData.rol;
+                                        } catch (e) {}
                                     }
                                 } catch (error) {
                                     console.error("Error al obtener la lista de roles:", error);
@@ -1334,13 +1312,38 @@
                     const userCredential = await window.createUserWithEmailAndPassword(window.firebaseAuth, email, password);
                     console.log("Firebase user created:", userCredential.user.email);
                 } catch (error) {
-                    console.error("Firebase auth error", error);
-                    let msg = "Error al crear la cuenta. Detalle: " + (error.message || error);
-                    if (error.code === 'auth/email-already-in-use') msg = "El correo ya está registrado.";
-                    if (error.code === 'auth/weak-password') msg = "La contraseña es muy débil.";
-                    if (error.code === 'auth/operation-not-allowed') msg = "Falta habilitar Correo/Contraseña en la consola de Firebase.";
-                    alert(msg);
-                    return;
+                    if (error.code === 'auth/email-already-in-use') {
+                        // Verificar si el usuario fue eliminado de Nora CDE y está creando un perfil nuevo desde cero
+                        let existsInNora = false;
+                        try {
+                            const checkRes = await fetch(NEW_REGISTRATION_SCRIPT + '?force=1&t=' + Date.now());
+                            if (checkRes.ok) {
+                                const list = await checkRes.json();
+                                const arr = Array.isArray(list) ? list : (list.data || []);
+                                existsInNora = arr.some(u => u && u.email && String(u.email).toLowerCase().trim() === email.toLowerCase().trim());
+                            }
+                        } catch (chkErr) {}
+
+                        if (!existsInNora && window.signInWithEmailAndPassword) {
+                            try {
+                                await window.signInWithEmailAndPassword(window.firebaseAuth, email, password);
+                                localStorage.removeItem('nora_user_sig_v1_' + email.toLowerCase().trim());
+                            } catch (reSignErr) {
+                                alert("Tu perfil anterior fue eliminado. Para registrar tu nuevo perfil desde cero con este correo, ingresa tu contraseña anterior o usa '¿Olvidaste tu contraseña?' en la pantalla de inicio.");
+                                return;
+                            }
+                        } else {
+                            alert("El correo ya está registrado.");
+                            return;
+                        }
+                    } else {
+                        console.error("Firebase auth error", error);
+                        let msg = "Error al crear la cuenta. Detalle: " + (error.message || error);
+                        if (error.code === 'auth/weak-password') msg = "La contraseña es muy débil.";
+                        if (error.code === 'auth/operation-not-allowed') msg = "Falta habilitar Correo/Contraseña en la consola de Firebase.";
+                        alert(msg);
+                        return;
+                    }
                 }
             }
             
@@ -1470,63 +1473,88 @@
                 }
             } catch (e) {}
 
-            // 2. Validar Administrador de Empresa o Miembro en empresas.json
-            if (!userRole) {
-                try {
-                    const empRes = await fetch('empresas.json?t=' + Date.now());
-                    if (empRes.ok) {
-                        const empresas = await empRes.json();
-                        for (const emp of empresas) {
-                            if (!emp || emp.deleted) continue;
-                            if (Array.isArray(emp.admins) && emp.admins.some(a => String(a).toLowerCase().trim() === normalizedAccountEmail)) {
-                                userRole = 'ADMINISTRADOR_EMPRESA';
-                                companyName = emp.name;
-                                adminEmpresaId = emp.id;
-                                cargo = 'Administrador de Empresa';
-                                break;
-                            }
-                            if (Array.isArray(emp.members)) {
-                                const member = emp.members.find(m => m && m.email && m.email.toLowerCase().trim() === normalizedAccountEmail);
-                                if (member) {
-                                    userRole = member.role || 'MIEMBRO';
-                                    companyName = member.empresaUsuario || emp.name;
-                                    adminEmpresaId = emp.id;
-                                    cargo = member.cargo || member.role || 'Colaborador';
-                                    especialidad = member.especialidad || '';
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                } catch (e) {}
-            }
-
-            // 3. Fallback a base de datos remota de Google Sheets si no se encontró en empresas.json
+            // 2. Validar existencia real en la base de datos de Usuarios (Google Sheets / Drive)
+            let dbDisplayName = '';
             if (!userRole) {
                 try {
                     const ROLES_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
-                    const response = await fetch(ROLES_SCRIPT_URL);
+                    const response = await fetch(ROLES_SCRIPT_URL + '?force=1&t=' + Date.now());
                     if (response.ok) {
                         const data = await response.json();
-                        const users = data.data || [];
-                        const userEntry = users.find(u => u && u.email && u.email.toLowerCase().trim() === normalizedAccountEmail);
+                        const users = Array.isArray(data) ? data : (data.data || []);
+                        const matches = users.filter(u => u && u.email && u.email.toLowerCase().trim() === normalizedAccountEmail);
+                        const userEntry = matches.length > 0 ? matches[matches.length - 1] : null;
                         if (userEntry) {
-                            userRole = userEntry.rol || 'MIEMBRO';
+                            userRole = userEntry.rol || 'INVITADO';
+                            dbDisplayName = userEntry.nombre || '';
                             companyName = userEntry.empresa || '';
                             cargo = userEntry.cargo || '';
                             especialidad = userEntry.especialidad || '';
                         }
                     }
                 } catch (e) {}
+
+                // 3. Si existe en Usuarios, enriquecer rol y empresa desde empresas.json en Drive
+                if (userRole) {
+                    try {
+                        const empresas = window.NoraDriveStore
+                            ? await window.NoraDriveStore.getJson('empresas.json', { force: true })
+                            : await (await fetch('empresas.json?t=' + Date.now())).json();
+                        if (Array.isArray(empresas)) {
+                            let foundInEmp = false;
+                            for (const emp of empresas) {
+                                if (!emp || emp.deleted) continue;
+                                if (Array.isArray(emp.admins) && emp.admins.some(a => String(a).toLowerCase().trim() === normalizedAccountEmail)) {
+                                    userRole = 'ADMINISTRADOR_EMPRESA';
+                                    companyName = emp.name;
+                                    adminEmpresaId = emp.id;
+                                    cargo = cargo || 'Administrador de Empresa';
+                                    foundInEmp = true;
+                                    break;
+                                }
+                                if (Array.isArray(emp.members)) {
+                                    const member = emp.members.find(m => m && m.email && m.email.toLowerCase().trim() === normalizedAccountEmail);
+                                    if (member) {
+                                        userRole = member.role || userRole;
+                                        companyName = member.empresaUsuario || emp.name;
+                                        adminEmpresaId = emp.id;
+                                        cargo = member.cargo || cargo || member.role || 'Colaborador';
+                                        especialidad = member.especialidad || especialidad || '';
+                                        foundInEmp = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!foundInEmp) {
+                                companyName = '';
+                                if (userRole !== 'SUPER_ADMINISTRADOR') userRole = 'INVITADO';
+                            }
+                        }
+                    } catch (e) {}
+                }
             }
 
-            // 4. Si no tiene rol asignado aún, se le asigna rol base INVITADO
+            // 4. Si el usuario NO existe en la base de datos (nuevo o eliminado), abrir formulario para crear perfil desde cero
             if (!userRole) {
-                userRole = 'INVITADO';
+                sessionStorage.removeItem('userAccount');
+                localStorage.removeItem('userAccount');
+                localStorage.removeItem('nora_user_sig_v1_' + normalizedAccountEmail);
+                if (window.NoraDriveStore) window.NoraDriveStore.invalidateCache();
+                const btnSubmit = document.querySelector('#login-form button[type="submit"]');
+                if (btnSubmit) {
+                    btnSubmit.disabled = false;
+                    btnSubmit.textContent = 'Iniciar Sesión';
+                }
+                window.showRegistrationForm({
+                    name: '',
+                    email: normalizedAccountEmail,
+                    picture: ''
+                });
+                return;
             }
 
             const userProfile = {
-                name: user.displayName || user.email.split('@')[0],
+                name: dbDisplayName || user.displayName || user.email.split('@')[0],
                 username: user.email,
                 email: user.email,
                 role: userRole,

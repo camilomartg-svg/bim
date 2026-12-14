@@ -52,14 +52,10 @@
         "cantidadesSheetId": "",
         "cantidadesScriptUrl": ""
       },
-      "members": [
-        "nora.spk.2@gmail.com"
-      ],
+      "members": [],
       "equiposDeTarea": [],
       "iso19650": {
-        "projectAdmins": [
-          "nora.spk.2@gmail.com"
-        ],
+        "projectAdmins": [],
         "liderEquipoEntrega": "",
         "directorDeObra": "",
         "deliveryTeams": [],

@@ -48,11 +48,7 @@
         "cantidadesScriptUrl": ""
       },
       "members": [
-        "camilomartg@gmail.com",
-        "alc.spk.3@gmail.com",
-        "alc.spk.1@gmail.com",
-        "dataguardar@gmail.com",
-        "dataguardar2@gmail.com"
+        "camilomartg@gmail.com"
       ],
       "equiposDeTarea": [
         {
@@ -89,18 +85,14 @@
         }
       ],
       "iso19650": {
-        "projectAdmins": [
-          "alc.spk.1@gmail.com"
-        ],
+        "projectAdmins": [],
         "deliveryTeams": [
           {
             "id": "deliv-1794751276470",
             "name": "ARQUITECTURA",
-            "leadEmail": "dataguardar@gmail.com",
+            "leadEmail": "",
             "description": "",
-            "members": [
-              "dataguardar@gmail.com"
-            ],
+            "members": [],
             "taskTeams": [
               {
                 "id": "task-1794832711856",
@@ -119,11 +111,9 @@
           {
             "id": "deliv-1794751285374",
             "name": "ESTRUCTURAL",
-            "leadEmail": "dataguardar2@gmail.com",
+            "leadEmail": "",
             "description": "",
-            "members": [
-              "dataguardar2@gmail.com"
-            ],
+            "members": [],
             "taskTeams": [
               {
                 "id": "task-1794833890534",
@@ -168,15 +158,8 @@
             "taskTeams": []
           }
         ],
-        "memberBranches": {
-          "alc.spk.3@gmail.com": "delivery",
-          "dataguardar2@gmail.com": "delivery",
-          "dataguardar@gmail.com": "delivery",
-          "alc.spk.1@gmail.com": "delivery"
-        },
+        "memberBranches": {},
         "memberCompanies": {
-          "dataguardar2@gmail.com": "HIDROSANITARIO SAS",
-          "alc.spk.1@gmail.com": "ELECTRICOS SAS",
           "camilomartg@gmail.com": "HIDROSANITARIO SAS"
         }
       },

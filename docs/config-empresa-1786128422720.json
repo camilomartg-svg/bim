@@ -60,35 +60,25 @@
       "members": [
         "info@meshestudio.com",
         "camilo.martinez@meshestudio.com",
-        "camilomartg@gmail.com",
-        "alc.spk.2@gmail.com",
-        "alc.spk.3@gmail.com",
-        "alc.spk.5@gmail.com",
-        "alc.spk.1@gmail.com",
-        "ianeiara.oficial@gmail.com"
+        "camilomartg@gmail.com"
       ],
       "equiposDeTarea": [
         {
           "name": "HIDROSANITÁRIO",
           "members": [
-            "camilomartg@gmail.com",
-            "alc.spk.3@gmail.com"
+            "camilomartg@gmail.com"
           ]
         },
         {
           "name": "ARQUITECTURA",
           "members": [
             "info@meshestudio.com",
-            "camilo.martinez@meshestudio.com",
-            "alc.spk.2@gmail.com"
+            "camilo.martinez@meshestudio.com"
           ]
         },
         {
           "name": "ELÉCTRICO",
-          "members": [
-            "alc.spk.5@gmail.com",
-            "alc.spk.1@gmail.com"
-          ]
+          "members": []
         },
         {
           "name": "ESTRUCTURAL",
@@ -122,9 +112,7 @@
         }
       ],
       "iso19650": {
-        "projectAdmins": [
-          "alc.spk.2@gmail.com"
-        ],
+        "projectAdmins": [],
         "deliveryTeams": [
           {
             "id": "deliv-0-1786801216410",
@@ -132,8 +120,7 @@
             "leadEmail": "camilomartg@gmail.com",
             "description": "Equipo de entrega asignado a la producción de información.",
             "members": [
-              "camilomartg@gmail.com",
-              "alc.spk.3@gmail.com"
+              "camilomartg@gmail.com"
             ],
             "taskTeams": []
           },
@@ -144,20 +131,16 @@
             "description": "Equipo de entrega asignado a la producción de información.",
             "members": [
               "info@meshestudio.com",
-              "camilo.martinez@meshestudio.com",
-              "alc.spk.2@gmail.com"
+              "camilo.martinez@meshestudio.com"
             ],
             "taskTeams": []
           },
           {
             "id": "deliv-2-1786801216410",
             "name": "ELÉCTRICO",
-            "leadEmail": "alc.spk.5@gmail.com",
+            "leadEmail": "",
             "description": "Equipo de entrega asignado a la producción de información.",
-            "members": [
-              "alc.spk.5@gmail.com",
-              "alc.spk.1@gmail.com"
-            ],
+            "members": [],
             "taskTeams": []
           },
           {
@@ -215,14 +198,12 @@
           {
             "id": "recv-1787434761208",
             "name": "ADMINISTRACIÓN DE OBRA",
-            "leadEmail": "ianeiara.oficial@gmail.com",
+            "leadEmail": "",
             "description": "",
-            "members": [
-              "ianeiara.oficial@gmail.com"
-            ]
+            "members": []
           }
         ],
-        "directorDeObra": "ianeiara.oficial@gmail.com"
+        "directorDeObra": ""
       }
     },
     {
@@ -338,7 +319,6 @@
       "customTrialValue": 10,
       "members": [
         "esteban.zamudio@meshestudio.com",
-        "dataguardar@gmail.com",
         "camilo.martinez@meshestudio.com"
       ],
       "equiposDeTarea": [
@@ -354,9 +334,7 @@
         },
         {
           "name": "INTERVENTORÍA",
-          "members": [
-            "dataguardar@gmail.com"
-          ]
+          "members": []
         }
       ],
       "iso19650": {
@@ -385,11 +363,9 @@
           {
             "id": "deliv-int-1788356587555",
             "name": "INTERVENTORÍA",
-            "leadEmail": "dataguardar@gmail.com",
+            "leadEmail": "",
             "description": "Equipo de entrega asignado a la producción de información.",
-            "members": [
-              "dataguardar@gmail.com"
-            ],
+            "members": [],
             "taskTeams": []
           }
         ],
@@ -519,12 +495,7 @@
         "cantidadesSheetId": "",
         "cantidadesScriptUrl": ""
       },
-      "members": [
-        "ximenabaquero1@gmail.com",
-        "ivansavoa.00@gmail.com",
-        "marlellybonilla17@gmail.com",
-        "valentinareyesparedes@gmail.com"
-      ],
+      "members": [],
       "equiposDeTarea": [],
       "iso19650": {
         "projectAdmins": [],

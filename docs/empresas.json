@@ -33,96 +33,12 @@
         "cargo": "Diseñador Hidrosánitario"
       },
       {
-        "name": "Nuevo Usuario",
-        "email": "alc.spk.2@gmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "Mesh Estudio",
-        "cargo": "Modelador BIM"
-      },
-      {
-        "name": "Nuevo Usuario",
-        "email": "alc.spk.3@gmail.com",
-        "role": "INVITADO",
-        "empresaUsuario": "HIDROSANITARIO SAS",
-        "cargo": ""
-      },
-      {
-        "name": "Nuevo Usuario",
-        "email": "alc.spk.5@gmail.com",
-        "role": "INVITADO",
-        "empresaUsuario": "ELECTRICOS SAS",
-        "cargo": ""
-      },
-      {
-        "name": "Cuenta1",
-        "email": "alc.spk.1@gmail.com",
-        "role": "INVITADO",
-        "empresaUsuario": "ELECTRICOS SAS",
-        "cargo": ""
-      },
-      {
-        "name": "Director de Construcción",
-        "email": "ianeiara.oficial@gmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "Mesh Estudio",
-        "cargo": "",
-        "especialidad": ""
-      },
-      {
         "name": "Esteban Zamudio Mendoza",
         "email": "esteban.zamudio@meshestudio.com",
         "role": "MIEMBRO",
         "empresaUsuario": "Mesh Estudio",
         "especialidad": "",
         "cargo": ""
-      },
-      {
-        "name": "Eduardo Martinez",
-        "email": "kamikong@hotmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "Mesh Estudio",
-        "especialidad": "",
-        "cargo": ""
-      },
-      {
-        "name": "data guardar",
-        "email": "dataguardar@gmail.com",
-        "role": "INVITADO",
-        "empresaUsuario": "",
-        "cargo": "",
-        "especialidad": ""
-      },
-      {
-        "name": "Ximena Baquero",
-        "email": "ximenabaquero1@gmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "Mesh Estudio",
-        "cargo": "",
-        "especialidad": ""
-      },
-      {
-        "name": "Ivan Alejandro Saboya Arias",
-        "email": "ivansavoa.00@gmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "Mesh Estudio",
-        "cargo": "",
-        "especialidad": ""
-      },
-      {
-        "name": "Katherine Bonilla",
-        "email": "marlellybonilla17@gmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "Mesh Estudio",
-        "cargo": "",
-        "especialidad": ""
-      },
-      {
-        "name": "Valentina Reyes Paredes",
-        "email": "valentinareyesparedes@gmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "Mesh Estudio",
-        "cargo": "",
-        "especialidad": ""
       }
     ],
     "razonSocial": "Mesh Estudio SAS",
@@ -149,13 +65,6 @@
         "empresaUsuario": "HIDROSANITARIO SAS",
         "especialidad": "Hidrosanitaria y gas",
         "cargo": "Administrador de Empresa"
-      },
-      {
-        "name": "Nuevo Usuario",
-        "email": "alc.spk.3@gmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "HIDROSANITARIO SAS",
-        "cargo": "Diseñador Hidrosánitario"
       }
     ],
     "razonSocial": "HIDROSANITARIO SAS",
@@ -170,34 +79,9 @@
     "id": "empresa-1786449656145",
     "name": "ELECTRICOS SAS",
     "code": "ELE",
-    "admins": [
-      "nora.spk.2@gmail.com"
-    ],
+    "admins": [],
     "zonaHoraria": "America/Bogota",
-    "members": [
-      {
-        "name": "spk.1",
-        "email": "alc.spk.1@gmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "ELECTRICOS SAS",
-        "especialidad": "CCTV, Eléctrica, Obras industriales",
-        "cargo": ""
-      },
-      {
-        "name": "Cuenta5",
-        "email": "alc.spk.5@gmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "ELECTRICOS SAS",
-        "cargo": "Diseñador Eléctrico"
-      },
-      {
-        "name": "Nora spk 2",
-        "email": "nora.spk.2@gmail.com",
-        "role": "ADMINISTRADOR_EMPRESA",
-        "empresaUsuario": "ELECTRICOS SAS",
-        "cargo": "Diseñador Eléctrico"
-      }
-    ],
+    "members": [],
     "razonSocial": "ELECTRICOS SAS",
     "terminosAceptados": true,
     "tratamientoDatos": true,
@@ -237,15 +121,7 @@
     "razonSocial": "Nueva Empresa",
     "code": "EPR",
     "admins": [],
-    "members": [
-      {
-        "name": "Nora spk 1",
-        "email": "nora.spk.2@gmail.com",
-        "role": "MIEMBRO",
-        "empresaUsuario": "EMPRES PRUEBA",
-        "cargo": "Arquitecto Senior"
-      }
-    ],
+    "members": [],
     "zonaHoraria": "America/Bogota",
     "configUrl": "config-EMPRESA_PRUEBA.json",
     "location": "Bogotá, Colombia",

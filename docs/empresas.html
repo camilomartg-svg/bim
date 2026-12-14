@@ -308,9 +308,6 @@
 
                         if (foundKey) {
                             const existing = mergedCompaniesMap.get(foundKey);
-                            if (adminEmail && !existing.admins.some(a => a.toLowerCase().trim() === adminEmail)) {
-                                existing.admins.push(adminEmail);
-                            }
                             mergedCompaniesMap.set(foundKey, {
                                 ...existing,
                                 location: c.city ? `${c.city}, ${c.country || 'Colombia'}` : existing.location,
@@ -318,8 +315,9 @@
                             });
                         } else {
                             const id = c.id || 'company-' + Date.now();
-                            const initialAdmins = adminEmail ? [adminEmail] : [];
-                            const initialMembers = adminEmail ? [{
+                            const isAdminActiveUser = adminEmail && (!Array.isArray(users) || users.length === 0 || users.some(u => u && u.email && u.email.toLowerCase().trim() === adminEmail));
+                            const initialAdmins = isAdminActiveUser ? [adminEmail] : [];
+                            const initialMembers = isAdminActiveUser ? [{
                                 name: adminEmail.split('@')[0],
                                 email: adminEmail,
                                 role: 'ADMINISTRADOR_EMPRESA',
@@ -556,9 +554,9 @@
                 const url = 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
 
                 const [compRes, userRes, freshStaticRes] = await Promise.allSettled([
-                    fetch(url + '?action=getCompanies'),
-                    fetch(url),
-                    window.NoraDriveStore ? window.NoraDriveStore.getJson('empresas.json', { force: true }) : fetch('empresas.json').then(r => r.json())
+                    fetch(url + '?action=getCompanies&t=' + Date.now()),
+                    fetch(url + '?force=1&t=' + Date.now()),
+                    window.NoraDriveStore ? window.NoraDriveStore.getJson('empresas.json', { force: true }) : fetch('empresas.json?t=' + Date.now()).then(r => r.json())
                 ]);
 
                 let allCompanies = compRes.status === 'fulfilled' && compRes.value.ok ? await compRes.value.json() : [];
@@ -567,25 +565,32 @@
                     staticEmpresas = freshStaticRes.value;
                 }
 
-                // Validación de usuario en segundo plano
+                // Validación de usuario en segundo plano: si fue eliminado, cerrar sesión para que cree perfil desde cero
                 const userEmail = (userAccount && userAccount.username) ? userAccount.username.toLowerCase().trim() : '';
-                if (userEmail && userAccount.role !== 'SUPER_ADMINISTRADOR' && userEmail !== 'imagina3ddesign@gmail.com' && Array.isArray(users) && users.length > 0) {
-                    const userEntries = users.filter(u => u.email && u.email.toLowerCase().trim() === userEmail);
-                    if (userEntries.length > 0) {
-                        const activeEntry = userEntries.reverse().find(u => {
-                            const dbEstado = u.estado ? u.estado.toUpperCase().trim() : '';
-                            const dbRol = u.rol ? u.rol.toUpperCase().trim() : '';
-                            return dbEstado === 'APROBADO' || dbRol === 'SUPER_ADMINISTRADOR' || dbRol === 'ADMINISTRADOR_EMPRESA' || dbRol === 'MIEMBRO';
-                        });
-                        if (activeEntry) {
-                            userAccount.role = activeEntry.rol;
-                            userAccount.empresa = activeEntry.empresa || '';
-                            if (activeEntry.nombre && activeEntry.nombre.trim() !== '') {
-                                userAccount.name = activeEntry.nombre.trim();
-                            }
-                            const cacheLocation = localStorage.getItem('userAccount') ? 'localStorage' : 'sessionStorage';
-                            window[cacheLocation].setItem('userAccount', JSON.stringify(userAccount));
+                const isProtectedSuperAdmin = userAccount?.role === 'SUPER_ADMINISTRADOR' || userEmail === 'imagina3ddesign@gmail.com' || userEmail === 'mcmartinezg@unal.edu.co';
+                if (userEmail && !isProtectedSuperAdmin && Array.isArray(users) && users.length > 0) {
+                    const userEntries = users.filter(u => u && u.email && u.email.toLowerCase().trim() === userEmail);
+                    if (userEntries.length === 0) {
+                        sessionStorage.removeItem('userAccount');
+                        localStorage.removeItem('userAccount');
+                        localStorage.removeItem('nora_user_sig_v1_' + userEmail);
+                        if (window.NoraDriveStore) window.NoraDriveStore.invalidateCache();
+                        window.location.replace('inse.html');
+                        return;
+                    }
+                    const activeEntry = userEntries.reverse().find(u => {
+                        const dbEstado = u.estado ? u.estado.toUpperCase().trim() : '';
+                        const dbRol = u.rol ? u.rol.toUpperCase().trim() : '';
+                        return dbEstado === 'APROBADO' || dbRol === 'SUPER_ADMINISTRADOR' || dbRol === 'ADMINISTRADOR_EMPRESA' || dbRol === 'MIEMBRO';
+                    });
+                    if (activeEntry) {
+                        userAccount.role = activeEntry.rol;
+                        userAccount.empresa = activeEntry.empresa || '';
+                        if (activeEntry.nombre && activeEntry.nombre.trim() !== '') {
+                            userAccount.name = activeEntry.nombre.trim();
                         }
+                        const cacheLocation = localStorage.getItem('userAccount') ? 'localStorage' : 'sessionStorage';
+                        window[cacheLocation].setItem('userAccount', JSON.stringify(userAccount));
                     }
                 }
 
@@ -598,7 +603,7 @@
                     Promise.allSettled(
                         consolidated.filter(c => c.configUrl).map(async c => {
                             try {
-                                const conf = window.NoraDriveStore ? await window.NoraDriveStore.getJson(c.configUrl) : await (await fetch(c.configUrl)).json();
+                                const conf = window.NoraDriveStore ? await window.NoraDriveStore.getJson(c.configUrl, { force: true }) : await (await fetch(c.configUrl + '?t=' + Date.now())).json();
                                 if (conf && Array.isArray(conf.projects) && conf.projects.some(p =>
                                     Array.isArray(p.members) && p.members.some(pm => (typeof pm === 'string' ? pm : pm?.email || '').toLowerCase().trim() === userEmail)
                                 )) {

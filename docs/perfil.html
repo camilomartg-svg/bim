@@ -605,19 +605,31 @@
 
             // Fetch latest details from Google Sheets
             try {
-                const res = await fetch(`${API_URL}?t=${Date.now()}`);
+                const res = await fetch(`${API_URL}?force=1&t=${Date.now()}`);
                 if (res.ok) {
                     const allUsers = await res.json();
-                    const dbUser = allUsers.find(u => u.email && u.email.toLowerCase().trim() === userSession.username.toLowerCase().trim());
+                    const uMailClean = (userSession.username || '').toLowerCase().trim();
+                    const dbUser = Array.isArray(allUsers) ? allUsers.find(u => u && u.email && u.email.toLowerCase().trim() === uMailClean) : null;
+                    const isProtectedSuper = userSession.role === 'SUPER_ADMINISTRADOR' || uMailClean === 'imagina3ddesign@gmail.com' || uMailClean === 'mcmartinezg@unal.edu.co';
+
+                    if (!dbUser && !isProtectedSuper && Array.isArray(allUsers) && allUsers.length > 0) {
+                        sessionStorage.removeItem('userAccount');
+                        localStorage.removeItem('userAccount');
+                        localStorage.removeItem('nora_user_sig_v1_' + uMailClean);
+                        if (window.NoraDriveStore) window.NoraDriveStore.invalidateCache();
+                        window.location.replace('inse.html');
+                        return;
+                    }
                     
                     if (dbUser) {
                         let resolvedEmpresa = dbUser.empresa || '';
                         let resolvedRol = dbUser.rol || 'INVITADO';
                         
                         try {
-                            const empRes = await fetch(`empresas.json?t=${Date.now()}`);
-                            if (empRes.ok) {
-                                const empList = await empRes.json();
+                            const empList = window.NoraDriveStore
+                                ? await window.NoraDriveStore.getJson('empresas.json', { force: true })
+                                : await (await fetch(`empresas.json?t=${Date.now()}`)).json();
+                            if (Array.isArray(empList)) {
                                 const uMail = userSession.username.toLowerCase().trim();
                                 
                                 // Verificar si es administrador en alguna empresa
