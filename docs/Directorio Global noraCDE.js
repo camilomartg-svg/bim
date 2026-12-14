@@ -2895,11 +2895,21 @@ function doPost(e) {
       
       // Create Google Drive Folder
       let driveFolderId = "";
+      let savedLogoUrl = data.companyData.logoBase64 || data.companyData.logoLightBase64 || data.companyData.logoDarkBase64 || '';
       try {
         const rootFolder = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
         const folderName = `${code} - ${name}`;
         const folder = getOrCreateFolder(rootFolder, folderName);
         driveFolderId = folder.getId();
+        const rawLight = data.companyData.logoLightBase64 || data.companyData.logoBase64 || '';
+        const rawDark = data.companyData.logoDarkBase64 || '';
+        if (rawLight && String(rawLight).indexOf('data:image/') === 0) {
+          const resLogo = writeOrReplaceDriveImageFromDataUrl_(folder, 'logo_empresa.png', rawLight);
+          if (resLogo && resLogo.url) savedLogoUrl = resLogo.url;
+        }
+        if (rawDark && String(rawDark).indexOf('data:image/') === 0) {
+          writeOrReplaceDriveImageFromDataUrl_(folder, 'logo_empresa_oscuro.png', rawDark);
+        }
       } catch (err) {
         Logger.log("Error creating Drive folder: " + err);
       }
@@ -2928,7 +2938,7 @@ function doPost(e) {
       setVal('address', data.companyData.address || '');
       setVal('sectors', Array.isArray(data.companyData.sectors) ? data.companyData.sectors.join(', ') : (data.companyData.sectors || ''));
       setVal('specialties', Array.isArray(data.companyData.specialties) ? data.companyData.specialties.join(', ') : (data.companyData.specialties || ''));
-      setVal('logoBase64', data.companyData.logoBase64 || '');
+      setVal('logoBase64', savedLogoUrl || '');
       setVal('code', code);
       setVal('driveFolderId', driveFolderId);
       
@@ -3005,7 +3015,7 @@ function doPost(e) {
               adminName: data.userData.nombre || '',
               city: data.companyData.city || '',
               country: data.companyData.country || '',
-              logoBase64: data.companyData.logoBase64 || '',
+              logoBase64: savedLogoUrl || '',
               code: code,
               driveFolderId: driveFolderId
             }, 'upsert');
@@ -3037,11 +3047,21 @@ function doPost(e) {
       }
       
       let driveFolderId = "";
+      let savedLogoUrl = data.logoBase64 || data.logoLightBase64 || data.logoDarkBase64 || '';
       try {
         const rootFolder = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
         const folderName = `${code} - ${name}`;
         const folder = getOrCreateFolder(rootFolder, folderName);
         driveFolderId = folder.getId();
+        const rawLight = data.logoLightBase64 || data.logoBase64 || '';
+        const rawDark = data.logoDarkBase64 || '';
+        if (rawLight && String(rawLight).indexOf('data:image/') === 0) {
+          const resLogo = writeOrReplaceDriveImageFromDataUrl_(folder, 'logo_empresa.png', rawLight);
+          if (resLogo && resLogo.url) savedLogoUrl = resLogo.url;
+        }
+        if (rawDark && String(rawDark).indexOf('data:image/') === 0) {
+          writeOrReplaceDriveImageFromDataUrl_(folder, 'logo_empresa_oscuro.png', rawDark);
+        }
       } catch (err) {
         Logger.log("Error creating Drive folder: " + err);
       }
@@ -3069,7 +3089,7 @@ function doPost(e) {
       setVal('address', data.address || '');
       setVal('sectors', Array.isArray(data.sectors) ? data.sectors.join(', ') : (data.sectors || ''));
       setVal('specialties', Array.isArray(data.specialties) ? data.specialties.join(', ') : (data.specialties || ''));
-      setVal('logoBase64', data.logoBase64 || '');
+      setVal('logoBase64', savedLogoUrl || '');
       setVal('code', code);
       setVal('driveFolderId', driveFolderId);
       
@@ -3086,7 +3106,7 @@ function doPost(e) {
               email: data.email || '',
               city: data.city || '',
               country: data.country || '',
-              logoBase64: data.logoBase64 || '',
+              logoBase64: savedLogoUrl || '',
               code: code,
               driveFolderId: driveFolderId
             }, 'upsert');
