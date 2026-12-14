@@ -1349,6 +1349,60 @@ function syncSingleUserIntoEmpresasDrive_(rootFolder, userObj, mode) {
           });
           if (emp.admins.length !== prevAdminLen) changed = true;
         }
+        // Limpiar también de todos los proyectos en config-*.json
+        try {
+          const cfgFile = sanitizeJsonFileName_(emp.configUrl || ('config-' + emp.id + '.json'));
+          if (cfgFile) {
+            const cfgRes = readDriveJsonFileRaw_(folder, cfgFile, false);
+            if (cfgRes.exists && cfgRes.data && Array.isArray(cfgRes.data.projects)) {
+              let cfgChanged = false;
+              cfgRes.data.projects.forEach(function(p) {
+                if (!p) return;
+                if (Array.isArray(p.members)) {
+                  const pLen = p.members.length;
+                  p.members = p.members.filter(function(pm) {
+                    return (typeof pm === 'string' ? pm : (pm && pm.email) || '').toLowerCase().trim() !== emailClean;
+                  });
+                  if (p.members.length !== pLen) cfgChanged = true;
+                }
+                if (p.iso19650) {
+                  if (Array.isArray(p.iso19650.projectAdmins)) {
+                    const aLen = p.iso19650.projectAdmins.length;
+                    p.iso19650.projectAdmins = p.iso19650.projectAdmins.filter(function(a) {
+                      return (typeof a === 'string' ? a : (a && a.email) || '').toLowerCase().trim() !== emailClean;
+                    });
+                    if (p.iso19650.projectAdmins.length !== aLen) cfgChanged = true;
+                  }
+                  if (Array.isArray(p.iso19650.deliveryTeams)) {
+                    p.iso19650.deliveryTeams.forEach(function(dt) {
+                      if (dt && Array.isArray(dt.members)) {
+                        const dLen = dt.members.length;
+                        dt.members = dt.members.filter(function(dm) {
+                          return (typeof dm === 'string' ? dm : (dm && dm.email) || '').toLowerCase().trim() !== emailClean;
+                        });
+                        if (dt.members.length !== dLen) cfgChanged = true;
+                      }
+                    });
+                  }
+                  if (Array.isArray(p.iso19650.receiverTeams)) {
+                    p.iso19650.receiverTeams.forEach(function(rt) {
+                      if (rt && Array.isArray(rt.members)) {
+                        const rLen = rt.members.length;
+                        rt.members = rt.members.filter(function(rm) {
+                          return (typeof rm === 'string' ? rm : (rm && rm.email) || '').toLowerCase().trim() !== emailClean;
+                        });
+                        if (rt.members.length !== rLen) cfgChanged = true;
+                      }
+                    });
+                  }
+                }
+              });
+              if (cfgChanged) {
+                writeDriveJsonFileRaw_(folder, cfgFile, cfgRes.data);
+              }
+            }
+          }
+        } catch (cfgErr) {}
       });
     } else {
       const targetEmpClean = cleanCompareText_(userObj.empresa || '');
@@ -2298,6 +2352,135 @@ function findProjectFolderRecursively(parentFolder, slug, driveFolderName) {
   return null;
 }
 
+function purgeUserAssets_(email) {
+  try {
+    const cleanEmail = String(email || '').toLowerCase().trim();
+    if (!cleanEmail) return;
+    const assetsRoot = DriveApp.getFolderById(USERS_ASSETS_ROOT_FOLDER_ID);
+    const readRes = readDriveJsonFileRaw_(assetsRoot, 'firmas_usuarios.json', false);
+    if (readRes.exists && readRes.data && typeof readRes.data === 'object' && !Array.isArray(readRes.data)) {
+      if (readRes.data[cleanEmail]) {
+        delete readRes.data[cleanEmail];
+        writeDriveJsonFileRaw_(assetsRoot, 'firmas_usuarios.json', readRes.data);
+      }
+    }
+  } catch (e) {}
+}
+
+function getDeletedUsers_() {
+  try {
+    const folder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
+    const res = readDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', false);
+    let list = (res.exists && Array.isArray(res.data)) ? res.data : [];
+    const now = Date.now();
+    const active = [];
+    let purgedAny = false;
+    list.forEach(function(item) {
+      if (!item || !item.email) return;
+      if (item.expiresAt && now > Number(item.expiresAt)) {
+        purgeUserAssets_(item.email);
+        purgedAny = true;
+      } else {
+        active.push(item);
+      }
+    });
+    if (purgedAny) {
+      writeDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', active);
+    }
+    return { status: 'success', users: active };
+  } catch (err) {
+    return { status: 'error', message: err.toString(), users: [] };
+  }
+}
+
+function softDeleteUser_(doc, email) {
+  const cleanEmail = String(email || '').toLowerCase().trim();
+  if (!cleanEmail) return { status: 'error', message: 'El correo es obligatorio.' };
+  const folder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
+
+  // Capturar snapshot del usuario antes de eliminarlo
+  let snapshot = { email: cleanEmail, nombre: cleanEmail.split('@')[0], rol: 'MIEMBRO', empresa: '' };
+  const userSheet = doc.getSheetByName('Usuarios');
+  if (userSheet && userSheet.getLastRow() > 1) {
+    ensureHeaders(userSheet, USER_HEADERS);
+    const headers = userSheet.getRange(1, 1, 1, userSheet.getLastColumn()).getValues()[0].map(function(h) { return String(h).trim(); });
+    const lowerHeaders = headers.map(function(h) { return h.toLowerCase(); });
+    const emailIdx = lowerHeaders.indexOf('email');
+    if (emailIdx !== -1) {
+      const allRows = userSheet.getRange(2, 1, userSheet.getLastRow() - 1, headers.length).getValues();
+      for (let i = allRows.length - 1; i >= 0; i--) {
+        if (String(allRows[i][emailIdx] || '').toLowerCase().trim() === cleanEmail) {
+          headers.forEach(function(h, cIdx) {
+            snapshot[h] = (allRows[i][cIdx] instanceof Date) ? allRows[i][cIdx].toISOString() : allRows[i][cIdx];
+          });
+          userSheet.deleteRow(i + 2);
+        }
+      }
+    }
+  }
+
+  // Guardar en usuarios_eliminados.json con expiración de 15 días
+  const now = Date.now();
+  const fifteenDaysMs = 15 * 24 * 60 * 60 * 1000;
+  const trashRes = readDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', false);
+  let trashList = (trashRes.exists && Array.isArray(trashRes.data)) ? trashRes.data : [];
+  trashList = trashList.filter(function(u) { return u && String(u.email || '').toLowerCase().trim() !== cleanEmail; });
+  trashList.push(Object.assign({}, snapshot, {
+    email: cleanEmail,
+    deletedAt: new Date(now).toISOString(),
+    expiresAt: now + fifteenDaysMs
+  }));
+  writeDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', trashList);
+
+  // Retirar accesos de empresas, proyectos y usuarios.json
+  try {
+    syncUsuariosJsonFromSheet_(doc, folder);
+    syncSingleUserIntoEmpresasDrive_(folder, { email: cleanEmail }, 'delete');
+  } catch (e) {}
+
+  return { status: 'success', message: 'Usuario movido a papelera por 15 días.' };
+}
+
+function restoreDeletedUser_(doc, email) {
+  const cleanEmail = String(email || '').toLowerCase().trim();
+  if (!cleanEmail) return { status: 'error', message: 'El correo es obligatorio.' };
+  const folder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
+  const trashRes = readDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', false);
+  let trashList = (trashRes.exists && Array.isArray(trashRes.data)) ? trashRes.data : [];
+  const found = trashList.find(function(u) { return u && String(u.email || '').toLowerCase().trim() === cleanEmail; });
+  if (!found) return { status: 'error', message: 'Usuario no encontrado en papelera.' };
+
+  trashList = trashList.filter(function(u) { return u && String(u.email || '').toLowerCase().trim() !== cleanEmail; });
+  writeDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', trashList);
+
+  upsertUsersBatchInSheet_(doc, [{
+    email: cleanEmail,
+    nombre: found.nombre || cleanEmail.split('@')[0],
+    telefono: found.telefono || '',
+    empresa: found.empresa || '',
+    especialidad: found.especialidad || '',
+    cargo: found.cargo || '',
+    rol: found.rol || 'INVITADO',
+    estado: found.estado || 'APROBADO'
+  }]);
+  syncUsuariosJsonFromSheet_(doc, folder);
+  syncSingleUserIntoEmpresasDrive_(folder, found, 'upsert');
+
+  return { status: 'success', message: 'Usuario restaurado exitosamente.' };
+}
+
+function purgeDeletedUser_(email) {
+  const cleanEmail = String(email || '').toLowerCase().trim();
+  if (!cleanEmail) return { status: 'error', message: 'El correo es obligatorio.' };
+  const folder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
+  const trashRes = readDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', false);
+  let trashList = (trashRes.exists && Array.isArray(trashRes.data)) ? trashRes.data : [];
+  trashList = trashList.filter(function(u) { return u && String(u.email || '').toLowerCase().trim() !== cleanEmail; });
+  writeDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', trashList);
+  purgeUserAssets_(cleanEmail);
+  return { status: 'success', message: 'Usuario eliminado definitivamente.' };
+}
+
 function doPost(e) {
   try {
     let data = null;
@@ -2417,6 +2600,18 @@ function doPost(e) {
     }
     const fecha = new Date().toISOString();
 
+    if (action === 'softDeleteUser') {
+      const email = String((data && data.email) || (e && e.parameter && e.parameter.email) || '').toLowerCase().trim();
+      return output_(softDeleteUser_(doc, email), callback);
+    }
+    if (action === 'restoreDeletedUser') {
+      const email = String((data && data.email) || (e && e.parameter && e.parameter.email) || '').toLowerCase().trim();
+      return output_(restoreDeletedUser_(doc, email), callback);
+    }
+    if (action === 'purgeDeletedUser') {
+      const email = String((data && data.email) || (e && e.parameter && e.parameter.email) || '').toLowerCase().trim();
+      return output_(purgeDeletedUser_(email), callback);
+    }
     if (action === 'deleteUser') {
       const email = String((data && data.email) || (e && e.parameter && e.parameter.email) || '').toLowerCase().trim();
       if (!email) {
@@ -2443,6 +2638,7 @@ function doPost(e) {
               try {
                 syncUsuariosJsonFromSheet_(doc, null);
                 syncSingleUserIntoEmpresasDrive_(null, { email: email }, 'delete');
+                purgeUserAssets_(email);
               } catch (syncErr) {}
               return ContentService.createTextOutput(JSON.stringify({ status: "success", source: "drive_json", message: "Usuario eliminado exitosamente" })).setMimeType(ContentService.MimeType.JSON);
             }
@@ -3049,6 +3245,9 @@ function doGet(e) {
     }
     if (action === 'getUserIdentityAssets') {
       return output_(getUserIdentityAssets_(e.parameter || {}, null), callback);
+    }
+    if (action === 'getDeletedUsers') {
+      return output_(getDeletedUsers_(), callback);
     }
     if (action === 'listFolderImages') {
       const folderId = String((e && e.parameter && e.parameter.folderId) || '1OQoqiImdTuCuior826HGOZ2pmqp0XBe-').trim();

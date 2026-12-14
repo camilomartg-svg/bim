@@ -600,10 +600,30 @@
                     Recoger todas
                 </button>
             </div>
-            <button onclick="openEditUserModal(null)" class="w-full lg:w-auto bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 shrink-0">
-                <span class="material-symbols-outlined text-sm">person_add</span>
-                Nuevo Usuario
-            </button>
+            <div class="flex items-center gap-2 w-full lg:w-auto shrink-0">
+                <button type="button" onclick="toggleDeletedUsersPanel()" class="w-full lg:w-auto bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-4 py-2.5 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 shrink-0">
+                    <span class="material-symbols-outlined text-sm">delete_sweep</span>
+                    Papelera (15 días)
+                </button>
+                <button onclick="openEditUserModal(null)" class="w-full lg:w-auto bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 shrink-0">
+                    <span class="material-symbols-outlined text-sm">person_add</span>
+                    Nuevo Usuario
+                </button>
+            </div>
+        </div>
+
+        <!-- Papelera de Usuarios (15 días) -->
+        <div id="deleted-users-panel" class="hidden bg-amber-50/70 border border-amber-200 rounded-2xl p-4 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-amber-600">delete_sweep</span>
+                    <h3 class="text-sm font-bold text-amber-900">Usuarios en Papelera (recuperables por 15 días)</h3>
+                </div>
+                <button type="button" onclick="toggleDeletedUsersPanel(false)" class="text-xs font-bold text-amber-700 hover:underline">Cerrar</button>
+            </div>
+            <div id="deleted-users-list" class="space-y-2 text-xs text-slate-700">
+                <p class="text-slate-500 italic">Cargando...</p>
+            </div>
         </div>
 
         <!-- Tabla de Usuarios -->

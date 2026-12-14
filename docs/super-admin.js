@@ -3061,8 +3061,11 @@ function createGlobalUserRow(u) {
             <button onclick='openEditUserModal("${u.email}", "${(u.companyName || '').replace(/'/g, "\\'")}")' class="text-slate-400 hover:text-blue-600 transition-colors p-1.5 rounded-lg hover:bg-blue-50">
                 <span class="material-symbols-outlined text-[20px]">edit</span>
             </button>
-            <button onclick='deleteGlobalUser("${u.email}", "${(u.companyName || '').replace(/'/g, "\\'")}")' class="text-slate-400 hover:text-rose-600 transition-colors p-1.5 rounded-lg hover:bg-rose-50 ml-1">
-                <span class="material-symbols-outlined text-[20px]">delete</span>
+            <button onclick='softDeleteGlobalUser("${u.email}", "${(u.companyName || '').replace(/'/g, "\\'")}")' class="text-slate-400 hover:text-amber-600 transition-colors p-1.5 rounded-lg hover:bg-amber-50 ml-1" title="Eliminación parcial (15 días para recuperar)">
+                <span class="material-symbols-outlined text-[20px]">delete_sweep</span>
+            </button>
+            <button onclick='deleteGlobalUser("${u.email}", "${(u.companyName || '').replace(/'/g, "\\'")}")' class="text-slate-400 hover:text-rose-600 transition-colors p-1.5 rounded-lg hover:bg-rose-50 ml-1" title="Eliminación total definitiva">
+                <span class="material-symbols-outlined text-[20px]">delete_forever</span>
             </button>
         </td>
     `;
@@ -3391,6 +3394,105 @@ window.saveGlobalUser = async function() {
         saveBtn.innerHTML = 'Guardar Cambios';
     }
 }
+
+window.softDeleteGlobalUser = async function(email, companyName) {
+    const lowercaseEmail = String(email || '').toLowerCase().trim();
+    if (!lowercaseEmail) return;
+    if (!confirm(`¿Mover a ${email} a la papelera por 15 días?\n\nPerderá acceso inmediatamente a todas las empresas y proyectos, pero podrás recuperarlo durante 15 días.`)) return;
+
+    const u = window.globalUsersMap.get(lowercaseEmail);
+    if (u && (u.role === 'SUPER_ADMINISTRADOR' || u.role === 'SUPERADMIN')) {
+        alert('No se puede eliminar a un Super Administrador por motivos de seguridad.');
+        return;
+    }
+
+    showBanner('Moviendo usuario a papelera (15 días)...', 'info');
+    try {
+        const payload = { action: 'softDeleteUser', email: lowercaseEmail };
+        const url = `${ROLES_SCRIPT_URL}?action=softDeleteUser&email=${encodeURIComponent(lowercaseEmail)}`;
+        await fetch(url, { method: 'POST', mode: 'no-cors', body: JSON.stringify(payload) });
+
+        if (window._syncMemberIntoLocalEmpresas) {
+            window._syncMemberIntoLocalEmpresas(lowercaseEmail, '', 'INVITADO', '', '');
+            if (window.NoraDriveStore) {
+                window.NoraDriveStore.saveJson('empresas.json', window.empresas).catch(() => {});
+            }
+        }
+        window.globalUsersMap.delete(lowercaseEmail);
+        if (window.refreshGlobalUsersDatalist) window.refreshGlobalUsersDatalist();
+        renderGlobalUsers();
+        showBanner('Usuario movido a la papelera por 15 días y accesos revocados.', 'success');
+    } catch (err) {
+        console.error(err);
+        alert('Error al mover usuario a papelera.');
+    }
+};
+
+window.toggleDeletedUsersPanel = function(forceState) {
+    const panel = document.getElementById('deleted-users-panel');
+    if (!panel) return;
+    const shouldShow = (forceState !== undefined) ? forceState : panel.classList.contains('hidden');
+    if (shouldShow) {
+        panel.classList.remove('hidden');
+        loadDeletedUsers();
+    } else {
+        panel.classList.add('hidden');
+    }
+};
+
+window.loadDeletedUsers = async function() {
+    const listEl = document.getElementById('deleted-users-list');
+    if (!listEl) return;
+    listEl.innerHTML = '<p class="text-slate-500 italic">Cargando papelera...</p>';
+    try {
+        const res = await fetch(`${ROLES_SCRIPT_URL}?action=getDeletedUsers&t=${Date.now()}`);
+        const json = await res.json();
+        const users = (json && Array.isArray(json.users)) ? json.users : [];
+        if (users.length === 0) {
+            listEl.innerHTML = '<p class="text-slate-500 italic">No hay usuarios en la papelera.</p>';
+            return;
+        }
+        listEl.innerHTML = users.map(u => {
+            const daysLeft = u.expiresAt ? Math.max(0, Math.ceil((Number(u.expiresAt) - Date.now()) / (1000 * 60 * 60 * 24))) : 15;
+            return `
+              <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-amber-200 rounded-xl px-3 py-2">
+                <div>
+                  <span class="font-bold text-slate-800">${u.nombre || u.email}</span>
+                  <span class="text-slate-500 ml-1">(${u.email})</span>
+                  <span class="ml-2 text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">${daysLeft} días restantes</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="restoreDeletedGlobalUser('${u.email}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold border border-emerald-200">Restaurar</button>
+                  <button type="button" onclick="purgeDeletedGlobalUser('${u.email}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold border border-rose-200">Eliminar definitivamente</button>
+                </div>
+              </div>`;
+        }).join('');
+    } catch (e) {
+        listEl.innerHTML = '<p class="text-rose-600">Error cargando papelera.</p>';
+    }
+};
+
+window.restoreDeletedGlobalUser = async function(email) {
+    if (!confirm(`¿Restaurar a ${email} con sus accesos anteriores?`)) return;
+    try {
+        await fetch(`${ROLES_SCRIPT_URL}?action=restoreDeletedUser&email=${encodeURIComponent(email)}`, {
+            method: 'POST', mode: 'no-cors', body: JSON.stringify({ action: 'restoreDeletedUser', email })
+        });
+        showBanner('Usuario restaurado. Recargando lista...', 'success');
+        setTimeout(() => { fetchGlobalUsers(); loadDeletedUsers(); }, 1000);
+    } catch (e) { alert('Error al restaurar usuario.'); }
+};
+
+window.purgeDeletedGlobalUser = async function(email) {
+    if (!confirm(`¿ELIMINAR DEFINITIVAMENTE a ${email}?\n\nEsta acción es irreversible y borrará todo rastro del usuario.`)) return;
+    try {
+        await fetch(`${ROLES_SCRIPT_URL}?action=purgeDeletedUser&email=${encodeURIComponent(email)}`, {
+            method: 'POST', mode: 'no-cors', body: JSON.stringify({ action: 'purgeDeletedUser', email })
+        });
+        showBanner('Usuario eliminado definitivamente.', 'success');
+        setTimeout(() => loadDeletedUsers(), 800);
+    } catch (e) { alert('Error al eliminar usuario.'); }
+};
 
 window.deleteGlobalUser = async function(email, companyName) {
     if (window.NoraDriveStore) {
