@@ -3030,7 +3030,7 @@
 
       const rawRol = String(u.rol || '').toUpperCase().trim();
       const isSuper = ['SUPER_ADMINISTRADOR', 'SUPERADMIN', 'SUPER_ADMIN'].includes(rawRol) ||
-                      (Array.isArray(portalConfig?.superAdmins) && portalConfig.superAdmins.some(s => String(s || '').toLowerCase().trim() === email));
+                      (typeof portalConfig !== 'undefined' && Array.isArray(portalConfig?.superAdmins) && portalConfig.superAdmins.some(s => String(s || '').toLowerCase().trim() === email));
       const isCompAdmin = (Array.isArray(currentCompany?.admins) && currentCompany.admins.some(a => String(a || '').toLowerCase().trim() === email)) ||
                           (Array.isArray(currentCompany?.members) && currentCompany.members.some(m => m?.email?.toLowerCase().trim() === email && (m.role === 'ADMINISTRADOR_EMPRESA' || m.role === 'ADMINISTRADOR')));
       const isProjAdmin = Array.isArray(activeProject?.iso19650?.projectAdmins) &&
