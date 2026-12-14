@@ -3050,6 +3050,24 @@ function doGet(e) {
     if (action === 'getUserIdentityAssets') {
       return output_(getUserIdentityAssets_(e.parameter || {}, null), callback);
     }
+    if (action === 'listFolderImages') {
+      const folderId = String((e && e.parameter && e.parameter.folderId) || '1OQoqiImdTuCuior826HGOZ2pmqp0XBe-').trim();
+      const folder = DriveApp.getFolderById(folderId);
+      const files = folder.getFiles();
+      const images = [];
+      while (files.hasNext()) {
+        const file = files.next();
+        const mime = file.getMimeType() || '';
+        if (mime.indexOf('image/') === 0) {
+          images.push({
+            id: file.getId(),
+            name: file.getName(),
+            url: 'https://lh3.googleusercontent.com/d/' + file.getId()
+          });
+        }
+      }
+      return output_({ status: 'success', images: images }, callback);
+    }
     if (action === 'getPlatformBootstrap') {
       return output_(getPlatformBootstrap_(e.parameter || {}), callback);
     }
