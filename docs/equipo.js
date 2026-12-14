@@ -3028,6 +3028,21 @@
       const isAssigned = assignedMembers.some(m => String(m).toLowerCase().trim() === email);
       const branch = (activeProject.iso19650?.memberBranches?.[email]) || '';
 
+      const rawRol = String(u.rol || '').toUpperCase().trim();
+      const isSuper = ['SUPER_ADMINISTRADOR', 'SUPERADMIN', 'SUPER_ADMIN'].includes(rawRol) ||
+                      (Array.isArray(portalConfig?.superAdmins) && portalConfig.superAdmins.some(s => String(s || '').toLowerCase().trim() === email));
+      const isCompAdmin = (Array.isArray(currentCompany?.admins) && currentCompany.admins.some(a => String(a || '').toLowerCase().trim() === email)) ||
+                          (Array.isArray(currentCompany?.members) && currentCompany.members.some(m => m?.email?.toLowerCase().trim() === email && (m.role === 'ADMINISTRADOR_EMPRESA' || m.role === 'ADMINISTRADOR')));
+      const isProjAdmin = Array.isArray(activeProject?.iso19650?.projectAdmins) &&
+                          activeProject.iso19650.projectAdmins.some(a => (typeof a === 'string' ? a : a?.email || '').toLowerCase().trim() === email);
+      const isCompMember = Array.isArray(currentCompany?.members) &&
+                           currentCompany.members.some(m => m?.email?.toLowerCase().trim() === email && m.role !== 'INVITADO');
+      const displayRol = isSuper ? 'SUPER_ADMINISTRADOR'
+                       : isCompAdmin ? 'ADMINISTRADOR_EMPRESA'
+                       : isProjAdmin ? 'ADMIN_PROYECTO'
+                       : isCompMember ? 'MIEMBRO'
+                       : 'INVITADO';
+
       return `
         <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
           <td class="py-3 px-4">
@@ -3051,7 +3066,7 @@
               <option value="receiver" ${branch === 'receiver' ? 'selected' : ''}>🟠 Equipo Receptor</option>
             </select>
           </td>
-          <td class="py-3 px-4 text-xs text-slate-500 font-semibold uppercase tracking-wider">${escapeHtml(u.rol || 'Colaborador')}</td>
+          <td class="py-3 px-4 text-xs text-slate-500 font-semibold uppercase tracking-wider">${escapeHtml(displayRol)}</td>
           <td class="py-3 px-4 text-center">
             ${isAssigned 
               ? `<button onclick="toggleAuthorizedMember('${email}', false)" ${canManageProjectStructure ? '' : 'disabled'} class="inline-flex items-center gap-1 bg-rose-50 dark:bg-rose-950 hover:bg-rose-100 dark:hover:bg-rose-900 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
