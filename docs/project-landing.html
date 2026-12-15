@@ -807,10 +807,7 @@
           companyNameEl.classList.remove('hidden');
         }
       } else {
-        const heroImageEl = document.getElementById('project-hero-image');
-        if (heroImageEl && config.portal?.heroImages?.length) {
-          heroImageEl.style.backgroundImage = `url('${config.portal.heroImages[0]}')`;
-        }
+        // Mantener encabezado estándar desde Drive
       }
 
       if (Array.isArray(allEmpresas) && allEmpresas.length) {
