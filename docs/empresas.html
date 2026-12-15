@@ -424,7 +424,14 @@
                 `;
                 };
 
-                if (userAccount && userAccount.role === 'SUPER_ADMINISTRADOR') {
+                const isSuperAdminUser = userAccount && (
+                    userAccount.role === 'SUPER_ADMINISTRADOR' ||
+                    userAccount.role === 'SUPERADMIN' ||
+                    userAccount.role === 'SUPER_ADMIN' ||
+                    userEmail === 'imagina3ddesign@gmail.com' ||
+                    userEmail === 'mcmartinezg@unal.edu.co'
+                );
+                if (isSuperAdminUser) {
                     if (superAdminLink) superAdminLink.classList.remove('hidden');
                     countEl.textContent = `(${consolidatedCompanies.length})`;
 

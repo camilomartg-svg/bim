@@ -299,7 +299,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         const emailClean = m.email.toLowerCase().trim();
                         
                         // Si es el administrador principal configurado en "Empresas", se conserva
-                        const gc = gCompanies.find(c => c.id === emp.id || (emp.name && c.name && emp.name.toLowerCase().trim() === c.name.toLowerCase().trim()));
+                        const gc = (typeof gCompanies !== 'undefined' && Array.isArray(gCompanies)) ? gCompanies.find(c => c.id === emp.id || (emp.name && c.name && emp.name.toLowerCase().trim() === c.name.toLowerCase().trim())) : null;
                         if (gc && gc.email && gc.email.toLowerCase().trim() === emailClean) {
                             return true;
                         }
@@ -325,7 +325,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         const emailClean = adminEmail.toLowerCase().trim();
                         
                         // Si es el administrador principal configurado en "Empresas", se conserva
-                        const gc = gCompanies.find(c => c.id === emp.id || (emp.name && c.name && emp.name.toLowerCase().trim() === c.name.toLowerCase().trim()));
+                        const gc = (typeof gCompanies !== 'undefined' && Array.isArray(gCompanies)) ? gCompanies.find(c => c.id === emp.id || (emp.name && c.name && emp.name.toLowerCase().trim() === c.name.toLowerCase().trim())) : null;
                         if (gc && gc.email && gc.email.toLowerCase().trim() === emailClean) {
                             return true;
                         }
