@@ -1012,6 +1012,82 @@
             }
         })();
 
+        window.openOrgPickerModal = async function() {
+            const modal = document.getElementById('org-picker-modal');
+            if (!modal) return;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            const searchInp = document.getElementById('org-picker-search');
+            if (searchInp) { searchInp.value = ''; setTimeout(() => searchInp.focus(), 50); }
+            if ((!window.empresasList || window.empresasList.length === 0) && typeof fetchEmpresas === 'function') {
+                await fetchEmpresas();
+            }
+            renderOrgPickerList('');
+        };
+
+        window.closeOrgPickerModal = function() {
+            const modal = document.getElementById('org-picker-modal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        };
+
+        window.selectOrgFromPicker = function(id, name) {
+            const inp = document.getElementById('reg-organization-search');
+            const hid = document.getElementById('reg-organization-id');
+            if (inp) inp.value = name || '';
+            if (hid) hid.value = id || '';
+            closeOrgPickerModal();
+        };
+
+        window.renderOrgPickerList = function(query = '') {
+            const container = document.getElementById('org-picker-list');
+            if (!container) return;
+            const q = String(query || '').toLowerCase().trim();
+            const active = (window.empresasList || [])
+                .filter(e => e && !e.deleted && e.name && (!q || e.name.toLowerCase().includes(q)))
+                .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+
+            if (active.length === 0) {
+                container.innerHTML = '<div class="py-10 text-center text-xs text-gray-500">No se encontraron empresas con ese nombre. Puedes crearla con el botón de abajo.</div>';
+                return;
+            }
+
+            const groups = {};
+            active.forEach(emp => {
+                const first = emp.name.trim().charAt(0).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                const letter = /[A-Z]/.test(first) ? first : '#';
+                if (!groups[letter]) groups[letter] = [];
+                groups[letter].push(emp);
+            });
+
+            container.innerHTML = Object.keys(groups).sort().map(letter => `
+                <div>
+                    <div class="text-[11px] font-black uppercase tracking-widest text-gray-400 border-b border-gray-200 dark:border-gray-700 pb-1 mb-2">${letter}</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        ${groups[letter].map(emp => {
+                            const logo = emp.logoUrl || emp.image || '';
+                            const safeName = emp.name.replace(/'/g, "\\'");
+                            return `
+                            <button type="button" onclick="selectOrgFromPicker('${emp.id}', '${safeName}')" class="flex items-center gap-3 p-2.5 rounded-xl border border-gray-200 dark:border-gray-700 hover:border-primary dark:hover:border-white bg-white dark:bg-gray-800/60 hover:bg-gray-50 dark:hover:bg-gray-800 text-left transition">
+                                <div class="w-10 h-10 rounded-lg border border-gray-200 dark:border-gray-700 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                                    ${logo ? `<img src="${logo}" alt="${emp.name}" class="w-full h-full object-contain" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');" /><span class="material-symbols-outlined text-gray-400 text-lg hidden">domain</span>` : `<span class="material-symbols-outlined text-gray-400 text-lg">domain</span>`}
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-bold text-gray-900 dark:text-white truncate">${emp.name}</div>
+                                    <div class="text-[10px] text-gray-500 truncate">${emp.location || emp.city || 'Colombia'}</div>
+                                </div>
+                            </button>`;
+                        }).join('')}
+                    </div>
+                </div>
+            `).join('');
+        };
+
+        document.getElementById('reg-organization-search')?.addEventListener('click', () => {
+            openOrgPickerModal();
+        });
+
         window.showRegistrationForm = function(googleProfile) {
             // Ocultar login, mostrar registro
             loginSection.classList.add('hidden');
@@ -1765,5 +1841,33 @@
     </script>
 
     <script src="pwa-helper.js"></script>
+    <!-- MODAL SELECTOR DE EMPRESA (CON LOGOS Y ORDEN ALFABÉTICO) -->
+    <div id="org-picker-modal" class="fixed inset-0 z-[120] hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="w-full max-w-2xl bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden flex flex-col max-h-[85vh]">
+            <div class="px-5 py-4 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+                <div>
+                    <h3 class="text-base font-bold text-gray-900 dark:text-white">Seleccionar Organización</h3>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Busca tu empresa, selecciónala o crea una nueva.</p>
+                </div>
+                <button type="button" onclick="closeOrgPickerModal()" class="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800">
+                    <span class="material-symbols-outlined text-xl">close</span>
+                </button>
+            </div>
+            <div class="p-4 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40">
+                <div class="relative">
+                    <span class="material-symbols-outlined text-gray-400 text-lg absolute left-3 top-1/2 -translate-y-1/2">search</span>
+                    <input type="text" id="org-picker-search" oninput="renderOrgPickerList(this.value)" placeholder="Buscar empresa por nombre..." class="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm focus:ring-2 focus:ring-primary focus:border-primary">
+                </div>
+            </div>
+            <div id="org-picker-list" class="p-4 overflow-y-auto space-y-4 flex-1"></div>
+            <div class="px-5 py-3.5 border-t border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/40 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs text-gray-500 dark:text-gray-400">¿Tu empresa no aparece en la lista?</span>
+                <button type="button" onclick="closeOrgPickerModal(); if (typeof showCreateCompanyForm === 'function') showCreateCompanyForm();" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:opacity-90 transition">
+                    <span class="material-symbols-outlined text-sm">add_business</span>
+                    Crear nueva empresa
+                </button>
+            </div>
+        </div>
+    </div>
 </body>
 </html>
