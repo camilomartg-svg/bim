@@ -2664,11 +2664,11 @@ function doPost(e) {
 
     const callback = String(e && e.parameter && e.parameter.callback || '').trim();
 
-    if (action === 'inscribirEstudiante' || (data && data.action === 'inscribirEstudiante')) {
-      return output_(handleInscribirEstudiante_(data || e.parameter || {}), callback);
+    if (action === 'inscribirEstudiante') {
+      return output_(handleInscribirEstudiante_(e.parameter || {}), callback);
     }
-    if (action === 'actualizarPagoEstudiante' || (data && data.action === 'actualizarPagoEstudiante')) {
-      return output_(handleActualizarPagoEstudiante_(data || e.parameter || {}), callback);
+    if (action === 'actualizarPagoEstudiante') {
+      return output_(handleActualizarPagoEstudiante_(e.parameter || {}), callback);
     }
     if (action === 'list') {
       return output_(listModels_(e, data), callback);
@@ -3403,11 +3403,11 @@ function doGet(e) {
     const action = String(e && e.parameter && e.parameter.action || '').trim();
     const callback = String(e && e.parameter && e.parameter.callback || '').trim();
 
-    if (action === 'inscribirEstudiante' || (data && data.action === 'inscribirEstudiante')) {
-      return output_(handleInscribirEstudiante_(data || e.parameter || {}), callback);
+    if (action === 'inscribirEstudiante') {
+      return output_(handleInscribirEstudiante_(e.parameter || {}), callback);
     }
-    if (action === 'actualizarPagoEstudiante' || (data && data.action === 'actualizarPagoEstudiante')) {
-      return output_(handleActualizarPagoEstudiante_(data || e.parameter || {}), callback);
+    if (action === 'actualizarPagoEstudiante') {
+      return output_(handleActualizarPagoEstudiante_(e.parameter || {}), callback);
     }
     if (action === 'list') {
       return output_(listModels_(e, null), callback);

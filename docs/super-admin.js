@@ -3707,6 +3707,11 @@ window.approvePendingUser = async function(email, nombre, empresa) {
         });
         if (window._syncMemberIntoLocalEmpresas) {
           window._syncMemberIntoLocalEmpresas(email, nombre, 'MIEMBRO', empresa, '');
+          try {
+            await window.NoraDriveStore.saveJson('empresas.json', window.empresas);
+          } catch (saveErr) {
+            console.warn('Aviso guardando empresas.json tras aprobar usuario:', saveErr);
+          }
         }
         showBanner(`✅ ${nombre} aprobado al instante como MIEMBRO de ${empresa}.`, 'success');
         if (window.fetchPendingRequests) window.fetchPendingRequests(empresa);
