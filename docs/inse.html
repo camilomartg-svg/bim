@@ -1147,10 +1147,23 @@
 
         async function fetchEmpresas() {
             try {
+                if (window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function') {
+                    const driveList = await window.NoraDriveStore.getJson('empresas.json', { force: true });
+                    if (Array.isArray(driveList) && driveList.length > 0) {
+                        window.empresasList = driveList.filter(c => c && !c.deleted);
+                        return;
+                    }
+                }
                 const res = await fetch(NEW_REGISTRATION_SCRIPT + '?action=getCompanies');
                 if(res.ok) {
                     const companies = await res.json();
-                    window.empresasList = companies.map(c => ({ name: c.name || c.empresa }));
+                    window.empresasList = companies.map(c => ({
+                        id: c.id || '',
+                        name: c.name || c.empresa || '',
+                        logoUrl: c.logoBase64 || c.image || '',
+                        image: c.logoBase64 || c.image || '',
+                        city: c.city || ''
+                    }));
                 }
             } catch(e) {
                 console.error("Error fetching empresas from Apps Script", e);
