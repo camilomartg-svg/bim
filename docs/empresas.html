@@ -824,7 +824,14 @@
                 .then(res => {
                     if (res && Array.isArray(res.images) && res.images.length > 0) {
                         const pick = res.images[Math.floor(Math.random() * res.images.length)];
-                        if (pick && pick.url) hero.style.backgroundImage = `url('${pick.url}')`;
+                        if (pick && pick.url) {
+                            const testImg = new Image();
+                            testImg.onload = () => { hero.style.backgroundImage = `url('${pick.url}')`; };
+                            testImg.onerror = () => {
+                                if (pick.id) hero.style.backgroundImage = `url('https://drive.google.com/thumbnail?id=${pick.id}&sz=w1600')`;
+                            };
+                            testImg.src = pick.url;
+                        }
                     }
                 })
                 .catch(() => {});
