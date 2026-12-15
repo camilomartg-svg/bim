@@ -1019,10 +1019,10 @@
             if (window.empresasList.length === 0) fetchEmpresas();
             if (errorMessage) errorMessage.textContent = "";
             
-            // Always hide organization search container during user registration
+            // Mostrar selector de empresa durante el registro de usuario
             const orgSearchContainer = document.getElementById('org-search-container');
             if (orgSearchContainer) {
-                orgSearchContainer.classList.add('hidden');
+                orgSearchContainer.classList.remove('hidden');
             }
 
             clearRegSigCanvas();
@@ -1137,10 +1137,10 @@
             document.getElementById('create-company-section').classList.add('hidden');
             document.getElementById('registration-section').classList.remove('hidden');
             
-            // Always hide organization search container during user registration
+            // Mostrar selector de empresa durante el registro de usuario
             const orgSearchContainer = document.getElementById('org-search-container');
             if (orgSearchContainer) {
-                orgSearchContainer.classList.add('hidden');
+                orgSearchContainer.classList.remove('hidden');
             }
         }
 
