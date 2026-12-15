@@ -3948,6 +3948,11 @@ window.grantProjectTesterDays = function(companyId, projectSlug, days) {
     }
 
     renderGlobalProjects();
+    if (window.NoraDriveStore && typeof window.NoraDriveStore.saveJson === 'function') {
+        const empObj = (window.empresas || []).find(e => e && e.id === companyId);
+        const cfgFile = (empObj && empObj.configUrl) || `config-${companyId}.json`;
+        window.NoraDriveStore.saveJson(cfgFile, config, { companyId }).catch(() => {});
+    }
 };
 
 /**
