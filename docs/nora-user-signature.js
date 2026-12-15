@@ -938,6 +938,151 @@
     return { record: record, remoteSynced: remoteSynced };
   }
 
+  // =========================================================================
+  // 6. MEJORA DE FIRMA A MANO (3 NIVELES: AFILAR, SUAVIZAR, REINTERPRETAR)
+  // =========================================================================
+  function simplifyStrokePoints(pts, minDist) {
+    if (!pts || pts.length <= 2) return pts ? pts.slice() : [];
+    var out = [pts[0]];
+    for (var i = 1; i < pts.length - 1; i++) {
+      var prev = out[out.length - 1];
+      var dx = pts[i].x - prev.x;
+      var dy = pts[i].y - prev.y;
+      if (dx * dx + dy * dy >= minDist * minDist) {
+        out.push(pts[i]);
+      }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+
+  function smoothStrokePoints(pts, passes) {
+    var cur = pts.slice();
+    for (var p = 0; p < passes; p++) {
+      if (cur.length < 3) break;
+      var next = [cur[0]];
+      for (var i = 1; i < cur.length - 1; i++) {
+        next.push({
+          x: 0.25 * cur[i - 1].x + 0.5 * cur[i].x + 0.25 * cur[i + 1].x,
+          y: 0.25 * cur[i - 1].y + 0.5 * cur[i].y + 0.25 * cur[i + 1].y,
+          t: cur[i].t
+        });
+      }
+      next.push(cur[cur.length - 1]);
+      cur = next;
+    }
+    return cur;
+  }
+
+  function renderEnhancedSignature(canvas, strokes, level) {
+    if (!canvas || !Array.isArray(strokes)) return;
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (strokes.length === 0) return;
+
+    var lvl = Number(level) || 0;
+
+    // Calcular centro vertical para inclinación caligráfica en nivel 3
+    var minY = Infinity, maxY = -Infinity;
+    strokes.forEach(function (st) {
+      st.forEach(function (pt) {
+        if (pt.y < minY) minY = pt.y;
+        if (pt.y > maxY) maxY = pt.y;
+      });
+    });
+    var midY = (minY + maxY) / 2 || (canvas.height / 2);
+
+    ctx.save();
+    ctx.strokeStyle = '#111827';
+    ctx.fillStyle = '#111827';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    strokes.forEach(function (rawStroke) {
+      if (!rawStroke || rawStroke.length === 0) return;
+      var pts = rawStroke.map(function (p) { return { x: p.x, y: p.y, t: p.t || 0 }; });
+
+      if (lvl === 1) {
+        // Nivel 1: Afilar líneas tal como se dibujaron (micro-suavizado + grosor variable fino)
+        pts = smoothStrokePoints(pts, 1);
+      } else if (lvl === 2) {
+        // Nivel 2: Redondear y suavizar curvas
+        pts = simplifyStrokePoints(pts, 4);
+        pts = smoothStrokePoints(pts, 3);
+      } else if (lvl === 3) {
+        // Nivel 3: Reinterpretar con trazo caligráfico (simplificación + inclinación itálica + modulación de pluma)
+        pts = simplifyStrokePoints(pts, 7);
+        pts = smoothStrokePoints(pts, 4);
+        var shear = -0.14;
+        pts = pts.map(function (p) {
+          return { x: p.x + (p.y - midY) * shear, y: p.y, t: p.t };
+        });
+      }
+
+      if (pts.length === 1) {
+        ctx.beginPath();
+        ctx.arc(pts[0].x, pts[0].y, lvl === 3 ? 1.8 : 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+
+      if (lvl === 0) {
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (var i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x, pts[i].y);
+        }
+        ctx.stroke();
+        return;
+      }
+
+      // Dibujo con curvas cuadráticas y grosor variable según velocidad/dirección
+      var baseW = lvl === 1 ? 1.8 : (lvl === 2 ? 2.2 : 2.6);
+      var minW = lvl === 1 ? 0.9 : (lvl === 2 ? 1.0 : 0.75);
+      var maxW = lvl === 1 ? 2.4 : (lvl === 2 ? 3.0 : 3.8);
+      var prevW = baseW;
+
+      for (var j = 1; j < pts.length; j++) {
+        var p0 = pts[j - 1];
+        var p1 = pts[j];
+        var p2 = pts[j + 1] || p1;
+        var dx = p1.x - p0.x;
+        var dy = p1.y - p0.y;
+        var dist = Math.sqrt(dx * dx + dy * dy) || 0.001;
+
+        // En nivel 3, los trazos descendentes son más gruesos y los ascendentes más finos (pluma fuente)
+        var targetW = baseW;
+        if (lvl === 3) {
+          var downFactor = dy / dist; // +1 bajando, -1 subiendo
+          targetW = baseW + downFactor * 1.1 - Math.min(1.0, dist / 28);
+        } else {
+          targetW = maxW - Math.min(maxW - minW, dist / 16);
+        }
+        // Afinar en los extremos del trazo
+        if (j < 3 || j > pts.length - 4) {
+          targetW *= 0.78;
+        }
+        targetW = Math.max(minW, Math.min(maxW, targetW));
+        var w = prevW * 0.6 + targetW * 0.4;
+        prevW = w;
+
+        var mx = (p1.x + p2.x) / 2;
+        var my = (p1.y + p2.y) / 2;
+        var prevMx = j === 1 ? p0.x : (p0.x + p1.x) / 2;
+        var prevMy = j === 1 ? p0.y : (p0.y + p1.y) / 2;
+
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(prevMx, prevMy);
+        ctx.quadraticCurveTo(p1.x, p1.y, mx, my);
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+  }
+
   global.NoraSignature = {
     USERS_ASSETS_FOLDER_ID: USERS_ASSETS_FOLDER_ID,
     computeUserUniqueIdSync: computeUserUniqueIdSync,
@@ -948,6 +1093,7 @@
     processUploadedSignatureFile: processUploadedSignatureFile,
     processProfilePhotoFile: processProfilePhotoFile,
     renderCompositeStampCanvas: renderCompositeStampCanvas,
+    renderEnhancedSignature: renderEnhancedSignature,
     readLocalSignature: readLocalSignature,
     hasCompletedIdentity: hasCompletedIdentity,
     loadUserSignature: loadUserSignature,

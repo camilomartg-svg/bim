@@ -278,6 +278,13 @@
                                 <img id="reg-sig-uploaded-preview" alt="Firma subida" class="hidden absolute inset-0 m-auto max-h-[115px] max-w-[90%] object-contain pointer-events-none" />
                                 <span id="reg-sig-hint" class="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-gray-300 select-none">Firma aquí con el mouse o tu dedo</span>
                             </div>
+                            <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mr-1">Mejorar trazo:</span>
+                                <button type="button" onclick="applyRegSigEnhance(0)" data-sig-lvl="0" class="reg-sig-lvl-btn px-2 py-0.5 rounded-md border border-gray-300 dark:border-gray-600 text-[11px] font-semibold bg-gray-900 text-white dark:bg-white dark:text-gray-900">Original</button>
+                                <button type="button" onclick="applyRegSigEnhance(1)" data-sig-lvl="1" class="reg-sig-lvl-btn px-2 py-0.5 rounded-md border border-gray-300 dark:border-gray-600 text-[11px] font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">✨ 1. Afilar</button>
+                                <button type="button" onclick="applyRegSigEnhance(2)" data-sig-lvl="2" class="reg-sig-lvl-btn px-2 py-0.5 rounded-md border border-gray-300 dark:border-gray-600 text-[11px] font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">✨ 2. Suavizar</button>
+                                <button type="button" onclick="applyRegSigEnhance(3)" data-sig-lvl="3" class="reg-sig-lvl-btn px-2 py-0.5 rounded-md border border-gray-300 dark:border-gray-600 text-[11px] font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">✨ 3. Reinterpretar</button>
+                            </div>
                             <div class="flex items-center justify-between gap-2 mt-2">
                                 <label for="reg-sig-file" class="px-2.5 py-1 rounded-lg border border-gray-300 dark:border-gray-600 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer flex items-center gap-1">
                                     <span class="material-symbols-outlined text-[14px]">upload_file</span>
@@ -914,6 +921,8 @@
                 if (ctx) ctx.clearRect(0, 0, c.width, c.height);
             }
             regSigHasStroke = false;
+            window._regSigRawStrokes = [];
+            window._regSigEnhanceLevel = 0;
             const fileInp = document.getElementById('reg-sig-file');
             if (fileInp) fileInp.value = '';
             setRegSigState('', '');
@@ -943,6 +952,8 @@
                         const c = document.getElementById('reg-sig-canvas');
                         if (c) { const ctx = c.getContext('2d'); if (ctx) ctx.clearRect(0, 0, c.width, c.height); }
                         regSigHasStroke = false;
+            window._regSigRawStrokes = [];
+            window._regSigEnhanceLevel = 0;
                         const processed = await window.NoraSignature.processUploadedSignatureFile(f, true);
                         setRegSigState(processed, 'upload');
                     } catch (err) {
@@ -977,6 +988,8 @@
                     regSigDrawing = true;
                     regSigHasStroke = true;
                     lastPt = getPt(ev);
+                    if (!Array.isArray(window._regSigRawStrokes)) window._regSigRawStrokes = [];
+                    window._regSigRawStrokes.push([{ x: lastPt.x, y: lastPt.y, t: Date.now() }]);
                     ctx.fillStyle = '#18181B';
                     ctx.beginPath();
                     ctx.arc(lastPt.x, lastPt.y, 1.5, 0, Math.PI * 2);
@@ -988,6 +1001,9 @@
                     if (!regSigDrawing || !lastPt) return;
                     ev.preventDefault();
                     const pt = getPt(ev);
+                    if (Array.isArray(window._regSigRawStrokes) && window._regSigRawStrokes.length > 0) {
+                        window._regSigRawStrokes[window._regSigRawStrokes.length - 1].push({ x: pt.x, y: pt.y, t: Date.now() });
+                    }
                     ctx.strokeStyle = '#18181B';
                     ctx.lineWidth = 3;
                     ctx.lineCap = 'round';
@@ -1003,6 +1019,9 @@
                     regSigDrawing = false;
                     lastPt = null;
                     if (regSigHasStroke && window.NoraSignature) {
+                        if (window._regSigEnhanceLevel && window._regSigEnhanceLevel > 0) {
+                            window.NoraSignature.renderEnhancedSignature(canvas, window._regSigRawStrokes || [], window._regSigEnhanceLevel);
+                        }
                         const trimmed = window.NoraSignature.trimTransparentCanvas(canvas, 8);
                         setRegSigState(trimmed ? trimmed.toDataURL('image/png') : canvas.toDataURL('image/png'), 'draw');
                     }
@@ -1011,6 +1030,21 @@
                 canvas.addEventListener('pointercancel', endDraw);
             }
         })();
+
+        window.applyRegSigEnhance = function(level) {
+            const canvas = document.getElementById('reg-sig-canvas');
+            if (!canvas || !window.NoraSignature || !Array.isArray(window._regSigRawStrokes) || window._regSigRawStrokes.length === 0) return;
+            window._regSigEnhanceLevel = Number(level) || 0;
+            window.NoraSignature.renderEnhancedSignature(canvas, window._regSigRawStrokes, window._regSigEnhanceLevel);
+            const trimmed = window.NoraSignature.trimTransparentCanvas(canvas, 8);
+            setRegSigState(trimmed ? trimmed.toDataURL('image/png') : canvas.toDataURL('image/png'), 'draw');
+            document.querySelectorAll('.reg-sig-lvl-btn').forEach(btn => {
+                const isAct = Number(btn.getAttribute('data-sig-lvl')) === window._regSigEnhanceLevel;
+                btn.className = isAct
+                    ? 'reg-sig-lvl-btn px-2 py-0.5 rounded-md border border-gray-900 dark:border-white text-[11px] font-semibold bg-gray-900 text-white dark:bg-white dark:text-gray-900'
+                    : 'reg-sig-lvl-btn px-2 py-0.5 rounded-md border border-gray-300 dark:border-gray-600 text-[11px] font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700';
+            });
+        };
 
         window.openOrgPickerModal = async function() {
             const modal = document.getElementById('org-picker-modal');
