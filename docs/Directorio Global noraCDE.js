@@ -1320,6 +1320,27 @@ function upsertUsersBatchInSheet_(doc, usersList) {
   }
 }
 
+function addPendingMemberRequest_(empresaNombre, userObj) {
+  const folder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
+  const empRes = readDriveJsonFileRaw_(folder, 'empresas.json', false);
+  if (!empRes.exists || !Array.isArray(empRes.data)) return false;
+  const target = cleanCompareText_(empresaNombre);
+  const emp = empRes.data.find(function(e) {
+    return e && !e.deleted && (cleanCompareText_(e.name) === target || cleanCompareText_(e.razonSocial) === target || cleanCompareText_(e.id) === target);
+  });
+  if (!emp) return false;
+  const em = normEmail_(userObj.email);
+  if (!em) return false;
+  if (!Array.isArray(emp.pendingMembers)) emp.pendingMembers = [];
+  const alreadyMember = Array.isArray(emp.members) && emp.members.some(function(m) { return m && normEmail_(m.email) === em; });
+  if (alreadyMember) return false;
+  if (!emp.pendingMembers.some(function(p) { return p && normEmail_(p.email) === em; })) {
+    emp.pendingMembers.push({ email: em, name: userObj.nombre || em.split('@')[0], requestedAt: new Date().toISOString() });
+    writeDriveJsonFileRaw_(folder, 'empresas.json', empRes.data);
+  }
+  return true;
+}
+
 function syncSingleUserIntoEmpresasDrive_(rootFolder, userObj, mode) {
   try {
     const folder = rootFolder || DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
@@ -1409,7 +1430,7 @@ function syncSingleUserIntoEmpresasDrive_(rootFolder, userObj, mode) {
       const targetEmpClean = cleanCompareText_(userObj.empresa || '');
       const uRol = String(userObj.rol || 'INVITADO').trim();
       const uEstado = String(userObj.estado || '').toUpperCase().trim();
-      const isApproved = (uEstado === 'APROBADO' || uRol === 'SUPER_ADMINISTRADOR' || uRol === 'ADMINISTRADOR_EMPRESA' || uRol === 'MIEMBRO');
+      const isApproved = (uRol === 'SUPER_ADMINISTRADOR' || uRol === 'ADMINISTRADOR_EMPRESA' || uRol === 'MIEMBRO');
 
       // Actualizar metadatos en empresas donde ya sea miembro
       empresas.forEach(function(emp) {
@@ -1816,111 +1837,6 @@ function migrarTodoADrive() {
   return res;
 }
 
-// Ejecutar una vez desde el editor de Apps Script para eliminar todo rastro de usuarios
-// que ya no están en la hoja "Usuarios" (limpia empresas.json, config-*.json y firmas_usuarios.json).
-function limpiarUsuariosHuerfanosEnDrive() {
-  const doc = openMasterSpreadsheet_();
-  const rootFolder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
-  const validUsers = readUsersFromSheet_(doc);
-  const validSet = {};
-  validUsers.forEach(function(u) {
-    if (u && u.email) validSet[String(u.email).toLowerCase().trim()] = true;
-  });
-
-  const keepEmail = function(em) {
-    const clean = String(em || '').toLowerCase().trim();
-    return Boolean(clean && validSet[clean]);
-  };
-
-  // 1. Limpiar empresas.json y config-*.json
-  const empRes = readDriveJsonFileRaw_(rootFolder, 'empresas.json', false);
-  let removedFromEmp = 0;
-  let removedFromProj = 0;
-  if (empRes.exists && Array.isArray(empRes.data)) {
-    empRes.data.forEach(function(emp) {
-      if (!emp) return;
-      if (Array.isArray(emp.members)) {
-        const before = emp.members.length;
-        emp.members = emp.members.filter(function(m) { return m && keepEmail(m.email); });
-        removedFromEmp += (before - emp.members.length);
-      }
-      if (Array.isArray(emp.admins)) {
-        emp.admins = emp.admins.filter(keepEmail);
-      }
-      const cfgFile = sanitizeJsonFileName_(emp.configUrl || ('config-' + emp.id + '.json'));
-      if (cfgFile) {
-        const cfgRes = readDriveJsonFileRaw_(rootFolder, cfgFile, false);
-        if (cfgRes.exists && cfgRes.data && Array.isArray(cfgRes.data.projects)) {
-          let cfgChanged = false;
-          cfgRes.data.projects.forEach(function(p) {
-            if (!p) return;
-            if (Array.isArray(p.members)) {
-              const b = p.members.length;
-              p.members = p.members.filter(function(pm) { return keepEmail(typeof pm === 'string' ? pm : (pm && pm.email)); });
-              if (p.members.length !== b) { removedFromProj += (b - p.members.length); cfgChanged = true; }
-            }
-            if (p.iso19650) {
-              if (Array.isArray(p.iso19650.projectAdmins)) {
-                const b = p.iso19650.projectAdmins.length;
-                p.iso19650.projectAdmins = p.iso19650.projectAdmins.filter(function(a) { return keepEmail(typeof a === 'string' ? a : (a && a.email)); });
-                if (p.iso19650.projectAdmins.length !== b) cfgChanged = true;
-              }
-              if (Array.isArray(p.iso19650.deliveryTeams)) {
-                p.iso19650.deliveryTeams.forEach(function(dt) {
-                  if (dt && Array.isArray(dt.members)) {
-                    const b = dt.members.length;
-                    dt.members = dt.members.filter(function(dm) { return keepEmail(typeof dm === 'string' ? dm : (dm && dm.email)); });
-                    if (dt.members.length !== b) cfgChanged = true;
-                  }
-                });
-              }
-              if (Array.isArray(p.iso19650.receiverTeams)) {
-                p.iso19650.receiverTeams.forEach(function(rt) {
-                  if (rt && Array.isArray(rt.members)) {
-                    const b = rt.members.length;
-                    rt.members = rt.members.filter(function(rm) { return keepEmail(typeof rm === 'string' ? rm : (rm && rm.email)); });
-                    if (rt.members.length !== b) cfgChanged = true;
-                  }
-                });
-              }
-            }
-          });
-          if (cfgChanged) {
-            const syncedCfg = syncCompanySubfolderAndProjects_(rootFolder, emp, cfgRes.data, false);
-            writeDriveJsonFileRaw_(rootFolder, cfgFile, syncedCfg);
-          }
-        }
-      }
-    });
-    writeDriveJsonFileRaw_(rootFolder, 'empresas.json', empRes.data);
-  }
-
-  // 1b. Limpiar columna email en la hoja Empresas para usuarios que ya no existen
-  clearInvalidEmailsInEmpresasSheet_(doc, function(em) { return !keepEmail(em); });
-
-  // 2. Limpiar firmas_usuarios.json, config-user-signatures.json y archivos de fotos/firmas
-  let removedAssets = 0;
-  try {
-    const assetsRoot = DriveApp.getFolderById(USERS_ASSETS_ROOT_FOLDER_ID);
-    const sigRes = readDriveJsonFileRaw_(assetsRoot, 'firmas_usuarios.json', false);
-    if (sigRes.exists && sigRes.data && typeof sigRes.data === 'object' && !Array.isArray(sigRes.data)) {
-      Object.keys(sigRes.data).forEach(function(k) {
-        if (!keepEmail(k)) {
-          purgeUserAssets_(k);
-          removedAssets++;
-        }
-      });
-    }
-  } catch (e) {}
-
-  // 3. Re-sincronizar usuarios.json
-  syncUsuariosJsonFromSheet_(doc, rootFolder);
-
-  const summary = { status: 'success', validUsers: validUsers.length, removedFromEmp, removedFromProj, removedAssets };
-  Logger.log(JSON.stringify(summary));
-  return summary;
-}
-
 function getDriveJson_(params, postData) {
   try {
     const p = Object.assign({}, params || {}, postData || {});
@@ -2057,6 +1973,9 @@ function saveDriveJson_(payload) {
 
     const rootFolder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
     let dataToSave = p.data;
+    if (cleanFile === 'empresas.json' || cleanFile.indexOf('config-') === 0) {
+      scrubTombstonedInto_(rootFolder, dataToSave);
+    }
 
     // Si es un archivo de configuración de empresa, sincronizar también subcarpetas [Empresa]/[Proyecto]/proyecto.json
     if (cleanFile.indexOf('config-') === 0 && cleanFile !== 'config-nora.json') {
@@ -2270,6 +2189,10 @@ function saveAdminBundle_(payload) {
         });
       }
     }
+
+    // 0. Bloquear la reaparición de usuarios purgados que lleguen en datos viejos del navegador
+    scrubTombstonedInto_(rootFolder, finalEmpresas);
+    scrubTombstonedInto_(rootFolder, companyConfigs);
 
     // 1. Asegurar admins coherentes con members y recolectar usuarios para sincronizar en bloque
     const usersBatch = [];
@@ -2558,6 +2481,307 @@ function getDeletedUsers_() {
   }
 }
 
+// =========================================================================
+// PURGA TOTAL DE USUARIOS (elimina TODO rastro en Sheets, Drive y JSON)
+// =========================================================================
+const PROTECTED_SUPERADMIN_EMAILS_ = ['imagina3ddesign@gmail.com', 'mcmartinezg@unal.edu.co'];
+
+function normEmail_(v) {
+  return String(v || '').toLowerCase().trim();
+}
+
+// Elimina recursivamente cualquier referencia al correo dentro de un objeto/array JSON:
+//  - strings iguales al correo dentro de arrays
+//  - objetos con propiedad email igual dentro de arrays
+//  - claves de objeto iguales al correo (memberBranches, memberCompanies, etc.)
+//  - propiedades string iguales al correo (leadEmail, liderEquipoEntrega, ...) -> ''
+function scrubEmailDeep_(node, email) {
+  let changed = false;
+  if (Array.isArray(node)) {
+    for (let i = node.length - 1; i >= 0; i--) {
+      const it = node[i];
+      if (typeof it === 'string') {
+        if (normEmail_(it) === email) { node.splice(i, 1); changed = true; }
+      } else if (it && typeof it === 'object') {
+        if (!Array.isArray(it) && normEmail_(it.email) === email) {
+          node.splice(i, 1);
+          changed = true;
+        } else if (scrubEmailDeep_(it, email)) {
+          changed = true;
+        }
+      }
+    }
+  } else if (node && typeof node === 'object') {
+    Object.keys(node).forEach(function(k) {
+      const v = node[k];
+      if (normEmail_(k) === email) { delete node[k]; changed = true; return; }
+      if (typeof v === 'string') {
+        if (normEmail_(v) === email) { node[k] = ''; changed = true; }
+      } else if (v && typeof v === 'object') {
+        if (scrubEmailDeep_(v, email)) changed = true;
+      }
+    });
+  }
+  return changed;
+}
+
+// Recolecta correos que aparecen como "miembros" (strings dentro de arrays, objetos con email dentro de arrays, claves tipo correo)
+function collectMemberEmailsDeep_(node, acc) {
+  const looksEmail = function(s) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').trim()); };
+  if (Array.isArray(node)) {
+    node.forEach(function(it) {
+      if (typeof it === 'string') {
+        if (looksEmail(it)) acc[normEmail_(it)] = true;
+      } else if (it && typeof it === 'object') {
+        if (!Array.isArray(it) && it.email && looksEmail(it.email)) acc[normEmail_(it.email)] = true;
+        collectMemberEmailsDeep_(it, acc);
+      }
+    });
+  } else if (node && typeof node === 'object') {
+    Object.keys(node).forEach(function(k) {
+      if (looksEmail(k)) acc[normEmail_(k)] = true;
+      const v = node[k];
+      if (v && typeof v === 'object') collectMemberEmailsDeep_(v, acc);
+    });
+  }
+}
+
+function scrubJsonFileForEmails_(file, emails) {
+  try {
+    const raw = file.getBlob().getDataAsString('UTF-8');
+    const lowerRaw = raw.toLowerCase();
+    const present = emails.filter(function(em) { return lowerRaw.indexOf(em) !== -1; });
+    if (present.length === 0) return false;
+    const data = JSON.parse(raw);
+    let changed = false;
+    present.forEach(function(em) { if (scrubEmailDeep_(data, em)) changed = true; });
+    if (!changed) return false;
+    file.setContent(JSON.stringify(data, null, 2) + '\n');
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function readTombstones_(rootFolder) {
+  const r = readDriveJsonFileRaw_(rootFolder, 'usuarios_purgados.json', false);
+  return (r.exists && r.data && typeof r.data === 'object' && !Array.isArray(r.data)) ? r.data : {};
+}
+
+function addTombstones_(rootFolder, emails) {
+  const map = readTombstones_(rootFolder);
+  const nowIso = new Date().toISOString();
+  emails.forEach(function(em) { map[em] = nowIso; });
+  writeDriveJsonFileRaw_(rootFolder, 'usuarios_purgados.json', map);
+}
+
+function removeTombstone_(email) {
+  try {
+    const em = normEmail_(email);
+    if (!em) return;
+    const rootFolder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
+    const map = readTombstones_(rootFolder);
+    if (map[em]) {
+      delete map[em];
+      writeDriveJsonFileRaw_(rootFolder, 'usuarios_purgados.json', map);
+    }
+  } catch (e) {}
+}
+
+// Evita que datos viejos (pantallas abiertas, caches) vuelvan a escribir usuarios ya purgados
+function scrubTombstonedInto_(rootFolder, obj) {
+  try {
+    const emails = Object.keys(readTombstones_(rootFolder));
+    if (!emails.length || !obj) return;
+    emails.forEach(function(em) { scrubEmailDeep_(obj, em); });
+  } catch (e) {}
+}
+
+// Recolecta SOLO correos de personas con acceso (miembros/admins/equipos), no contactos externos de clientes
+function collectAccessEmailsFromEntity_(o, acc) {
+  if (!o || typeof o !== 'object') return;
+  const looksEmail = function(s) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').trim()); };
+  const addItem = function(it) {
+    const v = (typeof it === 'string') ? it : (it && it.email);
+    if (v && looksEmail(v)) acc[normEmail_(v)] = true;
+  };
+  const addList = function(arr) { if (Array.isArray(arr)) arr.forEach(addItem); };
+  const addKeys = function(obj) {
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      Object.keys(obj).forEach(function(k) { if (looksEmail(k)) acc[normEmail_(k)] = true; });
+    }
+  };
+  if (Array.isArray(o)) { o.forEach(function(it) { collectAccessEmailsFromEntity_(it, acc); }); return; }
+
+  addList(o.members);
+  addList(o.admins);
+  addList(o.pendingMembers);
+  addList(o.projectAdmins);
+  addKeys(o.memberBranches);
+  addKeys(o.memberCompanies);
+  if (o.liderEquipoEntrega) addItem(o.liderEquipoEntrega);
+  if (o.directorDeObra) addItem(o.directorDeObra);
+  if (o.leadEmail) addItem(o.leadEmail);
+  if (Array.isArray(o.projects)) o.projects.forEach(function(p) { collectAccessEmailsFromEntity_(p, acc); });
+  if (o.iso19650 && typeof o.iso19650 === 'object') collectAccessEmailsFromEntity_(o.iso19650, acc);
+  ['deliveryTeams', 'receiverTeams', 'equiposDeTarea', 'taskTeams'].forEach(function(k) {
+    if (Array.isArray(o[k])) o[k].forEach(function(t) { collectAccessEmailsFromEntity_(t, acc); });
+  });
+}
+
+// Busca TODOS los correos con acceso en Drive que ya no existen en la hoja Usuarios y los purga por completo
+function purgeOrphanUsers_(doc) {
+  const d = doc || openMasterSpreadsheet_();
+  const rootFolder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
+  const valid = {};
+  readUsersFromSheet_(d).forEach(function(u) { if (u && u.email) valid[normEmail_(u.email)] = true; });
+  PROTECTED_SUPERADMIN_EMAILS_.forEach(function(e) { valid[e] = true; });
+
+  const found = {};
+  const scanFile = function(f) {
+    try {
+      if (f.isTrashed() || !/\.json$/i.test(f.getName())) return;
+      collectAccessEmailsFromEntity_(JSON.parse(f.getBlob().getDataAsString('UTF-8')), found);
+    } catch (e) {}
+  };
+  const skipNames = { 'usuarios.json': true, 'usuarios_eliminados.json': true, 'usuarios_purgados.json': true, 'portal-config.json': true };
+  const rf = rootFolder.getFiles();
+  while (rf.hasNext()) { const f = rf.next(); if (!skipNames[f.getName()]) scanFile(f); }
+  const cfs = rootFolder.getFolders();
+  while (cfs.hasNext()) {
+    const cf = cfs.next();
+    if (cf.isTrashed()) continue;
+    const cff = cf.getFiles();
+    while (cff.hasNext()) scanFile(cff.next());
+    const pfs = cf.getFolders();
+    while (pfs.hasNext()) {
+      const pf = pfs.next();
+      if (pf.isTrashed()) continue;
+      const pff = pf.getFiles();
+      while (pff.hasNext()) scanFile(pff.next());
+    }
+  }
+
+  // Correos en papelera de 15 d\u00edas: ya fueron retirados, no se tocan sus datos de restauraci\u00f3n
+  const trash = readDriveJsonFileRaw_(rootFolder, 'usuarios_eliminados.json', false);
+  const inTrash = {};
+  if (trash.exists && Array.isArray(trash.data)) trash.data.forEach(function(u) { if (u && u.email) inTrash[normEmail_(u.email)] = true; });
+
+  const orphans = Object.keys(found).filter(function(em) { return !valid[em]; });
+  if (orphans.length === 0) {
+    syncUsuariosJsonFromSheet_(d, rootFolder);
+    return { status: 'success', message: 'No se encontraron usuarios hu\u00e9rfanos.', orphans: [] };
+  }
+  const res = purgeEmailsEverywhere_(d, orphans, false);
+  res.orphans = orphans;
+  return res;
+}
+
+// Ejecutar manualmente UNA VEZ desde el editor para limpiar todo lo que qued\u00f3 de usuarios eliminados antes
+function limpiarUsuariosHuerfanosEnDrive() {
+  const res = purgeOrphanUsers_(openMasterSpreadsheet_());
+  Logger.log(JSON.stringify(res));
+  return res;
+}
+
+function purgeEmailsEverywhere_(doc, emailsInput, keepAssets) {
+  const protectedSet = {};
+  PROTECTED_SUPERADMIN_EMAILS_.forEach(function(e) { protectedSet[e] = true; });
+  const emails = (emailsInput || []).map(normEmail_).filter(function(e) { return e && !protectedSet[e]; });
+  if (emails.length === 0) return { status: 'error', message: 'No hay usuarios v\u00e1lidos para eliminar.' };
+
+  const rootFolder = DriveApp.getFolderById(PROJECTS_DRIVE_ROOT_FOLDER_ID);
+  const emailSet = {};
+  emails.forEach(function(e) { emailSet[e] = true; });
+  const report = { users: emails.length, sheetRows: 0, jsonFiles: 0 };
+
+  // 1. Hoja Usuarios
+  const userSheet = doc.getSheetByName('Usuarios');
+  if (userSheet && userSheet.getLastRow() > 1) {
+    ensureHeaders(userSheet, USER_HEADERS);
+    const headers = userSheet.getRange(1, 1, 1, userSheet.getLastColumn()).getValues()[0].map(function(h) { return String(h).trim().toLowerCase(); });
+    const emailIdx = headers.indexOf('email');
+    if (emailIdx !== -1) {
+      const vals = userSheet.getRange(2, emailIdx + 1, userSheet.getLastRow() - 1, 1).getValues();
+      for (let i = vals.length - 1; i >= 0; i--) {
+        if (emailSet[normEmail_(vals[i][0])]) { userSheet.deleteRow(i + 2); report.sheetRows++; }
+      }
+    }
+  }
+
+  // 2. Columna email de la hoja Empresas
+  clearInvalidEmailsInEmpresasSheet_(doc, function(em) { return Boolean(emailSet[em]); });
+
+  // 3. Hoja EquiposDeTarea (columna miembros)
+  try {
+    const teamSheet = doc.getSheetByName('EquiposDeTarea');
+    if (teamSheet && teamSheet.getLastRow() > 1) {
+      const tHeaders = teamSheet.getRange(1, 1, 1, teamSheet.getLastColumn()).getValues()[0].map(function(h) { return String(h).trim().toLowerCase(); });
+      const mIdx = tHeaders.indexOf('miembros');
+      if (mIdx !== -1) {
+        const range = teamSheet.getRange(2, mIdx + 1, teamSheet.getLastRow() - 1, 1);
+        const vals = range.getValues();
+        let touched = false;
+        for (let i = 0; i < vals.length; i++) {
+          const parts = String(vals[i][0] || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+          const kept = parts.filter(function(p) { return !emailSet[normEmail_(p)]; });
+          if (kept.length !== parts.length) { vals[i][0] = kept.join(', '); touched = true; }
+        }
+        if (touched) range.setValues(vals);
+      }
+    }
+  } catch (e) {}
+
+  // 4. Todos los JSON de la carpeta ra\u00edz (empresas.json, config-*.json, etc.)
+  const skipNames = { 'usuarios.json': true, 'usuarios_eliminados.json': true, 'usuarios_purgados.json': true, 'portal-config.json': true };
+  const rootFiles = rootFolder.getFiles();
+  while (rootFiles.hasNext()) {
+    const f = rootFiles.next();
+    if (f.isTrashed()) continue;
+    const name = f.getName();
+    if (!/\.json$/i.test(name) || skipNames[name]) continue;
+    if (scrubJsonFileForEmails_(f, emails)) {
+      report.jsonFiles++;
+      try { removeCacheJson_(name); } catch (e) {}
+    }
+  }
+
+  // 5. Carpetas [Empresa]/[Proyecto]: empresa.json y proyecto.json
+  const companyFolders = rootFolder.getFolders();
+  while (companyFolders.hasNext()) {
+    const cf = companyFolders.next();
+    if (cf.isTrashed()) continue;
+    const cfFiles = cf.getFiles();
+    while (cfFiles.hasNext()) {
+      const f = cfFiles.next();
+      if (!f.isTrashed() && /\.json$/i.test(f.getName()) && scrubJsonFileForEmails_(f, emails)) report.jsonFiles++;
+    }
+    const projFolders = cf.getFolders();
+    while (projFolders.hasNext()) {
+      const pf = projFolders.next();
+      if (pf.isTrashed()) continue;
+      const pfFiles = pf.getFiles();
+      while (pfFiles.hasNext()) {
+        const f = pfFiles.next();
+        if (!f.isTrashed() && /\.json$/i.test(f.getName()) && scrubJsonFileForEmails_(f, emails)) report.jsonFiles++;
+      }
+    }
+  }
+
+  // 6. Fotos, firmas y registros de identidad
+  if (!keepAssets) {
+    emails.forEach(function(em) { purgeUserAssets_(em); });
+  }
+
+  // 7. Lista negra para que datos viejos en pantallas abiertas no lo vuelvan a crear
+  try { addTombstones_(rootFolder, emails); } catch (e) {}
+
+  // 8. Regenerar usuarios.json desde la hoja
+  try { syncUsuariosJsonFromSheet_(doc, rootFolder); } catch (e) {}
+
+  return { status: 'success', source: 'drive_json', message: 'Usuario eliminado por completo del sistema.', report: report };
+}
+
 function softDeleteUser_(doc, email) {
   const cleanEmail = String(email || '').toLowerCase().trim();
   if (!cleanEmail) return { status: 'error', message: 'El correo es obligatorio.' };
@@ -2597,12 +2821,9 @@ function softDeleteUser_(doc, email) {
   }));
   writeDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', trashList);
 
-  // Retirar accesos de empresas, proyectos, hoja Empresas y usuarios.json
-  try {
-    clearInvalidEmailsInEmpresasSheet_(doc, function(em) { return em === cleanEmail; });
-    syncUsuariosJsonFromSheet_(doc, folder);
-    syncSingleUserIntoEmpresasDrive_(folder, { email: cleanEmail }, 'delete');
-  } catch (e) {}
+  // Retirar TODOS los accesos (sheets, empresas, proyectos, equipos) conservando fotos/firma para poder restaurar
+  const purgeRes = purgeEmailsEverywhere_(doc, [cleanEmail], true);
+  if (purgeRes.status !== 'success') return purgeRes;
 
   return { status: 'success', message: 'Usuario movido a papelera por 15 días.' };
 }
@@ -2618,6 +2839,7 @@ function restoreDeletedUser_(doc, email) {
 
   trashList = trashList.filter(function(u) { return u && String(u.email || '').toLowerCase().trim() !== cleanEmail; });
   writeDriveJsonFileRaw_(folder, 'usuarios_eliminados.json', trashList);
+  removeTombstone_(cleanEmail);
 
   upsertUsersBatchInSheet_(doc, [{
     email: cleanEmail,
@@ -2783,6 +3005,19 @@ function doPost(e) {
       if (!email) {
         return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "El correo es obligatorio." })).setMimeType(ContentService.MimeType.JSON);
       }
+      // Eliminación TOTAL: purga completa en Sheets, Drive y todos los JSON
+      const purgeRes = purgeEmailsEverywhere_(doc, [email], false);
+      return ContentService.createTextOutput(JSON.stringify(purgeRes)).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (action === 'purgeOrphanUsers') {
+      return output_(purgeOrphanUsers_(doc), callback);
+    }
+
+    if (action === 'deleteUser__legacy') {
+      const email = String((data && data.email) || (e && e.parameter && e.parameter.email) || '').toLowerCase().trim();
+      if (!email) {
+        return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "El correo es obligatorio." })).setMimeType(ContentService.MimeType.JSON);
+      }
       
       let userSheet = doc.getSheetByName('Usuarios');
       if (userSheet) {
@@ -2894,6 +3129,7 @@ function doPost(e) {
     }
 
     if (data && data.action === 'createUserAndCompany') {
+      removeTombstone_(data.userData && data.userData.email);
       let companySheet = doc.getSheetByName('Empresas');
       if (!companySheet) {
         companySheet = doc.insertSheet('Empresas');
@@ -3312,6 +3548,7 @@ function doPost(e) {
       if (!email) {
         return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "El correo es obligatorio." })).setMimeType(ContentService.MimeType.JSON);
       }
+      removeTombstone_(email);
       
       let userSheet = doc.getSheetByName('Usuarios');
       if (!userSheet) {
@@ -3390,6 +3627,13 @@ function doPost(e) {
         };
         syncSingleUserIntoEmpresasDrive_(null, mergedUser, 'upsert');
       } catch (syncErr) {}
+      // Solicitud de ingreso a empresa: NO entra automáticamente, queda pendiente hasta que un administrador la acepte
+      const empresaSolicitada = String((data && data.empresaSolicitada) || (e && e.parameter && e.parameter.empresaSolicitada) || '').trim();
+      if (empresaSolicitada) {
+        try {
+          addPendingMemberRequest_(empresaSolicitada, { email: email, nombre: getVal('nombre') });
+        } catch (reqErr) {}
+      }
       return ContentService.createTextOutput(JSON.stringify({ status: "success", source: "drive_json", message: "Usuario guardado exitosamente" })).setMimeType(ContentService.MimeType.JSON);
     }
     

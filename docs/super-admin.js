@@ -3444,6 +3444,53 @@ window.saveGlobalUser = async function() {
     }
 }
 
+// Elimina de la memoria del navegador cualquier rastro del usuario para que "Guardar Cambios" no lo vuelva a escribir
+window.scrubUserFromMemory = function(email) {
+    const em = String(email || '').toLowerCase().trim();
+    if (!em) return false;
+    const norm = v => String(v || '').toLowerCase().trim();
+    const scrub = (node) => {
+        let changed = false;
+        if (Array.isArray(node)) {
+            for (let i = node.length - 1; i >= 0; i--) {
+                const it = node[i];
+                if (typeof it === 'string') {
+                    if (norm(it) === em) { node.splice(i, 1); changed = true; }
+                } else if (it && typeof it === 'object') {
+                    if (!Array.isArray(it) && norm(it.email) === em) { node.splice(i, 1); changed = true; }
+                    else if (scrub(it)) changed = true;
+                }
+            }
+        } else if (node && typeof node === 'object') {
+            Object.keys(node).forEach(k => {
+                const v = node[k];
+                if (norm(k) === em) { delete node[k]; changed = true; return; }
+                if (typeof v === 'string') {
+                    if (norm(v) === em) { node[k] = ''; changed = true; }
+                } else if (v && typeof v === 'object') {
+                    if (scrub(v)) changed = true;
+                }
+            });
+        }
+        return changed;
+    };
+    let changed = false;
+    if (Array.isArray(window.empresas) && scrub(window.empresas)) changed = true;
+    try {
+        if (typeof companyConfigs !== 'undefined' && scrub(companyConfigs)) changed = true;
+    } catch (e) {}
+    if (window.companyConfigs && scrub(window.companyConfigs)) changed = true;
+    if (window.globalUsersMap) {
+        for (const k of Array.from(window.globalUsersMap.keys())) {
+            if (String(k).split('_')[0] === em) window.globalUsersMap.delete(k);
+        }
+    }
+    if (window.NoraDriveStore && typeof window.NoraDriveStore.invalidateCache === 'function') {
+        try { window.NoraDriveStore.invalidateCache(); } catch (e) {}
+    }
+    return changed;
+};
+
 window.softDeleteGlobalUser = async function(email, companyName) {
     const lowercaseEmail = String(email || '').toLowerCase().trim();
     if (!lowercaseEmail) return;
@@ -3461,13 +3508,10 @@ window.softDeleteGlobalUser = async function(email, companyName) {
         const url = `${ROLES_SCRIPT_URL}?action=softDeleteUser&email=${encodeURIComponent(lowercaseEmail)}`;
         await fetch(url, { method: 'POST', mode: 'no-cors', body: JSON.stringify(payload) });
 
-        if (window._syncMemberIntoLocalEmpresas) {
-            window._syncMemberIntoLocalEmpresas(lowercaseEmail, '', 'INVITADO', '', '');
-            if (window.NoraDriveStore) {
-                window.NoraDriveStore.saveJson('empresas.json', window.empresas).catch(() => {});
-            }
+        window.scrubUserFromMemory(lowercaseEmail);
+        if (window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function') {
+            try { window.empresas = await window.NoraDriveStore.getJson('empresas.json', { force: true }) || window.empresas; } catch (e) {}
         }
-        window.globalUsersMap.delete(lowercaseEmail);
         if (window.refreshGlobalUsersDatalist) window.refreshGlobalUsersDatalist();
         renderGlobalUsers();
         showBanner('Usuario movido a la papelera por 15 días y accesos revocados.', 'success');
@@ -3553,11 +3597,9 @@ window.deleteGlobalUser = async function(email, companyName) {
       }
       showBanner('Eliminando usuario...', 'info');
       try {
-        await window.NoraDriveStore.postAction({ action: 'deleteUser', email: email });
-        window.empresas.forEach(emp => {
-          if (emp.members) emp.members = emp.members.filter(m => !m.email || m.email.toLowerCase().trim() !== lowercaseEmail);
-          if (emp.admins) emp.admins = emp.admins.filter(a => a.toLowerCase().trim() !== lowercaseEmail);
-        });
+        const delRes = await window.NoraDriveStore.postAction({ action: 'deleteUser', email: email });
+        if (delRes && delRes.status === 'error') throw new Error(delRes.message || 'El servidor no pudo eliminar al usuario');
+        window.scrubUserFromMemory(lowercaseEmail);
         for (const k of window.globalUsersMap.keys()) {
           if (k.split('_')[0] === lowercaseEmail) window.globalUsersMap.delete(k);
         }
@@ -3595,23 +3637,7 @@ window.deleteGlobalUser = async function(email, companyName) {
             body: JSON.stringify(payload)
         });
         
-        let changed = false;
-        window.empresas.forEach(emp => {
-            if (emp.members) {
-                const initialLen = emp.members.length;
-                emp.members = emp.members.filter(m => !m.email || m.email.toLowerCase().trim() !== lowercaseEmail);
-                if (emp.members.length !== initialLen) {
-                    changed = true;
-                }
-            }
-            if (emp.admins) {
-                const initialLen = emp.admins.length;
-                emp.admins = emp.admins.filter(a => a.toLowerCase().trim() !== lowercaseEmail);
-                if (emp.admins.length !== initialLen) {
-                    changed = true;
-                }
-            }
-        });
+        window.scrubUserFromMemory(lowercaseEmail);
         
         // Buscar y eliminar cualquier entrada de este usuario en el mapa global sin importar el formato de clave
         for (const k of window.globalUsersMap.keys()) {
@@ -3623,11 +3649,7 @@ window.deleteGlobalUser = async function(email, companyName) {
         if (window.refreshGlobalUsersDatalist) window.refreshGlobalUsersDatalist();
         renderGlobalUsers();
         
-        if (changed) {
-            showBanner('Usuario eliminado. Se detectaron asociaciones en empresas, haz clic en "Guardar" para guardar los cambios.', 'success');
-        } else {
-            showBanner('Usuario eliminado exitosamente de la base de datos.', 'success');
-        }
+        showBanner('Usuario eliminado por completo (hojas, Drive, empresas y proyectos).', 'success');
     } catch (e) {
         console.error('Error al eliminar usuario:', e);
         showBanner('Error al eliminar usuario del sistema.', 'error');

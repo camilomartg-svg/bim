@@ -1459,7 +1459,7 @@
                         })
                     });
                 } else {
-                    // Solo crear usuario
+                    // Solo crear usuario. Si eligió una empresa existente, queda como SOLICITUD pendiente (no entra solo)
                     await fetch(NEW_REGISTRATION_SCRIPT, {
                         method: 'POST',
                         mode: 'no-cors',
@@ -1469,7 +1469,8 @@
                             nombre: name, 
                             email: email, 
                             telefono: phone,
-                            empresa: document.getElementById('reg-organization-search').value,
+                            empresa: '',
+                            empresaSolicitada: document.getElementById('reg-organization-search').value.trim(),
                             especialidad: '',
                             cargo: '',
                             rol: 'INVITADO',
@@ -1504,7 +1505,7 @@
                     name: name,
                     username: email,
                     role: (window.newCompanyData && document.getElementById('reg-organization-search').value === window.newCompanyData.name) ? 'ADMINISTRADOR_EMPRESA' : 'INVITADO',
-                    empresa: document.getElementById('reg-organization-search').value,
+                    empresa: (window.newCompanyData && document.getElementById('reg-organization-search').value === window.newCompanyData.name) ? document.getElementById('reg-organization-search').value : '',
                     phone: phone,
                     country: country,
                     city: city,
