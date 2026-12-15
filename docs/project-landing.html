@@ -413,7 +413,7 @@
           if (empresaId) {
             try {
               const empresas = (window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function')
-                ? await window.NoraDriveStore.getJson('empresas.json')
+                ? await window.NoraDriveStore.getJson('empresas.json', { force: true })
                 : await (await fetch('empresas.json')).json();
               const cleanEmpId = decodeURIComponent(empresaId).trim();
               const emp = Array.isArray(empresas) ? empresas.find(e => 
@@ -432,7 +432,7 @@
           }
 
           if (window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function') {
-            const data = await window.NoraDriveStore.getJson(configFileName);
+            const data = await window.NoraDriveStore.getJson(configFileName, { force: true });
             if (data) return data;
           }
 
