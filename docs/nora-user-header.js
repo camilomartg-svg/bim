@@ -421,15 +421,35 @@
       const comp = list.find(c => c.id === companyId);
       if (!comp) return;
       const cleanReq = String(reqEmail || '').toLowerCase().trim();
+      const reqObj = (comp.pendingMembers || []).find(p => String(p.email || '').toLowerCase().trim() === cleanReq);
+      const reqName = (reqObj && reqObj.name) ? reqObj.name : cleanReq.split('@')[0];
       comp.pendingMembers = (comp.pendingMembers || []).filter(p => String(p.email || '').toLowerCase().trim() !== cleanReq);
       if (accept) {
         if (!Array.isArray(comp.members)) comp.members = [];
-        if (!comp.members.some(m => String(m).toLowerCase().trim() === cleanReq)) {
-          comp.members.push(cleanReq);
+        const alreadyMember = comp.members.some(m => (typeof m === 'string' ? m : m?.email || '').toLowerCase().trim() === cleanReq);
+        if (!alreadyMember) {
+          comp.members.push({
+            name: reqName,
+            email: cleanReq,
+            role: 'MIEMBRO',
+            empresaUsuario: comp.name,
+            especialidad: '',
+            cargo: ''
+          });
         }
       }
       if (window.NoraDriveStore) {
         await window.NoraDriveStore.saveJson('empresas.json', list);
+        if (accept && typeof window.NoraDriveStore.postAction === 'function') {
+          window.NoraDriveStore.postAction({
+            action: 'saveUser',
+            email: cleanReq,
+            nombre: reqName,
+            rol: 'MIEMBRO',
+            empresa: comp.name,
+            estado: 'APROBADO'
+          }).catch(() => {});
+        }
       }
       checkPendingCompanyRequests();
     } catch (e) {
