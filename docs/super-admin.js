@@ -3920,7 +3920,7 @@ window.removeProjectTester = function(companyId, projectSlug) {
 /**
  * Otorga o cambia la duración de la licencia tester en días (+7, +15, +30 o días personalizados)
  */
-window.grantProjectTesterDays = function(companyId, projectSlug, days) {
+window.grantProjectTesterDays = async function(companyId, projectSlug, days) {
     const config = window.companyConfigs[companyId];
     if (!config || !config.projects) return;
     const p = config.projects.find(proj => proj.slug === projectSlug);
@@ -3930,9 +3930,9 @@ window.grantProjectTesterDays = function(companyId, projectSlug, days) {
     p.hasLicense = true;
 
     if (days === 0) {
-        // Permanente
-        delete p.customTrialExpiry;
-        showBanner(`Proyecto "${p.name}" marcado como TESTER PERMANENTE. Recuerda hacer clic en "Guardar Cambios" arriba.`, 'success');
+        // Permanente (usar null para sobrescribir cualquier fecha previa en Drive)
+        p.customTrialExpiry = null;
+        showBanner(`Proyecto "${p.name}" marcado como TESTER PERMANENTE. Guardando en Drive...`, 'info');
     } else {
         // Calcular fecha base: si ya tiene expiry a futuro, sumar desde allí; si no, desde hoy
         let baseDate = new Date();
@@ -3944,14 +3944,20 @@ window.grantProjectTesterDays = function(companyId, projectSlug, days) {
         }
         const newExpiry = new Date(baseDate.getTime() + days * 24 * 60 * 60 * 1000);
         p.customTrialExpiry = newExpiry.toISOString();
-        showBanner(`Licencia tester de "${p.name}" ampliada hasta el ${newExpiry.toLocaleDateString('es-CO')}. Recuerda hacer clic en "Guardar Cambios" arriba.`, 'success');
+        showBanner(`Licencia tester de "${p.name}" ampliada hasta el ${newExpiry.toLocaleDateString('es-CO')}. Guardando en Drive...`, 'info');
     }
 
     renderGlobalProjects();
     if (window.NoraDriveStore && typeof window.NoraDriveStore.saveJson === 'function') {
-        const empObj = (window.empresas || []).find(e => e && e.id === companyId);
-        const cfgFile = (empObj && empObj.configUrl) || `config-${companyId}.json`;
-        window.NoraDriveStore.saveJson(cfgFile, config, { companyId }).catch(() => {});
+        try {
+            const empObj = (window.empresas || []).find(e => e && e.id === companyId);
+            const cfgFile = (empObj && empObj.configUrl) || `config-${companyId}.json`;
+            await window.NoraDriveStore.saveJson(cfgFile, config, { companyId });
+            showBanner(`✅ Licencia tester de "${p.name}" guardada en Google Drive.`, 'success');
+        } catch (err) {
+            console.error('Error guardando licencia tester:', err);
+            showBanner(`❌ Error guardando licencia tester: ${err.message || err}`, 'error');
+        }
     }
 };
 
