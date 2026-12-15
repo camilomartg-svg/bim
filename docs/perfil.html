@@ -467,6 +467,13 @@
                             Firma aquí con el mouse, lápiz o pantalla táctil
                         </span>
                     </div>
+                    <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mr-1">Mejorar trazo:</span>
+                        <button type="button" onclick="applyProfileSigEnhance(0)" data-psig-lvl="0" class="psig-lvl-btn px-2.5 py-1 rounded-lg border border-zinc-900 dark:border-white text-[11px] font-semibold bg-zinc-900 text-white dark:bg-white dark:text-zinc-900">Original</button>
+                        <button type="button" onclick="applyProfileSigEnhance(1)" data-psig-lvl="1" class="psig-lvl-btn px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800">✨ 1. Afilar</button>
+                        <button type="button" onclick="applyProfileSigEnhance(2)" data-psig-lvl="2" class="psig-lvl-btn px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800">✨ 2. Suavizar</button>
+                        <button type="button" onclick="applyProfileSigEnhance(3)" data-psig-lvl="3" class="psig-lvl-btn px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800">✨ 3. Reinterpretar</button>
+                    </div>
                 </div>
 
                 <!-- Panel 2: Upload Image -->
@@ -999,6 +1006,9 @@
                     if (!isDrawingStroke) return;
                     isDrawingStroke = false;
                     currentStroke = null;
+                    if (window._profileSigEnhanceLevel && window._profileSigEnhanceLevel > 0 && window.NoraSignature && sigDrawCanvas) {
+                        window.NoraSignature.renderEnhancedSignature(sigDrawCanvas, strokes.map(s => s.points || []), window._profileSigEnhanceLevel);
+                    }
                     exportDrawnCanvasToDraft();
                 };
                 sigDrawCanvas.addEventListener('pointerup', finishStroke);
@@ -1026,8 +1036,26 @@
                 exportDrawnCanvasToDraft();
             });
 
+            window.applyProfileSigEnhance = function(level) {
+                if (!sigDrawCanvas || !window.NoraSignature || !Array.isArray(strokes) || strokes.length === 0) return;
+                window._profileSigEnhanceLevel = Number(level) || 0;
+                if (window._profileSigEnhanceLevel === 0) {
+                    redrawSignatureCanvas();
+                } else {
+                    window.NoraSignature.renderEnhancedSignature(sigDrawCanvas, strokes.map(s => s.points || []), window._profileSigEnhanceLevel);
+                }
+                exportDrawnCanvasToDraft();
+                document.querySelectorAll('.psig-lvl-btn').forEach((btn) => {
+                    const isAct = Number(btn.getAttribute('data-psig-lvl')) === window._profileSigEnhanceLevel;
+                    btn.className = isAct
+                        ? 'psig-lvl-btn px-2.5 py-1 rounded-lg border border-zinc-900 dark:border-white text-[11px] font-semibold bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
+                        : 'psig-lvl-btn px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800';
+                });
+            };
+
             btnSigClear?.addEventListener('click', () => {
                 strokes = [];
+                window._profileSigEnhanceLevel = 0;
                 redrawSignatureCanvas();
                 exportDrawnCanvasToDraft();
             });
