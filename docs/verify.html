@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verificación de Identidad Digital — nora CDE</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900 flex items-center justify-center p-4">
+  <div class="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
+    <div class="bg-slate-900 text-white px-6 py-5 flex items-center justify-between">
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-widest text-slate-400">nora CDE</div>
+        <h1 class="text-base font-bold">Verificación de Firma Digital</h1>
+      </div>
+      <span class="material-symbols-outlined text-emerald-400 text-2xl">verified_user</span>
+    </div>
+
+    <div id="verify-body" class="p-6 space-y-5">
+      <div class="flex items-center justify-center py-8 text-sm text-slate-400">
+        Verificando identidad en nora...
+      </div>
+    </div>
+
+    <div class="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500">
+      <span>Identidad Digital Única</span>
+      <a href="index.html" class="font-bold text-slate-800 hover:underline">Ir a nora</a>
+    </div>
+  </div>
+
+  <script>
+    (async () => {
+      const API_URL = 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+      const params = new URLSearchParams(location.search);
+      const uid = (params.get('uid') || '').trim();
+      const email = (params.get('email') || '').toLowerCase().trim();
+      const body = document.getElementById('verify-body');
+
+      if (!email && !uid) {
+        body.innerHTML = '<div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-semibold">Código QR inválido o incompleto.</div>';
+        return;
+      }
+
+      try {
+        let rec = null;
+        if (email) {
+          const r = await fetch(`${API_URL}?action=getUserIdentityAssets&email=${encodeURIComponent(email)}&t=${Date.now()}`);
+          const j = await r.json();
+          rec = (j && (j.record || j.data || j)) || null;
+        }
+
+        let userRow = null;
+        if (email) {
+          try {
+            const ur = await fetch(`${API_URL}?action=getUsers&t=${Date.now()}`);
+            const uj = await ur.json();
+            const list = (uj && (uj.users || uj.data || uj)) || [];
+            if (Array.isArray(list)) {
+              userRow = list.find(u => String(u.email || u.username || '').toLowerCase().trim() === email) || null;
+            }
+          } catch (e) {}
+        }
+
+        const realUid = (rec && (rec.signatureUid || rec.firmaUid || rec.uid)) || (userRow && (userRow.firmaUid || userRow.signatureUid)) || '';
+        const name = (userRow && (userRow.nombre || userRow.name)) || (rec && (rec.nombre || rec.name)) || email || 'Usuario nora';
+        const photoUrl = (rec && (rec.photoUrl || rec.fotoUrl)) || (userRow && (userRow.fotoUrl || userRow.photoUrl)) || '';
+        const sigUrl = (rec && (rec.signatureUrl || rec.signatureDataUrl || rec.firmaUrl)) || (userRow && (userRow.firmaUrl || userRow.signatureUrl)) || '';
+
+        const matches = !uid || !realUid || uid.toUpperCase() === realUid.toUpperCase();
+
+        if (!matches || (!rec && !userRow)) {
+          body.innerHTML = `
+            <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 space-y-1">
+              <div class="font-bold text-sm">No se pudo verificar la identidad</div>
+              <p class="text-xs">El código <strong>${uid || '—'}</strong> no coincide con ningún usuario activo.</p>
+            </div>`;
+          return;
+        }
+
+        body.innerHTML = `
+          <div class="flex items-center gap-4">
+            <div class="w-16 h-16 rounded-full bg-slate-200 overflow-hidden border-2 border-emerald-500 shrink-0 flex items-center justify-center">
+              ${photoUrl ? `<img src="${photoUrl}" alt="${name}" class="w-full h-full object-cover" />` : `<span class="material-symbols-outlined text-3xl text-slate-400">person</span>`}
+            </div>
+            <div class="min-w-0">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase mb-1">
+                <span class="material-symbols-outlined text-xs">check_circle</span> Identidad Verificada
+              </span>
+              <h2 class="text-lg font-bold text-slate-900 truncate">${name}</h2>
+              <p class="text-xs text-slate-500 truncate">${email}</p>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+            <div class="flex justify-between items-center">
+              <span class="text-slate-500 font-semibold">Código Único nora:</span>
+              <span class="font-mono font-bold text-slate-900">${realUid || uid}</span>
+            </div>
+          </div>
+
+          ${sigUrl ? `
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Firma Digital Registrada</div>
+              <div class="h-20 rounded-2xl border border-slate-200 bg-white flex items-center justify-center p-2">
+                <img src="${sigUrl}" alt="Firma de ${name}" class="max-h-16 object-contain" />
+              </div>
+            </div>
+          ` : ''}
+        `;
+      } catch (err) {
+        body.innerHTML = `<div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">Error al consultar la verificación: ${err.message}</div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -6919,7 +6919,9 @@
 
       const renderSignatureCard = (name, email, sigUrl, sigUid, timestampLabel) => {
         const uidText = sigUid || 'NORA-SIN-CODIGO';
-        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=${encodeURIComponent(uidText)}`;
+        const baseOrigin = (location.origin && location.origin !== 'null') ? location.origin : 'https://norabim.com';
+        const verifyUrl = `${baseOrigin}/verify.html?uid=${encodeURIComponent(uidText)}&email=${encodeURIComponent(email || '')}`;
+        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=${encodeURIComponent(verifyUrl)}`;
         return `
           <div class="flex items-stretch gap-3 p-3 rounded-xl border border-slate-200 bg-white">
             <div class="flex flex-col items-center justify-center shrink-0 bg-white border border-slate-200 rounded-lg p-1.5">
