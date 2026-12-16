@@ -852,7 +852,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     savedMembers.forEach((m) => {
       let g = '';
       if(window.currentGroupBy === 'empresa') {
-        g = resolveMemberCompany(m, emp);
+        const cleanM = String(m.email || '').toLowerCase().trim();
+        const otherOwner = cleanM ? empresas.find(oe =>
+          oe && !oe.deleted && oe.id !== emp.id && (
+            (Array.isArray(oe.admins) && oe.admins.some(a => String(a || '').toLowerCase().trim() === cleanM)) ||
+            (Array.isArray(oe.members) && oe.members.some(om => om && om.email && om.email.toLowerCase().trim() === cleanM && om.role !== 'INVITADO'))
+          )
+        ) : null;
+        if (otherOwner) {
+          m.role = 'INVITADO';
+          m.empresaUsuario = otherOwner.name;
+          g = otherOwner.name;
+        } else {
+          g = resolveMemberCompany(m, emp);
+        }
         // Synchronize m.empresaUsuario in memory
         if (m.role === 'INVITADO') {
           if (g !== 'Invitados / Externos') {
