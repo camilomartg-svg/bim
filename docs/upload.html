@@ -6901,17 +6901,12 @@
             const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
             const r = await fetch(`${apiUrl}?action=getUserIdentityAssets&email=${encodeURIComponent(cleanEmail)}&t=${Date.now()}`);
             const j = await r.json();
-            if (j && j.record) {
-              sigUrl = sigUrl || j.record.signatureUrl || j.record.signatureDataUrl || '';
-              sigUid = sigUid || j.record.signatureUid || j.record.firmaUid || '';
+            const rec = (j && (j.record || j.data || j)) || null;
+            if (rec) {
+              sigUrl = sigUrl || rec.signatureUrl || rec.signatureDataUrl || rec.firmaUrl || '';
+              sigUid = sigUid || rec.signatureUid || rec.firmaUid || rec.uid || '';
             }
           } catch (e) {}
-        }
-        if (!sigUid && cleanEmail) {
-          let hash = 0;
-          for (let i = 0; i < cleanEmail.length; i++) hash = ((hash << 5) - hash + cleanEmail.charCodeAt(i)) | 0;
-          const hex = Math.abs(hash).toString(16).toUpperCase().padStart(8, '0');
-          sigUid = `NORA-${hex.slice(0, 4)}-${hex.slice(4, 8)}-0001`;
         }
         return { signatureUrl: sigUrl, signatureUid: sigUid };
       };
