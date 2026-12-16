@@ -473,6 +473,25 @@
                     }
                 });
 
+                // Garantizar que un usuario solo sea miembro corporativo de UNA sola empresa; las demás pasan a Invitado
+                if (belongingCompanies.length > 1) {
+                    const homeClean = userAccount ? cleanText(userAccount.empresa) : '';
+                    let primaryIdx = homeClean ? belongingCompanies.findIndex(c => cleanText(c.name) === homeClean || cleanText(c.razonSocial) === homeClean) : -1;
+                    if (primaryIdx === -1) {
+                        primaryIdx = belongingCompanies.findIndex(c =>
+                            (Array.isArray(c.admins) && c.admins.some(a => a.toLowerCase().trim() === userEmail)) ||
+                            (c.email && c.email.toLowerCase().trim() === userEmail)
+                        );
+                    }
+                    if (primaryIdx === -1) primaryIdx = 0;
+                    const primaryComp = belongingCompanies[primaryIdx];
+                    belongingCompanies.forEach((c, idx) => {
+                        if (idx !== primaryIdx) guestCompanies.push(c);
+                    });
+                    belongingCompanies.length = 0;
+                    belongingCompanies.push(primaryComp);
+                }
+
                 countEl.textContent = `(${belongingCompanies.length + guestCompanies.length})`;
 
                 if (belongingCompanies.length === 0 && guestCompanies.length === 0) {
