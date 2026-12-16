@@ -2378,5 +2378,327 @@
       </div>
     </div>
   </div>
+  <!-- SISTEMA DE APROBACIONES FORMALES A COMPARTIDO (ISO 19650) -->
+  <style>
+    @media print {
+      body > *:not(#modal-approval-doc) { display: none !important; }
+      #modal-approval-doc { position: static !important; background: #fff !important; padding: 0 !important; display: block !important; }
+      #modal-approval-doc .no-print { display: none !important; }
+      #approval-doc-sheet { box-shadow: none !important; border: none !important; max-width: 100% !important; }
+    }
+  </style>
+
+  <!-- Barra flotante de Publicación Formal y Aprobaciones -->
+  <div id="nora-approvals-bar" class="fixed bottom-5 right-5 z-40 flex items-center gap-2">
+    <button type="button" onclick="window.openFormalPublishModal()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-lg transition-all cursor-pointer">
+      <span class="material-symbols-outlined text-sm">publish</span>
+      <span>Publicación Formal a Compartido</span>
+    </button>
+    <button type="button" onclick="window.openApprovalsListModal()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-bold shadow-lg transition-all cursor-pointer">
+      <span class="material-symbols-outlined text-sm">verified</span>
+      <span>Aprobaciones</span>
+      <span id="nora-approvals-pending-badge" class="hidden px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[10px] font-black">0</span>
+    </button>
+  </div>
+
+  <!-- Modal 1: Formulario de Publicación Formal -->
+  <div id="modal-formal-publish" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+    <div class="w-full max-w-2xl bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700 overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-6 py-4 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 dark:text-white">Publicación Formal a Compartido</h3>
+          <p class="text-xs text-slate-500">El Líder de Equipo deberá aprobar y firmar digitalmente esta publicación.</p>
+        </div>
+        <button type="button" onclick="window.closeFormalPublishModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="form-formal-publish" onsubmit="event.preventDefault(); window.submitFormalPublish();" class="p-6 overflow-y-auto space-y-4 flex-1">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Documentos, planos y/o modelos incluidos *</label>
+          <div id="fp-files-list" class="max-h-44 overflow-y-auto border border-slate-200 dark:border-zinc-700 rounded-xl p-2 space-y-1 bg-slate-50 dark:bg-zinc-800/40 text-xs"></div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Tipo de entrega *</label>
+          <select id="fp-type" onchange="document.getElementById('fp-changes-box').classList.toggle('hidden', this.value !== 'CAMBIO')" class="w-full rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs font-semibold">
+            <option value="EMISION_INICIAL">Primera entrega / Emisión inicial</option>
+            <option value="CAMBIO">Cambio o actualización de modelo / plano</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Descripción del contenido de la información *</label>
+          <textarea id="fp-description" required rows="3" placeholder="Describe qué contiene esta publicación..." class="w-full rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs"></textarea>
+        </div>
+        <div id="fp-changes-box" class="hidden">
+          <label class="block text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">Detalle de los cambios realizados *</label>
+          <textarea id="fp-changes" rows="3" placeholder="Especifica qué cambió respecto a la versión anterior..." class="w-full rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-zinc-800 px-3 py-2 text-xs"></textarea>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
+          <button type="button" onclick="window.closeFormalPublishModal()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow">Enviar a Aprobación del Líder</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 2: Lista de Aprobaciones -->
+  <div id="modal-approvals-list" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+    <div class="w-full max-w-3xl bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700 overflow-hidden flex flex-col max-h-[88vh]">
+      <div class="px-6 py-4 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 dark:text-white">Aprobaciones a Compartido</h3>
+          <p class="text-xs text-slate-500">El Líder de Equipo aprueba con su firma digital para pasar los archivos a Compartido.</p>
+        </div>
+        <button type="button" onclick="window.closeApprovalsListModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div id="approvals-list-container" class="p-6 overflow-y-auto space-y-3 flex-1 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Documento en Línea + Descarga PDF -->
+  <div id="modal-approval-doc" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
+    <div id="approval-doc-sheet" class="w-full max-w-3xl bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-8 space-y-6 my-auto">
+      <div class="no-print flex items-center justify-between border-b border-slate-200 pb-4">
+        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Documento en Línea — Acta de Publicación</span>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="window.print()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">
+            <span class="material-symbols-outlined text-sm">picture_as_pdf</span>
+            Descargar PDF
+          </button>
+          <button type="button" onclick="document.getElementById('modal-approval-doc').classList.add('hidden'); document.getElementById('modal-approval-doc').classList.remove('flex');" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100">Cerrar</button>
+        </div>
+      </div>
+      <div id="approval-doc-body" class="space-y-5 text-xs"></div>
+    </div>
+  </div>
+
+  <script>
+    (function() {
+      const getApprovalStoreKey = () => {
+        const emp = (window.currentCompany && window.currentCompany.id) || new URLSearchParams(location.search).get('empresa') || 'default';
+        const proj = (window.currentProject && (window.currentProject.slug || window.currentProject.id)) || new URLSearchParams(location.search).get('project') || 'default';
+        return `nora_approvals_${emp}_${proj}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+      };
+
+      const loadApprovals = async () => {
+        const key = getApprovalStoreKey();
+        try {
+          if (window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function') {
+            const res = await window.NoraDriveStore.getJson(`config-${key}.json`, { force: true });
+            if (Array.isArray(res)) return res;
+          }
+        } catch (e) {}
+        try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { return []; }
+      };
+
+      const saveApprovals = async (list) => {
+        const key = getApprovalStoreKey();
+        localStorage.setItem(key, JSON.stringify(list));
+        try {
+          if (window.NoraDriveStore && typeof window.NoraDriveStore.saveJson === 'function') {
+            await window.NoraDriveStore.saveJson(`config-${key}.json`, list);
+          }
+        } catch (e) {}
+        updatePendingBadge(list);
+      };
+
+      const updatePendingBadge = (list) => {
+        const badge = document.getElementById('nora-approvals-pending-badge');
+        if (!badge) return;
+        const count = (list || []).filter(a => a.status === 'PENDIENTE_LIDER').length;
+        badge.textContent = count;
+        badge.classList.toggle('hidden', count === 0);
+      };
+
+      window.openFormalPublishModal = () => {
+        const modal = document.getElementById('modal-formal-publish');
+        const listEl = document.getElementById('fp-files-list');
+        if (!modal || !listEl) return;
+        const files = (window.allProjectFiles || window.projectFiles || []).filter(f => !f.status || f.status === 'EN_PROGRESO');
+        if (files.length === 0) {
+          listEl.innerHTML = '<div class="p-3 text-slate-400 italic">No hay archivos en En Progreso para publicar.</div>';
+        } else {
+          listEl.innerHTML = files.map((f, idx) => `
+            <label class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-white dark:hover:bg-zinc-700/50 cursor-pointer">
+              <input type="checkbox" name="fp-file" value="${idx}" class="rounded text-blue-600" ${idx === 0 ? 'checked' : ''} />
+              <span class="font-semibold text-slate-800 dark:text-slate-200 truncate">${f.name}</span>
+              <span class="ml-auto text-[10px] font-mono text-slate-400">${f.version || 'v1.0'}</span>
+            </label>
+          `).join('');
+        }
+        window._fpCandidateFiles = files;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      };
+
+      window.closeFormalPublishModal = () => {
+        const modal = document.getElementById('modal-formal-publish');
+        if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+      };
+
+      window.submitFormalPublish = async () => {
+        const checked = Array.from(document.querySelectorAll('input[name="fp-file"]:checked')).map(cb => window._fpCandidateFiles[Number(cb.value)]).filter(Boolean);
+        if (checked.length === 0) { alert('Selecciona al menos un documento, plano o modelo.'); return; }
+        const type = document.getElementById('fp-type').value;
+        const description = document.getElementById('fp-description').value.trim();
+        const changes = document.getElementById('fp-changes').value.trim();
+        if (!description) { alert('Especifica el contenido de la información.'); return; }
+        if (type === 'CAMBIO' && !changes) { alert('Especifica los cambios realizados.'); return; }
+
+        const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+        const dTeams = (window.currentProject && window.currentProject.iso19650 && window.currentProject.iso19650.deliveryTeams) || [];
+        const leaderEmail = (dTeams[0] && dTeams[0].leadEmail) || '';
+
+        const list = await loadApprovals();
+        list.unshift({
+          id: 'pub-' + Date.now(),
+          createdAt: new Date().toISOString(),
+          authorName: ua.name || ua.username || 'Usuario',
+          authorEmail: (ua.username || ua.email || '').toLowerCase().trim(),
+          leaderEmail: leaderEmail.toLowerCase().trim(),
+          type,
+          description,
+          changes,
+          files: checked.map(f => ({ name: f.name, fileId: f.fileId || '', jsonId: f.jsonId || '', version: f.version || 'v1.0' })),
+          status: 'PENDIENTE_LIDER',
+          leaderApproval: null
+        });
+        await saveApprovals(list);
+        window.closeFormalPublishModal();
+        document.getElementById('form-formal-publish').reset();
+        alert('✅ Publicación formal enviada. Queda pendiente de aprobación y firma digital del Líder de Equipo.');
+      };
+
+      window.openApprovalsListModal = async () => {
+        const modal = document.getElementById('modal-approvals-list');
+        const container = document.getElementById('approvals-list-container');
+        if (!modal || !container) return;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        container.innerHTML = '<p class="text-slate-400 italic">Cargando publicaciones...</p>';
+        const list = await loadApprovals();
+        updatePendingBadge(list);
+        if (list.length === 0) {
+          container.innerHTML = '<p class="text-slate-400 italic text-center py-8">No hay publicaciones formales registradas aún.</p>';
+          return;
+        }
+        container.innerHTML = list.map(item => `
+          <div class="p-4 rounded-xl border ${item.status === 'APROBADO_LIDER' ? 'border-emerald-200 bg-emerald-50/40' : 'border-amber-200 bg-amber-50/40'} space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="font-bold text-slate-900">${item.authorName}</span>
+                <span class="text-slate-500 ml-1">(${new Date(item.createdAt).toLocaleString('es-CO')})</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${item.status === 'APROBADO_LIDER' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                ${item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO' : 'PENDIENTE LÍDER'}
+              </span>
+            </div>
+            <p class="text-slate-700"><strong>Contenido:</strong> ${item.description}</p>
+            ${item.changes ? `<p class="text-amber-800"><strong>Cambios:</strong> ${item.changes}</p>` : ''}
+            <div class="text-[11px] text-slate-600"><strong>Archivos (${item.files.length}):</strong> ${item.files.map(f => f.name).join(', ')}</div>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              ${item.status === 'PENDIENTE_LIDER' ? `<button type="button" onclick="window.approveFormalPublish('${item.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">Aprobar y Firmar (Líder)</button>` : ''}
+              <button type="button" onclick="window.openApprovalDoc('${item.id}')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer">Ver Documento / PDF</button>
+            </div>
+          </div>
+        `).join('');
+      };
+
+      window.closeApprovalsListModal = () => {
+        const modal = document.getElementById('modal-approvals-list');
+        if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+      };
+
+      window.approveFormalPublish = async (id) => {
+        const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+        const email = (ua.username || ua.email || '').toLowerCase().trim();
+        let sigRecord = null;
+        if (window.NoraSignature && typeof window.NoraSignature.loadUserIdentity === 'function') {
+          try { sigRecord = await window.NoraSignature.loadUserIdentity(email); } catch (e) {}
+        }
+        const sigUrl = (sigRecord && (sigRecord.signatureUrl || sigRecord.signatureDataUrl)) || '';
+        if (!sigUrl) {
+          alert('Debes tener tu firma digital registrada en Mi Perfil para aprobar publicaciones.');
+          return;
+        }
+
+        const list = await loadApprovals();
+        const item = list.find(x => x.id === id);
+        if (!item) return;
+
+        // Promover archivos a COMPARTIDO en Drive
+        const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+        const projSlug = (window.currentProject && (window.currentProject.slug || window.currentProject.id)) || '';
+        for (const f of item.files) {
+          if (f.fileId) {
+            try {
+              await fetch(`${apiUrl}?action=changeFileStatus&fileId=${encodeURIComponent(f.fileId)}&jsonId=${encodeURIComponent(f.jsonId || '')}&filename=${encodeURIComponent(f.name)}&newStatus=COMPARTIDO&project=${encodeURIComponent(projSlug)}&changedBy=${encodeURIComponent(ua.name || email)}&changedByEmail=${encodeURIComponent(email)}`, { method: 'POST', mode: 'no-cors' });
+            } catch (e) {}
+          }
+        }
+
+        item.status = 'APROBADO_LIDER';
+        item.leaderApproval = {
+          name: ua.name || email,
+          email,
+          approvedAt: new Date().toISOString(),
+          signatureUrl: sigUrl,
+          uid: (sigRecord && sigRecord.uid) || ''
+        };
+        await saveApprovals(list);
+        window.openApprovalsListModal();
+        alert('✅ Publicación aprobada con firma digital y archivos pasados a COMPARTIDO.');
+      };
+
+      window.openApprovalDoc = async (id) => {
+        const list = await loadApprovals();
+        const item = list.find(x => x.id === id);
+        if (!item) return;
+        const projName = (window.currentProject && window.currentProject.name) || 'Proyecto';
+        const compName = (window.currentCompany && window.currentCompany.name) || 'Empresa';
+        const body = document.getElementById('approval-doc-body');
+        body.innerHTML = `
+          <div class="border-b-2 border-slate-900 pb-3 flex justify-between items-end">
+            <div>
+              <h2 class="text-lg font-black uppercase">Acta de Publicación Formal — Compartido</h2>
+              <p class="text-slate-500">${compName} · ${projName}</p>
+            </div>
+            <div class="text-right font-mono text-[11px]">ID: ${item.id}</div>
+          </div>
+          <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <div><strong>Solicitante:</strong> ${item.authorName} (${item.authorEmail})</div>
+            <div><strong>Fecha:</strong> ${new Date(item.createdAt).toLocaleString('es-CO')}</div>
+            <div><strong>Tipo:</strong> ${item.type === 'CAMBIO' ? 'Cambio o actualización' : 'Emisión inicial'}</div>
+            <div><strong>Estado:</strong> ${item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO' : 'PENDIENTE LÍDER'}</div>
+          </div>
+          <div>
+            <h4 class="font-bold uppercase text-slate-500 mb-1">Descripción del contenido</h4>
+            <p class="p-3 rounded-xl border border-slate-200 bg-white">${item.description}</p>
+          </div>
+          ${item.changes ? `<div><h4 class="font-bold uppercase text-amber-700 mb-1">Cambios realizados</h4><p class="p-3 rounded-xl border border-amber-200 bg-amber-50/40">${item.changes}</p></div>` : ''}
+          <div>
+            <h4 class="font-bold uppercase text-slate-500 mb-1">Documentos, planos y modelos incluidos</h4>
+            <ul class="list-disc pl-5 space-y-1">${item.files.map(f => `<li><strong>${f.name}</strong> (${f.version || 'v1.0'})</li>`).join('')}</ul>
+          </div>
+          <div class="border-t border-slate-200 pt-4">
+            <h4 class="font-bold uppercase text-slate-500 mb-2">Aprobación Líder de Equipo</h4>
+            ${item.leaderApproval ? `
+              <div class="inline-flex items-center gap-4 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                <img src="${item.leaderApproval.signatureUrl}" alt="Firma Líder" class="h-14 object-contain bg-white p-1 rounded border" />
+                <div>
+                  <div class="font-bold">${item.leaderApproval.name}</div>
+                  <div class="text-slate-500">${item.leaderApproval.email}</div>
+                  <div class="text-[10px] text-slate-400">Firmado el ${new Date(item.leaderApproval.approvedAt).toLocaleString('es-CO')}</div>
+                </div>
+              </div>
+            ` : '<p class="text-amber-700 italic">Pendiente de aprobación y firma digital del Líder de Equipo.</p>'}
+          </div>
+        `;
+        const modal = document.getElementById('modal-approval-doc');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      };
+
+      loadApprovals().then(updatePendingBadge);
+    })();
+  </script>
 </body>
 </html>
