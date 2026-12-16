@@ -7050,6 +7050,13 @@
           else if (teamText.includes('PCI') || teamText.includes('INCEND')) discEl.value = 'Protección contra Incendios (PCI)';
           else if (teamText.includes('TOPO') || teamText.includes('CIVIL') || teamText.includes('PAISAJ')) discEl.value = 'Topografía / Civil / Paisajismo';
           else if (teamText.includes('ARQ')) discEl.value = 'Arquitectura (ARQ)';
+
+          const roleStr = String(ua.rol || ua.role || ua.tipo || '').toLowerCase();
+          const isAdminRole = roleStr.includes('super') || roleStr.includes('admin');
+          const hasAssignedTeam = Boolean(window.currentUserTeam || (badgeEl && badgeEl.textContent && badgeEl.textContent.trim()));
+          discEl.disabled = !(isAdminRole && !hasAssignedTeam);
+          discEl.classList.toggle('bg-slate-100', discEl.disabled);
+          discEl.classList.toggle('text-slate-600', discEl.disabled);
         }
 
         // Cargar unidades desde configuración de hallazgos/incidencias si existen
