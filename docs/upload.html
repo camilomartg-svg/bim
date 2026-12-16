@@ -7164,26 +7164,38 @@
           container.innerHTML = '<p class="text-slate-400 italic text-center py-8">No hay publicaciones formales registradas aún.</p>';
           return;
         }
-        container.innerHTML = list.map(item => `
-          <div class="p-4 rounded-xl border ${item.status === 'APROBADO_LIDER' ? 'border-emerald-200 bg-emerald-50/40' : 'border-amber-200 bg-amber-50/40'} space-y-2">
+        container.innerHTML = list.map(item => {
+          const isFinalApproved = item.status === 'APROBADO_LIDER' || item.status === 'APROBADO_PUBLICADO';
+          const statusLabel = item.status === 'APROBADO_PUBLICADO' ? 'APROBADO Y PUBLICADO'
+            : item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO'
+            : item.status === 'PENDIENTE_ADMIN_PROYECTO' ? 'PENDIENTE ADMIN. PROYECTO'
+            : item.status === 'PENDIENTE_LIDER_ENTREGA' ? 'PENDIENTE LÍDER DE ENTREGA'
+            : 'PENDIENTE LÍDER DE EQUIPO';
+          const approveBtnLabel = item.status === 'PENDIENTE_ADMIN_PROYECTO' ? 'Aprobar y Firmar (Admin. Proyecto)'
+            : item.status === 'PENDIENTE_LIDER_ENTREGA' ? 'Aprobar y Firmar (Líder de Entrega)'
+            : 'Aprobar y Firmar (Líder de Equipo)';
+          return `
+          <div class="p-4 rounded-xl border ${isFinalApproved ? 'border-emerald-200 bg-emerald-50/40' : 'border-amber-200 bg-amber-50/40'} space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span class="font-bold text-slate-900">${item.authorName}</span>
                 <span class="text-slate-500 ml-1">(${new Date(item.createdAt).toLocaleString('es-CO')})</span>
+                <span class="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">${item.purpose || 'Compartido'}</span>
               </div>
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${item.status === 'APROBADO_LIDER' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                ${item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO' : 'PENDIENTE LÍDER'}
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${isFinalApproved ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                ${statusLabel}
               </span>
             </div>
             <p class="text-slate-700"><strong>Contenido:</strong> ${item.description}</p>
             ${item.changes ? `<p class="text-amber-800"><strong>Cambios:</strong> ${item.changes}</p>` : ''}
             <div class="text-[11px] text-slate-600"><strong>Archivos (${item.files.length}):</strong> ${item.files.map(f => f.name).join(', ')}</div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
-              ${item.status === 'PENDIENTE_LIDER' ? `<button type="button" onclick="window.approveFormalPublish('${item.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">Aprobar y Firmar (Líder)</button>` : ''}
+              ${!isFinalApproved ? `<button type="button" onclick="window.approveFormalPublish('${item.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">${approveBtnLabel}</button>` : ''}
               <button type="button" onclick="window.openApprovalDoc('${item.id}')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer">Ver Documento / PDF</button>
             </div>
           </div>
-        `).join('');
+        `;
+        }).join('');
       };
 
       window.closeApprovalsListModal = () => {
@@ -7194,29 +7206,8 @@
       window.approveFormalPublish = async (id) => {
         const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
         const email = (ua.username || ua.email || '').toLowerCase().trim();
-        let sigUrl = ua.signatureUrl || ua.signatureDataUrl || '';
-        let sigUid = ua.signatureUid || '';
-        if (!sigUrl) {
-          try {
-            const loc = JSON.parse(localStorage.getItem('nora_user_sig_v1_' + email) || 'null');
-            if (loc) { sigUrl = loc.signatureUrl || loc.signatureDataUrl || ''; sigUid = sigUid || loc.uid || ''; }
-          } catch (e) {}
-        }
-        if (!sigUrl && window.NoraSignature && typeof window.NoraSignature.loadUserIdentity === 'function') {
-          try {
-            const sigRecord = await window.NoraSignature.loadUserIdentity(email);
-            if (sigRecord) { sigUrl = sigRecord.signatureUrl || sigRecord.signatureDataUrl || ''; sigUid = sigUid || sigRecord.uid || ''; }
-          } catch (e) {}
-        }
-        if (!sigUrl && email) {
-          try {
-            const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
-            const r = await fetch(`${apiUrl}?action=getUserIdentityAssets&email=${encodeURIComponent(email)}&t=${Date.now()}`);
-            const j = await r.json();
-            if (j && j.record) { sigUrl = j.record.signatureUrl || j.record.signatureDataUrl || ''; sigUid = sigUid || j.record.uid || ''; }
-          } catch (e) {}
-        }
-        if (!sigUrl) {
+        const sig = await resolveUserSignature(email, ua);
+        if (!sig.signatureUrl) {
           alert('Debes tener tu firma digital registrada en Mi Perfil para aprobar publicaciones.');
           return;
         }
@@ -7225,24 +7216,50 @@
         const item = list.find(x => x.id === id);
         if (!item) return;
 
-        const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
-        const projSlug = new URLSearchParams(location.search).get('project') || '';
-        for (const f of item.files) {
-          if (f.fileId) {
-            try {
-              await fetch(`${apiUrl}?action=changeFileStatus&fileId=${encodeURIComponent(f.fileId)}&jsonId=${encodeURIComponent(f.jsonId || '')}&filename=${encodeURIComponent(f.name)}&newStatus=COMPARTIDO&project=${encodeURIComponent(projSlug)}&changedBy=${encodeURIComponent(ua.name || email)}&changedByEmail=${encodeURIComponent(email)}`, { method: 'POST', mode: 'no-cors' });
-            } catch (e) {}
-          }
-        }
-
-        item.status = 'APROBADO_LIDER';
-        item.leaderApproval = {
+        const approvalStamp = {
           name: ua.name || email,
           email,
           approvedAt: new Date().toISOString(),
-          signatureUrl: sigUrl,
-          uid: sigUid
+          signatureUrl: sig.signatureUrl,
+          signatureUid: sig.signatureUid
         };
+
+        const isPublicado = item.purpose === 'Publicado';
+        let targetStatusToPromote = '';
+
+        if (isPublicado) {
+          if (item.status === 'PENDIENTE_LIDER') {
+            item.leaderApproval = approvalStamp;
+            item.status = 'PENDIENTE_LIDER_ENTREGA';
+          } else if (item.status === 'PENDIENTE_LIDER_ENTREGA') {
+            item.deliveryLeaderApproval = approvalStamp;
+            item.status = 'PENDIENTE_ADMIN_PROYECTO';
+          } else if (item.status === 'PENDIENTE_ADMIN_PROYECTO') {
+            item.projectAdminApproval = approvalStamp;
+            item.status = 'APROBADO_PUBLICADO';
+            targetStatusToPromote = 'PUBLICADO';
+          }
+        } else {
+          item.leaderApproval = approvalStamp;
+          item.status = 'APROBADO_LIDER';
+          targetStatusToPromote = 'COMPARTIDO';
+        }
+
+        if (targetStatusToPromote) {
+          const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+          const projSlug = new URLSearchParams(location.search).get('project') || '';
+          for (const f of item.files) {
+            const toPromote = [f];
+            if (f.companionFrag && f.companionFrag.fileId) toPromote.push(f.companionFrag);
+            for (const pf of toPromote) {
+              if (pf.fileId) {
+                try {
+                  await fetch(`${apiUrl}?action=changeFileStatus&fileId=${encodeURIComponent(pf.fileId)}&jsonId=${encodeURIComponent(pf.jsonId || '')}&filename=${encodeURIComponent(pf.name)}&newStatus=${targetStatusToPromote}&project=${encodeURIComponent(projSlug)}&changedBy=${encodeURIComponent(ua.name || email)}&changedByEmail=${encodeURIComponent(email)}`, { method: 'POST', mode: 'no-cors' });
+                } catch (e) {}
+              }
+            }
+          }
+        }
         await saveApprovals(list);
         window.openApprovalsListModal();
         alert('✅ Publicación aprobada con firma digital y archivos pasados a COMPARTIDO.');
@@ -7316,6 +7333,20 @@
                 ? renderSignatureCard(item.leaderApproval.name, item.leaderApproval.email, leaderSigUrl, leaderSigUid, 'Firmado el ' + new Date(item.leaderApproval.approvedAt).toLocaleString('es-CO'))
                 : '<p class="text-amber-700 italic p-3 rounded-xl border border-amber-200 bg-amber-50/40">Pendiente de aprobación y firma digital del Líder de Equipo.</p>'}
             </div>
+            ${item.purpose === 'Publicado' ? `
+            <div>
+              <h4 class="font-bold uppercase text-slate-500 mb-2">Aprobación Líder de Entrega</h4>
+              ${item.deliveryLeaderApproval
+                ? renderSignatureCard(item.deliveryLeaderApproval.name, item.deliveryLeaderApproval.email, item.deliveryLeaderApproval.signatureUrl, item.deliveryLeaderApproval.signatureUid, 'Firmado el ' + new Date(item.deliveryLeaderApproval.approvedAt).toLocaleString('es-CO'))
+                : '<p class="text-amber-700 italic p-3 rounded-xl border border-amber-200 bg-amber-50/40">Pendiente de aprobación y firma digital del Líder de Entrega.</p>'}
+            </div>
+            <div>
+              <h4 class="font-bold uppercase text-slate-500 mb-2">Aprobación Administrador del Proyecto</h4>
+              ${item.projectAdminApproval
+                ? renderSignatureCard(item.projectAdminApproval.name, item.projectAdminApproval.email, item.projectAdminApproval.signatureUrl, item.projectAdminApproval.signatureUid, 'Firmado el ' + new Date(item.projectAdminApproval.approvedAt).toLocaleString('es-CO'))
+                : '<p class="text-amber-700 italic p-3 rounded-xl border border-amber-200 bg-amber-50/40">Pendiente de aprobación y firma digital del Administrador del Proyecto.</p>'}
+            </div>
+            ` : ''}
           </div>
         `;
         const modal = document.getElementById('modal-approval-doc');
