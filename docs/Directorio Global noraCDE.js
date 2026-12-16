@@ -942,7 +942,10 @@ function syncCompanySubfolderAndProjects_(rootFolder, emp, configData, mergeFrom
 
     const projStr = JSON.stringify(proj, null, 2) + '\n';
     if (existingFile) {
-      existingFile.setContent(projStr);
+      const prevStr = existingDriveProj ? (JSON.stringify(existingDriveProj, null, 2) + '\n') : '';
+      if (prevStr !== projStr) {
+        existingFile.setContent(projStr);
+      }
     } else {
       const created = projectFolder.createFile('proyecto.json', projStr, MimeType.PLAIN_TEXT);
       try { created.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
