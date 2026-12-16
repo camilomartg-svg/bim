@@ -6662,34 +6662,139 @@
 
   <!-- Modal 1: Formulario de Publicación Formal -->
   <div id="modal-formal-publish" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-    <div class="w-full max-w-2xl bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700 overflow-hidden flex flex-col max-h-[90vh]">
+    <div class="w-full max-w-3xl bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700 overflow-hidden flex flex-col max-h-[92vh]">
       <div class="px-6 py-4 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between">
         <div>
-          <h3 class="text-base font-bold text-slate-900 dark:text-white">Publicación Formal a Compartido</h3>
-          <p class="text-xs text-slate-500">Selecciona uno o varios elementos para el paquete. El Líder de Equipo deberá aprobar con su firma digital.</p>
+          <h3 class="text-base font-bold text-slate-900 dark:text-white">Publicación Formal</h3>
+          <p class="text-xs text-slate-500">Completa los metadatos del paquete. El Líder de Equipo deberá aprobar con su firma digital.</p>
         </div>
         <button type="button" onclick="window.closeFormalPublishModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
-      <form id="form-formal-publish" onsubmit="event.preventDefault(); window.submitFormalPublish();" class="p-6 overflow-y-auto space-y-4 flex-1">
-        <div>
-          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Documentos, planos y/o modelos en el paquete *</label>
-          <div id="fp-files-list" class="max-h-44 overflow-y-auto border border-slate-200 dark:border-zinc-700 rounded-xl p-2 space-y-1 bg-slate-50 dark:bg-zinc-800/40 text-xs"></div>
+      <form id="form-formal-publish" onsubmit="event.preventDefault(); window.submitFormalPublish();" class="p-6 overflow-y-auto space-y-5 flex-1 text-xs">
+        <!-- 1. Identificación del envío y metadatos generales -->
+        <div class="space-y-3 p-4 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50/60 dark:bg-zinc-800/30">
+          <h4 class="text-[11px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">1. Identificación del envío y metadatos generales</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">ID de transmisión / Paquete</label>
+              <input id="fp-transmittal-id" type="text" required class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 font-mono font-bold" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Fecha de publicación (Automática)</label>
+              <input id="fp-date" type="text" readonly class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800/60 px-3 py-1.5 text-slate-600" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Responsable de la entrega</label>
+              <input id="fp-author" type="text" readonly class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800/60 px-3 py-1.5 text-slate-600" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Empresa / Consultor / Origen</label>
+              <input id="fp-company" type="text" readonly class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800/60 px-3 py-1.5 text-slate-600" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Especialidad / Disciplina *</label>
+              <select id="fp-discipline" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 font-semibold">
+                <option value="Arquitectura (ARQ)">Arquitectura (ARQ)</option>
+                <option value="Estructura (EST)">Estructura (EST)</option>
+                <option value="Instalaciones Hidrosanitarias (IHS / MEP)">Instalaciones Hidrosanitarias (IHS / MEP)</option>
+                <option value="Instalaciones Eléctricas (IEL)">Instalaciones Eléctricas (IEL)</option>
+                <option value="Climatización / HVAC (MEC)">Climatización / HVAC (MEC)</option>
+                <option value="Protección contra Incendios (PCI)">Protección contra Incendios (PCI)</option>
+                <option value="Topografía / Civil / Paisajismo">Topografía / Civil / Paisajismo</option>
+                <option value="Coordinación BIM / Otra">Coordinación BIM / Otra</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Unidad estructural / Sector / Nivel</label>
+              <select id="fp-unit" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5">
+                <option value="">Cargando unidades...</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Fase o etapa del proyecto *</label>
+              <select id="fp-phase" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 font-semibold">
+                <option value="Esquema básico">Esquema básico</option>
+                <option value="Anteproyecto">Anteproyecto</option>
+                <option value="Diseño detallado">Diseño detallado</option>
+                <option value="Construcción">Construcción</option>
+                <option value="As-Built">As-Built</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Propósito de la publicación / Estado *</label>
+              <select id="fp-purpose" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 font-semibold">
+                <option value="Compartido">Compartido</option>
+                <option value="Publicado">Publicado</option>
+              </select>
+            </div>
+          </div>
         </div>
-        <div>
-          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Tipo de entrega *</label>
-          <select id="fp-type" onchange="document.getElementById('fp-changes-box').classList.toggle('hidden', this.value !== 'CAMBIO')" class="w-full rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs font-semibold">
-            <option value="EMISION_INICIAL">Primera entrega / Emisión inicial</option>
-            <option value="CAMBIO">Cambio o actualización de modelo / plano</option>
-          </select>
+
+        <!-- 2. Información del modelo (o paquete de modelos) -->
+        <div class="space-y-3 p-4 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50/60 dark:bg-zinc-800/30">
+          <h4 class="text-[11px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">2. Información del modelo (o paquete de modelos)</h4>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">Nombre del archivo(s) en el paquete *</label>
+            <div id="fp-files-list" class="max-h-36 overflow-y-auto border border-slate-200 dark:border-zinc-700 rounded-xl p-2 space-y-1 bg-white dark:bg-zinc-900 text-xs"></div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Versión / Revisión</label>
+              <input id="fp-revision" type="text" readonly class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800/60 px-3 py-1.5 font-mono font-bold text-slate-700" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Software nativo y versión *</label>
+              <select id="fp-software" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 font-semibold">
+                <option value="Revit 2025">Revit 2025</option>
+                <option value="Revit 2026">Revit 2026</option>
+                <option value="Revit 2027">Revit 2027</option>
+                <option value="AutoCAD">AutoCAD</option>
+                <option value="Civil 3D">Civil 3D</option>
+                <option value="Archicad">Archicad</option>
+                <option value="Navisworks">Navisworks</option>
+                <option value="Tekla Structures">Tekla Structures</option>
+                <option value="Otro">Otro</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Formatos publicados</label>
+              <input id="fp-formats" type="text" readonly class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800/60 px-3 py-1.5 font-mono text-slate-600" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Sistema de coordenadas / Georreferenciación *</label>
+              <select id="fp-georef" onchange="document.getElementById('fp-origin-box').classList.toggle('hidden', this.value !== 'Sí')" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 font-semibold">
+                <option value="Sí">Sí</option>
+                <option value="No">No</option>
+              </select>
+            </div>
+            <div id="fp-origin-box">
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">Punto de origen (si aplica)</label>
+              <input id="fp-origin-point" type="text" placeholder="Ej. Origen compartido / MAGNA-SIRGAS" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5" />
+            </div>
+          </div>
         </div>
-        <div>
-          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Descripción del contenido de la información *</label>
-          <textarea id="fp-description" required rows="3" placeholder="Describe qué contiene esta publicación..." class="w-full rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs"></textarea>
+
+        <!-- 3. Descripción de cambios generales -->
+        <div class="space-y-3 p-4 rounded-xl border border-slate-200 dark:border-zinc-700 bg-slate-50/60 dark:bg-zinc-800/30">
+          <h4 class="text-[11px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">3. Descripción de cambios generales</h4>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">Tipo de entrega *</label>
+            <select id="fp-type" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 font-semibold">
+              <option value="Primera emisión">Primera emisión</option>
+              <option value="Actualización por coordinación interdisciplinaria">Actualización por coordinación interdisciplinaria</option>
+              <option value="Respuesta a comentarios / RFI / Solicitud de cambio">Respuesta a comentarios / RFI / Solicitud de cambio</option>
+              <option value="Corrección de errores / Ajustes de calidad">Corrección de errores / Ajustes de calidad</option>
+              <option value="Emisión para construcción / As-Built">Emisión para construcción / As-Built</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">Resumen general de cambios *</label>
+            <textarea id="fp-description" required rows="3" placeholder="Explicación clara de qué cambió en esta versión respecto a la anterior..." class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2"></textarea>
+          </div>
         </div>
-        <div id="fp-changes-box" class="hidden">
-          <label class="block text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">Detalle de los cambios realizados *</label>
-          <textarea id="fp-changes" rows="3" placeholder="Especifica qué cambió respecto a la versión anterior..." class="w-full rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-zinc-800 px-3 py-2 text-xs"></textarea>
-        </div>
+
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
           <button type="button" onclick="window.closeFormalPublishModal()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
           <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow">Enviar a Aprobación del Líder</button>
@@ -6768,7 +6873,84 @@
         badge.classList.toggle('hidden', count === 0);
       };
 
-      window.openFormalPublishModal = (preselectFile) => {
+      const resolveUserSignature = async (email, uaObj) => {
+        const cleanEmail = String(email || '').toLowerCase().trim();
+        const ua = uaObj || {};
+        let sigUrl = (ua.username || ua.email || '').toLowerCase().trim() === cleanEmail ? (ua.signatureUrl || ua.signatureDataUrl || '') : '';
+        let sigUid = (ua.username || ua.email || '').toLowerCase().trim() === cleanEmail ? (ua.signatureUid || ua.firmaUid || '') : '';
+        if ((!sigUrl || !sigUid) && cleanEmail) {
+          try {
+            const loc = JSON.parse(localStorage.getItem('nora_user_sig_v1_' + cleanEmail) || 'null');
+            if (loc) {
+              sigUrl = sigUrl || loc.signatureUrl || loc.signatureDataUrl || '';
+              sigUid = sigUid || loc.signatureUid || loc.firmaUid || '';
+            }
+          } catch (e) {}
+        }
+        if ((!sigUrl || !sigUid) && window.NoraSignature && typeof window.NoraSignature.loadUserIdentity === 'function' && cleanEmail) {
+          try {
+            const rec = await window.NoraSignature.loadUserIdentity(cleanEmail);
+            if (rec) {
+              sigUrl = sigUrl || rec.signatureUrl || rec.signatureDataUrl || '';
+              sigUid = sigUid || rec.signatureUid || rec.firmaUid || '';
+            }
+          } catch (e) {}
+        }
+        if ((!sigUrl || !sigUid) && cleanEmail) {
+          try {
+            const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+            const r = await fetch(`${apiUrl}?action=getUserIdentityAssets&email=${encodeURIComponent(cleanEmail)}&t=${Date.now()}`);
+            const j = await r.json();
+            if (j && j.record) {
+              sigUrl = sigUrl || j.record.signatureUrl || j.record.signatureDataUrl || '';
+              sigUid = sigUid || j.record.signatureUid || j.record.firmaUid || '';
+            }
+          } catch (e) {}
+        }
+        if (!sigUid && cleanEmail) {
+          let hash = 0;
+          for (let i = 0; i < cleanEmail.length; i++) hash = ((hash << 5) - hash + cleanEmail.charCodeAt(i)) | 0;
+          const hex = Math.abs(hash).toString(16).toUpperCase().padStart(8, '0');
+          sigUid = `NORA-${hex.slice(0, 4)}-${hex.slice(4, 8)}-0001`;
+        }
+        return { signatureUrl: sigUrl, signatureUid: sigUid };
+      };
+
+      const renderSignatureCard = (name, email, sigUrl, sigUid, timestampLabel) => {
+        const uidText = sigUid || 'NORA-SIN-CODIGO';
+        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=${encodeURIComponent(uidText)}`;
+        return `
+          <div class="flex items-stretch gap-3 p-3 rounded-xl border border-slate-200 bg-white">
+            <div class="flex flex-col items-center justify-center shrink-0 bg-white border border-slate-200 rounded-lg p-1.5">
+              <img src="${qrUrl}" alt="QR ${uidText}" class="w-16 h-16 object-contain" />
+              <span class="mt-1 text-[9px] font-mono text-slate-500 tracking-tight">${uidText}</span>
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col justify-between">
+              <div class="h-14 flex items-center justify-center border border-slate-200 rounded-lg bg-slate-50/50 px-2 overflow-hidden">
+                ${sigUrl ? `<img src="${sigUrl}" alt="Firma ${name}" class="max-h-12 object-contain" />` : '<span class="text-[10px] text-slate-400">Sin firma registrada</span>'}
+              </div>
+              <div class="border-t border-slate-200 mt-2 pt-1.5">
+                <div class="font-bold text-slate-900 truncate">${name || 'Usuario'}</div>
+                <div class="text-[11px] text-slate-500 truncate">${email || ''}</div>
+                ${timestampLabel ? `<div class="text-[10px] text-slate-400 mt-0.5">${timestampLabel}</div>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      };
+
+      const updateFpFormats = () => {
+        const fmtEl = document.getElementById('fp-formats');
+        if (!fmtEl) return;
+        const checked = Array.from(document.querySelectorAll('input[name="fp-file"]:checked')).map(cb => window._fpCandidateFiles[Number(cb.value)]).filter(Boolean);
+        const exts = Array.from(new Set(checked.map(f => {
+          const m = String(f.name || '').match(/(\.[a-z0-9]+)$/i);
+          return m ? m[1].toLowerCase() : '';
+        }).filter(Boolean)));
+        fmtEl.value = exts.length ? exts.join(', ') : '—';
+      };
+
+      window.openFormalPublishModal = async (preselectFile) => {
         const modal = document.getElementById('modal-formal-publish');
         const listEl = document.getElementById('fp-files-list');
         if (!modal || !listEl) return;
@@ -6794,14 +6976,52 @@
           listEl.innerHTML = files.map((f, idx) => {
             const isPre = preId ? (f.fileId === preId || f.name === preId) : (idx === 0);
             return `
-            <label class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-white dark:hover:bg-zinc-700/50 cursor-pointer">
+            <label class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-700/50 cursor-pointer">
               <input type="checkbox" name="fp-file" value="${idx}" class="rounded text-blue-600" ${isPre ? 'checked' : ''} />
               <span class="font-semibold text-slate-800 dark:text-slate-200 truncate">${f.name}</span>
               <span class="ml-auto text-[10px] font-mono text-slate-400">${f.version || 'v1.0'}</span>
             </label>`;
           }).join('');
+          listEl.querySelectorAll('input[name="fp-file"]').forEach(cb => cb.addEventListener('change', updateFpFormats));
         }
         window._fpCandidateFiles = files;
+        updateFpFormats();
+
+        const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+        const params = new URLSearchParams(location.search);
+        const list = await loadApprovals();
+        const nextNum = list.length + 1;
+        const year = new Date().getFullYear();
+
+        const trnEl = document.getElementById('fp-transmittal-id');
+        if (trnEl) trnEl.value = `TRN-${year}-${String(nextNum).padStart(3, '0')}`;
+        const dateEl = document.getElementById('fp-date');
+        if (dateEl) dateEl.value = new Date().toLocaleString('es-CO');
+        const authEl = document.getElementById('fp-author');
+        if (authEl) authEl.value = `${ua.name || ua.username || 'Usuario'}${ua.cargo ? ' — ' + ua.cargo : ''} (${ua.username || ua.email || ''})`;
+        const compEl = document.getElementById('fp-company');
+        if (compEl) compEl.value = ua.empresa || ua.companyName || params.get('empresa') || 'Empresa';
+        const revEl = document.getElementById('fp-revision');
+        if (revEl) revEl.value = `Rev. ${String(nextNum).padStart(2, '0')}`;
+
+        // Cargar unidades desde configuración de hallazgos/incidencias si existen
+        const unitEl = document.getElementById('fp-unit');
+        if (unitEl) {
+          unitEl.innerHTML = '<option value="">No configurado (opcional)</option>';
+          try {
+            const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+            const empParam = params.get('empresa') || ua.empresa || '';
+            const projParam = params.get('project') || params.get('driveFolderName') || '';
+            if (empParam && projParam) {
+              const r = await fetch(`${apiUrl}?action=getIncidentsLocations&empresa=${encodeURIComponent(empParam)}&proyecto=${encodeURIComponent(projParam)}&t=${Date.now()}`);
+              const j = await r.json();
+              if (j && Array.isArray(j.units) && j.units.length > 0) {
+                unitEl.innerHTML = '<option value="">General / Todas las unidades</option>' + j.units.map(u => `<option value="${u.name}">${u.name}</option>`).join('');
+              }
+            }
+          } catch (e) {}
+        }
+
         modal.classList.remove('hidden');
         modal.classList.add('flex');
       };
@@ -6814,39 +7034,45 @@
       window.submitFormalPublish = async () => {
         const checked = Array.from(document.querySelectorAll('input[name="fp-file"]:checked')).map(cb => window._fpCandidateFiles[Number(cb.value)]).filter(Boolean);
         if (checked.length === 0) { alert('Selecciona al menos un documento, plano o modelo.'); return; }
+        const transmittalId = (document.getElementById('fp-transmittal-id').value || '').trim();
+        const discipline = document.getElementById('fp-discipline').value;
+        const unit = document.getElementById('fp-unit').value;
+        const phase = document.getElementById('fp-phase').value;
+        const purpose = document.getElementById('fp-purpose').value;
+        const revision = document.getElementById('fp-revision').value;
+        const software = document.getElementById('fp-software').value;
+        const formats = document.getElementById('fp-formats').value;
+        const georef = document.getElementById('fp-georef').value;
+        const originPoint = (document.getElementById('fp-origin-point').value || '').trim();
         const type = document.getElementById('fp-type').value;
         const description = document.getElementById('fp-description').value.trim();
-        const changes = document.getElementById('fp-changes').value.trim();
-        if (!description) { alert('Especifica el contenido de la información.'); return; }
-        if (type === 'CAMBIO' && !changes) { alert('Especifica los cambios realizados.'); return; }
+        if (!description) { alert('Especifica el resumen general de cambios.'); return; }
 
         const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
         const authorEmail = (ua.username || ua.email || '').toLowerCase().trim();
-        let authorSigUrl = ua.signatureUrl || ua.signatureDataUrl || '';
-        if (!authorSigUrl) {
-          try {
-            const loc = JSON.parse(localStorage.getItem('nora_user_sig_v1_' + authorEmail) || 'null');
-            if (loc) authorSigUrl = loc.signatureUrl || loc.signatureDataUrl || '';
-          } catch (e) {}
-        }
-        if (!authorSigUrl && authorEmail) {
-          try {
-            const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
-            const r = await fetch(`${apiUrl}?action=getUserIdentityAssets&email=${encodeURIComponent(authorEmail)}&t=${Date.now()}`);
-            const j = await r.json();
-            if (j && j.record) authorSigUrl = j.record.signatureUrl || j.record.signatureDataUrl || '';
-          } catch (e) {}
-        }
+        const sig = await resolveUserSignature(authorEmail, ua);
         const list = await loadApprovals();
         list.unshift({
           id: 'pub-' + Date.now(),
+          transmittalId: transmittalId || `TRN-${new Date().getFullYear()}-${String(list.length + 1).padStart(3, '0')}`,
           createdAt: new Date().toISOString(),
           authorName: ua.name || ua.username || 'Usuario',
+          authorRole: ua.cargo || '',
           authorEmail: authorEmail,
-          authorSignatureUrl: authorSigUrl,
+          companyName: document.getElementById('fp-company').value || ua.empresa || '',
+          authorSignatureUrl: sig.signatureUrl,
+          authorSignatureUid: sig.signatureUid,
+          discipline,
+          unit,
+          phase,
+          purpose,
+          revision,
+          software,
+          formats,
+          georef,
+          originPoint,
           type,
           description,
-          changes,
           files: checked.map(f => ({ name: f.name, fileId: f.fileId || '', jsonId: f.jsonId || '', version: f.version || 'v1.0' })),
           status: 'PENDIENTE_LIDER',
           leaderApproval: null
@@ -6960,23 +7186,50 @@
         if (!item) return;
         const params = new URLSearchParams(location.search);
         const projName = params.get('driveFolderName') || params.get('project') || 'Proyecto';
+
+        // Resolver firmas faltantes en registros anteriores o actuales
+        let authorSigUrl = item.authorSignatureUrl || '';
+        let authorSigUid = item.authorSignatureUid || '';
+        if (!authorSigUrl || !authorSigUid) {
+          const resolvedAuthor = await resolveUserSignature(item.authorEmail, null);
+          authorSigUrl = authorSigUrl || resolvedAuthor.signatureUrl;
+          authorSigUid = authorSigUid || resolvedAuthor.signatureUid;
+        }
+
+        let leaderSigUrl = item.leaderApproval ? (item.leaderApproval.signatureUrl || '') : '';
+        let leaderSigUid = item.leaderApproval ? (item.leaderApproval.signatureUid || '') : '';
+        if (item.leaderApproval && (!leaderSigUrl || !leaderSigUid)) {
+          const resolvedLeader = await resolveUserSignature(item.leaderApproval.email, null);
+          leaderSigUrl = leaderSigUrl || resolvedLeader.signatureUrl;
+          leaderSigUid = leaderSigUid || resolvedLeader.signatureUid;
+        }
+
         const body = document.getElementById('approval-doc-body');
         body.innerHTML = `
           <div class="border-b-2 border-slate-900 pb-3 flex justify-between items-end">
             <div>
-              <h2 class="text-lg font-black uppercase">Acta de Publicación Formal — Compartido</h2>
+              <h2 class="text-lg font-black uppercase">Acta de Publicación Formal — ${item.purpose || 'Compartido'}</h2>
               <p class="text-slate-500">${projName}</p>
             </div>
-            <div class="text-right font-mono text-[11px]">ID: ${item.id}</div>
+            <div class="text-right font-mono text-[11px]">
+              <div class="font-bold">${item.transmittalId || item.id}</div>
+              <div class="text-slate-400">${item.revision || 'Rev. 01'}</div>
+            </div>
           </div>
-          <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <div><strong>Solicitante:</strong> ${item.authorName} (${item.authorEmail})</div>
+          <div class="grid grid-cols-2 gap-2.5 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
+            <div><strong>Responsable:</strong> ${item.authorName}${item.authorRole ? ' (' + item.authorRole + ')' : ''} — ${item.authorEmail}</div>
             <div><strong>Fecha:</strong> ${new Date(item.createdAt).toLocaleString('es-CO')}</div>
-            <div><strong>Tipo:</strong> ${item.type === 'CAMBIO' ? 'Cambio o actualización' : 'Emisión inicial'}</div>
+            <div><strong>Empresa / Origen:</strong> ${item.companyName || '—'}</div>
+            <div><strong>Especialidad:</strong> ${item.discipline || '—'}</div>
+            <div><strong>Unidad / Sector / Nivel:</strong> ${item.unit || 'General'}</div>
+            <div><strong>Fase / Etapa:</strong> ${item.phase || '—'}</div>
+            <div><strong>Software nativo:</strong> ${item.software || '—'}</div>
+            <div><strong>Formatos:</strong> ${item.formats || '—'}</div>
+            <div><strong>Georreferenciación:</strong> ${item.georef || '—'}${item.originPoint ? ' (' + item.originPoint + ')' : ''}</div>
             <div><strong>Estado:</strong> ${item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO' : 'PENDIENTE LÍDER'}</div>
           </div>
           <div>
-            <h4 class="font-bold uppercase text-slate-500 mb-1">Descripción del contenido</h4>
+            <h4 class="font-bold uppercase text-slate-500 mb-1">Tipo de entrega: ${item.type === 'CAMBIO' ? 'Cambio o actualización' : (item.type || 'Primera emisión')}</h4>
             <p class="p-3 rounded-xl border border-slate-200 bg-white">${item.description}</p>
           </div>
           ${item.changes ? `<div><h4 class="font-bold uppercase text-amber-700 mb-1">Cambios realizados</h4><p class="p-3 rounded-xl border border-amber-200 bg-amber-50/40">${item.changes}</p></div>` : ''}
@@ -6987,27 +7240,13 @@
           <div class="border-t border-slate-200 pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <h4 class="font-bold uppercase text-slate-500 mb-2">Firma del Solicitante</h4>
-              <div class="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
-                ${item.authorSignatureUrl ? `<img src="${item.authorSignatureUrl}" alt="Firma Solicitante" class="h-14 object-contain bg-white p-1 rounded border" />` : '<div class="h-14 w-24 flex items-center justify-center text-[10px] text-slate-400 bg-white rounded border">Sin firma</div>'}
-                <div class="min-w-0">
-                  <div class="font-bold truncate">${item.authorName}</div>
-                  <div class="text-slate-500 truncate">${item.authorEmail}</div>
-                  <div class="text-[10px] text-slate-400">Solicitado el ${new Date(item.createdAt).toLocaleString('es-CO')}</div>
-                </div>
-              </div>
+              ${renderSignatureCard(item.authorName, item.authorEmail, authorSigUrl, authorSigUid, 'Solicitado el ' + new Date(item.createdAt).toLocaleString('es-CO'))}
             </div>
             <div>
               <h4 class="font-bold uppercase text-slate-500 mb-2">Aprobación Líder de Equipo</h4>
-              ${item.leaderApproval ? `
-                <div class="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
-                  <img src="${item.leaderApproval.signatureUrl}" alt="Firma Líder" class="h-14 object-contain bg-white p-1 rounded border" />
-                  <div class="min-w-0">
-                    <div class="font-bold truncate">${item.leaderApproval.name}</div>
-                    <div class="text-slate-500 truncate">${item.leaderApproval.email}</div>
-                    <div class="text-[10px] text-slate-400">Firmado el ${new Date(item.leaderApproval.approvedAt).toLocaleString('es-CO')}</div>
-                  </div>
-                </div>
-              ` : '<p class="text-amber-700 italic p-3 rounded-xl border border-amber-200 bg-amber-50/40">Pendiente de aprobación y firma digital del Líder de Equipo.</p>'}
+              ${item.leaderApproval
+                ? renderSignatureCard(item.leaderApproval.name, item.leaderApproval.email, leaderSigUrl, leaderSigUid, 'Firmado el ' + new Date(item.leaderApproval.approvedAt).toLocaleString('es-CO'))
+                : '<p class="text-amber-700 italic p-3 rounded-xl border border-amber-200 bg-amber-50/40">Pendiente de aprobación y firma digital del Líder de Equipo.</p>'}
             </div>
           </div>
         `;
