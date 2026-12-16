@@ -7369,19 +7369,23 @@
         await window.openApprovalDoc(approved.id);
       };
 
-      // Interceptar cualquier clic en el botón COMPARTIDO antes de que ejecute promoteFile
+      // Interceptar cualquier clic en el botón COMPARTIDO o PUBLICADO antes de que ejecute promoteFile
       document.addEventListener('click', function(ev) {
-        const btn = ev.target && ev.target.closest && ev.target.closest('button[onclick*="promoteFile"][onclick*="COMPARTIDO"]');
+        const btn = ev.target && ev.target.closest && ev.target.closest('button[onclick*="promoteFile"][onclick*="COMPARTIDO"], button[onclick*="promoteFile"][onclick*="PUBLICADO"]');
         if (!btn) return;
         ev.preventDefault();
         ev.stopPropagation();
         const attr = btn.getAttribute('onclick') || '';
+        const isPub = attr.includes('PUBLICADO');
         const m = attr.match(/promoteFile\([^,]+,\s*'([^']+)'/);
         let fileObj = null;
         if (m && m[1]) {
           try { fileObj = JSON.parse(decodeURIComponent(m[1])); } catch (e) {}
         }
-        window.openFormalPublishModal(fileObj);
+        window.openFormalPublishModal(fileObj).then(() => {
+          const purposeEl = document.getElementById('fp-purpose');
+          if (purposeEl) purposeEl.value = isPub ? 'Publicado' : 'Compartido';
+        });
       }, true);
 
       loadApprovals().then(list => {
