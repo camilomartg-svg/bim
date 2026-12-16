@@ -1882,10 +1882,15 @@
     const deliveryMatrixRows = deliveryTeams.map(dt => {
       const leadMeta = getUserMetadata(dt.leadEmail);
       const members = (dt.members || []).filter(m => (m || '').toLowerCase().trim() !== (dt.leadEmail || '').toLowerCase().trim());
-      const membersHtml = members.map(email => {
+      const taskTeamEmails = new Set();
+      (dt.taskTeams || []).forEach(tt => {
+        (tt.members || []).forEach(em => taskTeamEmails.add(String(em || '').toLowerCase().trim()));
+      });
+      const unassignedMembers = members.filter(email => !taskTeamEmails.has(String(email || '').toLowerCase().trim()));
+      const membersHtml = unassignedMembers.map(email => {
         const meta = getUserMetadata(email);
         return `<div class="flex items-center gap-2 py-1.5 px-2.5 rounded-lg bg-white/70 dark:bg-slate-800 text-[11px]"><span class="h-5 w-5 rounded-md bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 flex items-center justify-center font-bold text-[9px] shrink-0">C</span><div class="min-w-0"><div class="font-bold text-slate-800 dark:text-slate-200 truncate">${escapeHtml(meta.name || email)}</div><div class="text-slate-400 font-mono text-[9px] truncate">${escapeHtml(email)}</div></div></div>`;
-      }).join('') || '<div class="text-[10px] text-slate-400 italic py-1">Sin otros miembros asignados</div>';
+      }).join('');
       const tasksHtml = (dt.taskTeams || []).map(tt => {
         const ttMembers = Array.isArray(tt.members) ? tt.members : [];
         const ttMembersHtml = ttMembers.map(email => {
@@ -1918,10 +1923,15 @@
             <div class="font-bold text-slate-800 dark:text-slate-200 mt-0.5">${escapeHtml(leadMeta.name || 'Sin líder')}</div>
             <div class="text-[9px] text-slate-400 font-mono truncate">${escapeHtml(leadMeta.email || '')}</div>
           </div>
+          ${membersHtml ? `
+          <div>
+            <div class="text-[9px] font-black uppercase tracking-wider text-purple-600 dark:text-purple-400 mb-1.5">Miembros (C) sin subdivisión</div>
+            <div class="space-y-1 max-h-[140px] overflow-y-auto pr-1">${membersHtml}</div>
+          </div>` : (!tasksHtml ? `
           <div>
             <div class="text-[9px] font-black uppercase tracking-wider text-purple-600 dark:text-purple-400 mb-1.5">Miembros (C)</div>
-            <div class="space-y-1 max-h-[140px] overflow-y-auto pr-1">${membersHtml}</div>
-          </div>
+            <div class="text-[10px] text-slate-400 italic py-1">Sin otros miembros asignados</div>
+          </div>` : '')}
           ${tasksHtml ? `
             <div class="border-t border-slate-100 dark:border-slate-800/60 pt-2.5">
               <div class="text-[9px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-1.5">Equipos de Tarea (3) — Subdivisiones</div>
