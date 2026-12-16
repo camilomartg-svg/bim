@@ -6239,9 +6239,12 @@
           const fileIdsToDelete = [f.fileId, f.pairedFragId, f.jsonId].filter(id => id && id !== f.originalFileId);
           if (fileIdsToDelete.length > 0) {
             try {
+              const delCtrl = new AbortController();
+              const delTimer = setTimeout(() => delCtrl.abort(), 12000);
               await fetch(scriptUrl, {
                 method: 'POST',
                 mode: 'cors',
+                signal: delCtrl.signal,
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify({
                   action: 'deleteFiles',
@@ -6252,6 +6255,7 @@
                   filename: f.name
                 })
               });
+              clearTimeout(delTimer);
             } catch (delErr) {
               console.warn('Error al eliminar archivo físico de estado:', delErr);
             }
@@ -6767,7 +6771,21 @@
         const modal = document.getElementById('modal-formal-publish');
         const listEl = document.getElementById('fp-files-list');
         if (!modal || !listEl) return;
-        const files = (window.allProjectFiles || window.projectFiles || []).filter(f => !f.status || f.status === 'EN_PROGRESO');
+        let files = (window.allProjectFiles || window.projectFiles || []).filter(f => !f.status || f.status === 'EN_PROGRESO');
+        if (files.length === 0) {
+          const seen = new Set();
+          document.querySelectorAll('button[onclick*="promoteFile"][onclick*="COMPARTIDO"]').forEach(btn => {
+            const attr = btn.getAttribute('onclick') || '';
+            const m = attr.match(/promoteFile\([^,]+,\s*'([^']+)'/);
+            if (m && m[1]) {
+              try {
+                const obj = JSON.parse(decodeURIComponent(m[1]));
+                const k = obj.fileId || obj.name;
+                if (k && !seen.has(k)) { seen.add(k); files.push(obj); }
+              } catch (e) {}
+            }
+          });
+        }
         const preId = preselectFile && (preselectFile.fileId || preselectFile.name);
         if (files.length === 0) {
           listEl.innerHTML = '<div class="p-3 text-slate-400 italic">No hay archivos en En Progreso para publicar.</div>';
@@ -6950,19 +6968,20 @@
         modal.classList.add('flex');
       };
 
-      // Interceptar promoteFile cuando pasa a COMPARTIDO para exigir el formulario formal
-      const origPromote = window.promoteFile;
-      if (typeof origPromote === 'function') {
-        window.promoteFile = function(btn, fileDataStr, targetStatus) {
-          if (targetStatus === 'COMPARTIDO') {
-            let fileObj = null;
-            try { fileObj = JSON.parse(decodeURIComponent(fileDataStr)); } catch (e) {}
-            window.openFormalPublishModal(fileObj);
-            return;
-          }
-          return origPromote.apply(this, arguments);
-        };
-      }
+      // Interceptar cualquier clic en el botón COMPARTIDO antes de que ejecute promoteFile
+      document.addEventListener('click', function(ev) {
+        const btn = ev.target && ev.target.closest && ev.target.closest('button[onclick*="promoteFile"][onclick*="COMPARTIDO"]');
+        if (!btn) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const attr = btn.getAttribute('onclick') || '';
+        const m = attr.match(/promoteFile\([^,]+,\s*'([^']+)'/);
+        let fileObj = null;
+        if (m && m[1]) {
+          try { fileObj = JSON.parse(decodeURIComponent(m[1])); } catch (e) {}
+        }
+        window.openFormalPublishModal(fileObj);
+      }, true);
 
       loadApprovals().then(updatePendingBadge);
     })();
