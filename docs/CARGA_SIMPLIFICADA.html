@@ -2378,28 +2378,7 @@
       </div>
     </div>
   </div>
-  <!-- SISTEMA DE APROBACIONES FORMALES A COMPARTIDO (ISO 19650) -->
-  <style>
-    @media print {
-      body > *:not(#modal-approval-doc) { display: none !important; }
-      #modal-approval-doc { position: static !important; background: #fff !important; padding: 0 !important; display: block !important; }
-      #modal-approval-doc .no-print { display: none !important; }
-      #approval-doc-sheet { box-shadow: none !important; border: none !important; max-width: 100% !important; }
-    }
-  </style>
-
-  <!-- Barra flotante de Publicación Formal y Aprobaciones -->
-  <div id="nora-approvals-bar" class="fixed bottom-5 right-5 z-40 flex items-center gap-2">
-    <button type="button" onclick="window.openFormalPublishModal()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-lg transition-all cursor-pointer">
-      <span class="material-symbols-outlined text-sm">publish</span>
-      <span>Publicación Formal a Compartido</span>
-    </button>
-    <button type="button" onclick="window.openApprovalsListModal()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-bold shadow-lg transition-all cursor-pointer">
-      <span class="material-symbols-outlined text-sm">verified</span>
-      <span>Aprobaciones</span>
-      <span id="nora-approvals-pending-badge" class="hidden px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900 text-[10px] font-black">0</span>
-    </button>
-  </div>
+</body>
 
   <!-- Modal 1: Formulario de Publicación Formal -->
   <div id="modal-formal-publish" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
