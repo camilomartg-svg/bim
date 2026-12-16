@@ -1886,7 +1886,24 @@
         const meta = getUserMetadata(email);
         return `<div class="flex items-center gap-2 py-1.5 px-2.5 rounded-lg bg-white/70 dark:bg-slate-800 text-[11px]"><span class="h-5 w-5 rounded-md bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 flex items-center justify-center font-bold text-[9px] shrink-0">C</span><div class="min-w-0"><div class="font-bold text-slate-800 dark:text-slate-200 truncate">${escapeHtml(meta.name || email)}</div><div class="text-slate-400 font-mono text-[9px] truncate">${escapeHtml(email)}</div></div></div>`;
       }).join('') || '<div class="text-[10px] text-slate-400 italic py-1">Sin otros miembros asignados</div>';
-      const tasksHtml = (dt.taskTeams || []).map(tt => `<span class="inline-flex items-center gap-1 py-1 px-2 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-[10px] font-medium border border-emerald-100 dark:border-emerald-900/40"><span class="material-symbols-outlined text-[12px]">task_alt</span>${escapeHtml(tt.name)}</span>`).join('');
+      const tasksHtml = (dt.taskTeams || []).map(tt => {
+        const ttMembers = Array.isArray(tt.members) ? tt.members : [];
+        const ttMembersHtml = ttMembers.map(email => {
+          const meta = getUserMetadata(email);
+          return `<div class="flex items-center gap-2 py-1 px-2 rounded-lg bg-white/80 dark:bg-slate-800/80 text-[10px]"><span class="h-4 w-4 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center font-bold text-[8px] shrink-0">3</span><div class="min-w-0"><div class="font-bold text-slate-800 dark:text-slate-200 truncate">${escapeHtml(meta.name || email)}</div><div class="text-slate-400 font-mono text-[8px] truncate">${escapeHtml(email)}</div></div></div>`;
+        }).join('') || '<div class="text-[9px] text-slate-400 italic">Sin miembros asignados</div>';
+        return `
+          <div class="rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[13px] text-emerald-600 dark:text-emerald-400">account_tree</span>
+                <span class="text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">${escapeHtml(tt.name)}</span>
+              </div>
+              <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 font-mono font-bold">${ttMembers.length}</span>
+            </div>
+            <div class="space-y-1">${ttMembersHtml}</div>
+          </div>`;
+      }).join('');
       return `
         <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/80 p-4 shadow-sm space-y-3">
           <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
@@ -1907,8 +1924,8 @@
           </div>
           ${tasksHtml ? `
             <div class="border-t border-slate-100 dark:border-slate-800/60 pt-2.5">
-              <div class="text-[9px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-1.5">Equipos de Tarea (3)</div>
-              <div class="flex flex-wrap gap-1.5">${tasksHtml}</div>
+              <div class="text-[9px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-1.5">Equipos de Tarea (3) — Subdivisiones</div>
+              <div class="space-y-2">${tasksHtml}</div>
             </div>
           ` : ''}
         </div>`;
