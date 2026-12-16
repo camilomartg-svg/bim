@@ -478,7 +478,19 @@
         if (driveRes.ok) {
           const driveData = await driveRes.json();
           if (driveData && driveData.status === 'success' && driveData.data) {
+            const licSnapshot = {
+              isTester: activeProject.isTester,
+              hasLicense: activeProject.hasLicense,
+              customTrialExpiry: activeProject.customTrialExpiry,
+              paidUntil: activeProject.paidUntil,
+              lastPaymentDate: activeProject.lastPaymentDate
+            };
             activeProject = { ...activeProject, ...driveData.data };
+            if (licSnapshot.isTester !== undefined) activeProject.isTester = licSnapshot.isTester;
+            if (licSnapshot.hasLicense !== undefined) activeProject.hasLicense = licSnapshot.hasLicense;
+            if (licSnapshot.customTrialExpiry !== undefined) activeProject.customTrialExpiry = licSnapshot.customTrialExpiry;
+            if (licSnapshot.paidUntil !== undefined) activeProject.paidUntil = licSnapshot.paidUntil;
+            if (licSnapshot.lastPaymentDate !== undefined) activeProject.lastPaymentDate = licSnapshot.lastPaymentDate;
           }
         }
       } catch (err) {
