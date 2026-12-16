@@ -358,7 +358,21 @@
       document.getElementById('nora-pending-join-toast')?.remove();
       document.getElementById('nora-bell-wrapper')?.remove();
 
-      const totalPending = adminCompanies.reduce((acc, c) => acc + c.pendingMembers.length, 0);
+      let pendingApprovals = [];
+      try {
+        const up = new URLSearchParams(window.location.search);
+        const empP = up.get('empresa');
+        const projP = up.get('project');
+        if (empP && projP && window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function') {
+          const appKey = `nora_approvals_${empP}_${projP}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+          const appList = await window.NoraDriveStore.getJson(`config-${appKey}.json`, { force: true }).catch(() => []);
+          if (Array.isArray(appList)) {
+            pendingApprovals = appList.filter(a => a && a.status === 'PENDIENTE_LIDER');
+          }
+        }
+      } catch (e) {}
+
+      const totalPending = adminCompanies.reduce((acc, c) => acc + c.pendingMembers.length, 0) + pendingApprovals.length;
 
       const bellWrapper = document.createElement('div');
       bellWrapper.id = 'nora-bell-wrapper';
@@ -398,6 +412,21 @@
         <div id="nora-bell-dropdown" style="display:none;position:absolute;top:44px;right:0;width:340px;max-width:90vw;background:#fff;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 20px 25px -5px rgba(0,0,0,0.12);padding:14px;">
           <div style="font-size:11px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">Solicitudes de ingreso</div>
           ${itemsHtml}
+          ${pendingApprovals.length > 0 ? `
+            <div style="font-size:11px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.04em;margin:10px 0 6px;padding-top:8px;border-top:1px solid #e2e8f0;">Aprobaciones a Compartido</div>
+            ${pendingApprovals.map(pa => {
+              const up = new URLSearchParams(window.location.search);
+              const targetUrl = `upload.html?empresa=${encodeURIComponent(up.get('empresa') || '')}&project=${encodeURIComponent(up.get('project') || '')}&openApprovals=1`;
+              return `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid #f1f5f9;">
+                <div style="min-width:0;">
+                  <div style="font-size:12px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pa.authorName || 'Publicación'} (${(pa.files || []).length} arch.)</div>
+                  <div style="font-size:11px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pa.description || ''}</div>
+                </div>
+                <a href="${targetUrl}" style="background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;flex-shrink:0;">Revisar</a>
+              </div>`;
+            }).join('')}
+          ` : ''}
         </div>
       `;
       if (headerRow) {

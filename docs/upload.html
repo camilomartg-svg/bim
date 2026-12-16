@@ -4142,6 +4142,7 @@
           addFiles(listData.dwgs, 'dwg');
 
           const rawProjectFiles = Array.from(filesByPath.values());
+          window.__noraAllLoadedFiles = rawProjectFiles;
 
           // Construir mapa de JSONs indexado por baseName para vincular metadatos
           const jsonsByBase = new Map();
@@ -6771,7 +6772,7 @@
         const modal = document.getElementById('modal-formal-publish');
         const listEl = document.getElementById('fp-files-list');
         if (!modal || !listEl) return;
-        let files = (window.allProjectFiles || window.projectFiles || []).filter(f => !f.status || f.status === 'EN_PROGRESO');
+        let files = (window.__noraAllLoadedFiles || window.allProjectFiles || window.projectFiles || []).filter(f => f && f.name && !/\.json$/i.test(f.name) && (!f.status || f.status === 'EN_PROGRESO'));
         if (files.length === 0) {
           const seen = new Set();
           document.querySelectorAll('button[onclick*="promoteFile"][onclick*="COMPARTIDO"]').forEach(btn => {
@@ -6820,12 +6821,29 @@
         if (type === 'CAMBIO' && !changes) { alert('Especifica los cambios realizados.'); return; }
 
         const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+        const authorEmail = (ua.username || ua.email || '').toLowerCase().trim();
+        let authorSigUrl = ua.signatureUrl || ua.signatureDataUrl || '';
+        if (!authorSigUrl) {
+          try {
+            const loc = JSON.parse(localStorage.getItem('nora_user_sig_v1_' + authorEmail) || 'null');
+            if (loc) authorSigUrl = loc.signatureUrl || loc.signatureDataUrl || '';
+          } catch (e) {}
+        }
+        if (!authorSigUrl && authorEmail) {
+          try {
+            const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+            const r = await fetch(`${apiUrl}?action=getUserIdentityAssets&email=${encodeURIComponent(authorEmail)}&t=${Date.now()}`);
+            const j = await r.json();
+            if (j && j.record) authorSigUrl = j.record.signatureUrl || j.record.signatureDataUrl || '';
+          } catch (e) {}
+        }
         const list = await loadApprovals();
         list.unshift({
           id: 'pub-' + Date.now(),
           createdAt: new Date().toISOString(),
           authorName: ua.name || ua.username || 'Usuario',
-          authorEmail: (ua.username || ua.email || '').toLowerCase().trim(),
+          authorEmail: authorEmail,
+          authorSignatureUrl: authorSigUrl,
           type,
           description,
           changes,
@@ -6882,11 +6900,28 @@
       window.approveFormalPublish = async (id) => {
         const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
         const email = (ua.username || ua.email || '').toLowerCase().trim();
-        let sigRecord = null;
-        if (window.NoraSignature && typeof window.NoraSignature.loadUserIdentity === 'function') {
-          try { sigRecord = await window.NoraSignature.loadUserIdentity(email); } catch (e) {}
+        let sigUrl = ua.signatureUrl || ua.signatureDataUrl || '';
+        let sigUid = ua.signatureUid || '';
+        if (!sigUrl) {
+          try {
+            const loc = JSON.parse(localStorage.getItem('nora_user_sig_v1_' + email) || 'null');
+            if (loc) { sigUrl = loc.signatureUrl || loc.signatureDataUrl || ''; sigUid = sigUid || loc.uid || ''; }
+          } catch (e) {}
         }
-        const sigUrl = (sigRecord && (sigRecord.signatureUrl || sigRecord.signatureDataUrl)) || '';
+        if (!sigUrl && window.NoraSignature && typeof window.NoraSignature.loadUserIdentity === 'function') {
+          try {
+            const sigRecord = await window.NoraSignature.loadUserIdentity(email);
+            if (sigRecord) { sigUrl = sigRecord.signatureUrl || sigRecord.signatureDataUrl || ''; sigUid = sigUid || sigRecord.uid || ''; }
+          } catch (e) {}
+        }
+        if (!sigUrl && email) {
+          try {
+            const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+            const r = await fetch(`${apiUrl}?action=getUserIdentityAssets&email=${encodeURIComponent(email)}&t=${Date.now()}`);
+            const j = await r.json();
+            if (j && j.record) { sigUrl = j.record.signatureUrl || j.record.signatureDataUrl || ''; sigUid = sigUid || j.record.uid || ''; }
+          } catch (e) {}
+        }
         if (!sigUrl) {
           alert('Debes tener tu firma digital registrada en Mi Perfil para aprobar publicaciones.');
           return;
@@ -6912,7 +6947,7 @@
           email,
           approvedAt: new Date().toISOString(),
           signatureUrl: sigUrl,
-          uid: (sigRecord && sigRecord.uid) || ''
+          uid: sigUid
         };
         await saveApprovals(list);
         window.openApprovalsListModal();
@@ -6949,18 +6984,31 @@
             <h4 class="font-bold uppercase text-slate-500 mb-1">Documentos, planos y modelos incluidos</h4>
             <ul class="list-disc pl-5 space-y-1">${item.files.map(f => `<li><strong>${f.name}</strong> (${f.version || 'v1.0'})</li>`).join('')}</ul>
           </div>
-          <div class="border-t border-slate-200 pt-4">
-            <h4 class="font-bold uppercase text-slate-500 mb-2">Aprobación Líder de Equipo</h4>
-            ${item.leaderApproval ? `
-              <div class="inline-flex items-center gap-4 p-3 rounded-xl border border-slate-200 bg-slate-50">
-                <img src="${item.leaderApproval.signatureUrl}" alt="Firma Líder" class="h-14 object-contain bg-white p-1 rounded border" />
-                <div>
-                  <div class="font-bold">${item.leaderApproval.name}</div>
-                  <div class="text-slate-500">${item.leaderApproval.email}</div>
-                  <div class="text-[10px] text-slate-400">Firmado el ${new Date(item.leaderApproval.approvedAt).toLocaleString('es-CO')}</div>
+          <div class="border-t border-slate-200 pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <h4 class="font-bold uppercase text-slate-500 mb-2">Firma del Solicitante</h4>
+              <div class="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                ${item.authorSignatureUrl ? `<img src="${item.authorSignatureUrl}" alt="Firma Solicitante" class="h-14 object-contain bg-white p-1 rounded border" />` : '<div class="h-14 w-24 flex items-center justify-center text-[10px] text-slate-400 bg-white rounded border">Sin firma</div>'}
+                <div class="min-w-0">
+                  <div class="font-bold truncate">${item.authorName}</div>
+                  <div class="text-slate-500 truncate">${item.authorEmail}</div>
+                  <div class="text-[10px] text-slate-400">Solicitado el ${new Date(item.createdAt).toLocaleString('es-CO')}</div>
                 </div>
               </div>
-            ` : '<p class="text-amber-700 italic">Pendiente de aprobación y firma digital del Líder de Equipo.</p>'}
+            </div>
+            <div>
+              <h4 class="font-bold uppercase text-slate-500 mb-2">Aprobación Líder de Equipo</h4>
+              ${item.leaderApproval ? `
+                <div class="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                  <img src="${item.leaderApproval.signatureUrl}" alt="Firma Líder" class="h-14 object-contain bg-white p-1 rounded border" />
+                  <div class="min-w-0">
+                    <div class="font-bold truncate">${item.leaderApproval.name}</div>
+                    <div class="text-slate-500 truncate">${item.leaderApproval.email}</div>
+                    <div class="text-[10px] text-slate-400">Firmado el ${new Date(item.leaderApproval.approvedAt).toLocaleString('es-CO')}</div>
+                  </div>
+                </div>
+              ` : '<p class="text-amber-700 italic p-3 rounded-xl border border-amber-200 bg-amber-50/40">Pendiente de aprobación y firma digital del Líder de Equipo.</p>'}
+            </div>
           </div>
         `;
         const modal = document.getElementById('modal-approval-doc');
@@ -6983,7 +7031,12 @@
         window.openFormalPublishModal(fileObj);
       }, true);
 
-      loadApprovals().then(updatePendingBadge);
+      loadApprovals().then(list => {
+        updatePendingBadge(list);
+        if (new URLSearchParams(location.search).get('openApprovals') === '1') {
+          window.openApprovalsListModal();
+        }
+      });
     })();
   </script>
 </body>
