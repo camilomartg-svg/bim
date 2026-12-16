@@ -4821,6 +4821,9 @@
               <div class="flex items-center justify-end gap-1.5 flex-wrap sm:flex-nowrap">
                 ${openButton}
                 ${downloadButton}
+                <button onclick="window.openApprovalDocForFile('${fileDataStr}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[10px] uppercase tracking-wider transition-colors whitespace-nowrap" title="Ver / Descargar Acta de Publicación (PDF)">
+                  <span class="material-symbols-outlined text-[13px]">description</span> Acta
+                </button>
                 ${isModel ? `
                 <button onclick="window.openPowerBIConnectorModal('${fileDataStr}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold text-[10px] uppercase tracking-wider hover:bg-amber-100 dark:hover:bg-amber-900/40 border border-amber-200 dark:border-amber-800/40 transition-colors whitespace-nowrap" title="Conectar este modelo a Power BI (Datos y 3D)">
                   <span class="material-symbols-outlined text-[13px] text-amber-600 dark:text-amber-400">bar_chart</span> Power BI
@@ -4852,6 +4855,9 @@
               <div class="flex items-center justify-end gap-1.5 flex-wrap sm:flex-nowrap">
                 ${openButton}
                 ${downloadButton}
+                <button onclick="window.openApprovalDocForFile('${fileDataStr}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[10px] uppercase tracking-wider transition-colors whitespace-nowrap" title="Ver / Descargar Acta de Publicación (PDF)">
+                  <span class="material-symbols-outlined text-[13px]">description</span> Acta
+                </button>
                 ${isModel ? `
                 <button onclick="window.openPowerBIConnectorModal('${fileDataStr}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold text-[10px] uppercase tracking-wider hover:bg-amber-100 dark:hover:bg-amber-900/40 border border-amber-200 dark:border-amber-800/40 transition-colors whitespace-nowrap" title="Conectar este modelo a Power BI (Datos y 3D)">
                   <span class="material-symbols-outlined text-[13px] text-amber-600 dark:text-amber-400">bar_chart</span> Power BI
@@ -6676,8 +6682,8 @@
           <h4 class="text-[11px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">1. Identificación del envío y metadatos generales</h4>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-[11px] font-bold text-slate-500 mb-1">ID de transmisión / Paquete</label>
-              <input id="fp-transmittal-id" type="text" required class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 font-mono font-bold" />
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">ID de transmisión / Paquete (Automático)</label>
+              <input id="fp-transmittal-id" type="text" readonly class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800/60 px-3 py-1.5 font-mono font-bold text-slate-700" />
             </div>
             <div>
               <label class="block text-[11px] font-bold text-slate-500 mb-1">Fecha de publicación (Automática)</label>
@@ -6934,22 +6940,45 @@
         `;
       };
 
-      const updateFpFormats = () => {
+      const getFileRevision = (f, approvalsList) => {
+        const fId = String(f.fileId || '').trim();
+        const fName = String(f.name || '').trim().toLowerCase();
+        const count = (approvalsList || []).filter(item =>
+          item.status === 'APROBADO_LIDER' &&
+          Array.isArray(item.files) &&
+          item.files.some(x => (fId && x.fileId === fId) || (fName && String(x.name || '').trim().toLowerCase() === fName))
+        ).length;
+        return `Rev. ${String(count + 1).padStart(2, '0')}`;
+      };
+
+      const updateFpFilesMetadata = () => {
         const fmtEl = document.getElementById('fp-formats');
-        if (!fmtEl) return;
+        const revEl = document.getElementById('fp-revision');
         const checked = Array.from(document.querySelectorAll('input[name="fp-file"]:checked')).map(cb => window._fpCandidateFiles[Number(cb.value)]).filter(Boolean);
-        const exts = Array.from(new Set(checked.map(f => {
-          const m = String(f.name || '').match(/(\.[a-z0-9]+)$/i);
-          return m ? m[1].toLowerCase() : '';
-        }).filter(Boolean)));
-        fmtEl.value = exts.length ? exts.join(', ') : '—';
+        if (fmtEl) {
+          const exts = Array.from(new Set(checked.map(f => {
+            const m = String(f.name || '').match(/(\.[a-z0-9]+)$/i);
+            return m ? m[1].toLowerCase() : '';
+          }).filter(Boolean)));
+          fmtEl.value = exts.length ? exts.join(', ') : '—';
+        }
+        if (revEl) {
+          if (checked.length === 0) {
+            revEl.value = '—';
+          } else if (checked.length === 1) {
+            revEl.value = getFileRevision(checked[0], window._fpApprovalsCache || []);
+          } else {
+            revEl.value = checked.map(f => `${f.name}: ${getFileRevision(f, window._fpApprovalsCache || [])}`).join(' | ');
+          }
+        }
       };
 
       window.openFormalPublishModal = async (preselectFile) => {
         const modal = document.getElementById('modal-formal-publish');
         const listEl = document.getElementById('fp-files-list');
         if (!modal || !listEl) return;
-        let files = (window.__noraAllLoadedFiles || window.allProjectFiles || window.projectFiles || []).filter(f => f && f.name && !/\.json$/i.test(f.name) && (!f.status || f.status === 'EN_PROGRESO'));
+        const allLoaded = (window.__noraAllLoadedFiles || window.allProjectFiles || window.projectFiles || []);
+        let files = allLoaded.filter(f => f && f.name && !/\.json$/i.test(f.name) && !/\.frag$/i.test(f.name) && (!f.status || f.status === 'EN_PROGRESO'));
         if (files.length === 0) {
           const seen = new Set();
           document.querySelectorAll('button[onclick*="promoteFile"][onclick*="COMPARTIDO"]').forEach(btn => {
@@ -6959,32 +6988,35 @@
               try {
                 const obj = JSON.parse(decodeURIComponent(m[1]));
                 const k = obj.fileId || obj.name;
-                if (k && !seen.has(k)) { seen.add(k); files.push(obj); }
+                if (k && !seen.has(k) && !/\.frag$/i.test(obj.name || '')) { seen.add(k); files.push(obj); }
               } catch (e) {}
             }
           });
         }
+        const list = await loadApprovals();
+        window._fpApprovalsCache = list;
+
         const preId = preselectFile && (preselectFile.fileId || preselectFile.name);
         if (files.length === 0) {
           listEl.innerHTML = '<div class="p-3 text-slate-400 italic">No hay archivos en En Progreso para publicar.</div>';
         } else {
           listEl.innerHTML = files.map((f, idx) => {
             const isPre = preId ? (f.fileId === preId || f.name === preId) : (idx === 0);
+            const rev = getFileRevision(f, list);
             return `
             <label class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-700/50 cursor-pointer">
               <input type="checkbox" name="fp-file" value="${idx}" class="rounded text-blue-600" ${isPre ? 'checked' : ''} />
               <span class="font-semibold text-slate-800 dark:text-slate-200 truncate">${f.name}</span>
-              <span class="ml-auto text-[10px] font-mono text-slate-400">${f.version || 'v1.0'}</span>
+              <span class="ml-auto text-[10px] font-mono text-slate-400">${rev}</span>
             </label>`;
           }).join('');
-          listEl.querySelectorAll('input[name="fp-file"]').forEach(cb => cb.addEventListener('change', updateFpFormats));
+          listEl.querySelectorAll('input[name="fp-file"]').forEach(cb => cb.addEventListener('change', updateFpFilesMetadata));
         }
         window._fpCandidateFiles = files;
-        updateFpFormats();
+        updateFpFilesMetadata();
 
         const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
         const params = new URLSearchParams(location.search);
-        const list = await loadApprovals();
         const nextNum = list.length + 1;
         const year = new Date().getFullYear();
 
@@ -6996,8 +7028,24 @@
         if (authEl) authEl.value = `${ua.name || ua.username || 'Usuario'}${ua.cargo ? ' — ' + ua.cargo : ''} (${ua.username || ua.email || ''})`;
         const compEl = document.getElementById('fp-company');
         if (compEl) compEl.value = ua.empresa || ua.companyName || params.get('empresa') || 'Empresa';
-        const revEl = document.getElementById('fp-revision');
-        if (revEl) revEl.value = `Rev. ${String(nextNum).padStart(2, '0')}`;
+
+        // Especialidad / Disciplina automática desde el equipo de entrega
+        const discEl = document.getElementById('fp-discipline');
+        if (discEl) {
+          const teamText = String(
+            (files[0] && (files[0].team || files[0].especialidad || files[0].deliveryTeam)) ||
+            window.currentUserTeam ||
+            ua.especialidad ||
+            ''
+          ).toUpperCase();
+          if (teamText.includes('EST')) discEl.value = 'Estructura (EST)';
+          else if (teamText.includes('IHS') || teamText.includes('HIDRO') || teamText.includes('MEP')) discEl.value = 'Instalaciones Hidrosanitarias (IHS / MEP)';
+          else if (teamText.includes('IEL') || teamText.includes('ELEC')) discEl.value = 'Instalaciones Eléctricas (IEL)';
+          else if (teamText.includes('MEC') || teamText.includes('HVAC') || teamText.includes('CLIM')) discEl.value = 'Climatización / HVAC (MEC)';
+          else if (teamText.includes('PCI') || teamText.includes('INCEND')) discEl.value = 'Protección contra Incendios (PCI)';
+          else if (teamText.includes('TOPO') || teamText.includes('CIVIL') || teamText.includes('PAISAJ')) discEl.value = 'Topografía / Civil / Paisajismo';
+          else if (teamText.includes('ARQ')) discEl.value = 'Arquitectura (ARQ)';
+        }
 
         // Cargar unidades desde configuración de hallazgos/incidencias si existen
         const unitEl = document.getElementById('fp-unit');
@@ -7068,7 +7116,20 @@
           originPoint,
           type,
           description,
-          files: checked.map(f => ({ name: f.name, fileId: f.fileId || '', jsonId: f.jsonId || '', version: f.version || 'v1.0' })),
+          files: checked.map(f => {
+            const extM = String(f.name || '').match(/(\.[a-z0-9]+)$/i);
+            const allLoaded = (window.__noraAllLoadedFiles || window.allProjectFiles || window.projectFiles || []);
+            const baseName = String(f.name || '').replace(/\.[^.]+$/, '').toLowerCase();
+            const fragMatch = allLoaded.find(x => x && x.name && /\.frag$/i.test(x.name) && x.name.replace(/\.[^.]+$/, '').toLowerCase() === baseName);
+            return {
+              name: f.name,
+              fileId: f.fileId || '',
+              jsonId: f.jsonId || '',
+              version: getFileRevision(f, list),
+              format: extM ? extM[1].toLowerCase() : '',
+              companionFrag: fragMatch ? { name: fragMatch.name, fileId: fragMatch.fileId || '', jsonId: fragMatch.jsonId || '' } : null
+            };
+          }),
           status: 'PENDIENTE_LIDER',
           leaderApproval: null
         });
@@ -7248,6 +7309,21 @@
         const modal = document.getElementById('modal-approval-doc');
         modal.classList.remove('hidden');
         modal.classList.add('flex');
+      };
+
+      window.openApprovalDocForFile = async (fileDataStr) => {
+        let fileObj = {};
+        try { fileObj = JSON.parse(decodeURIComponent(fileDataStr)); } catch (e) {}
+        const fId = String(fileObj.fileId || '').trim();
+        const fName = String(fileObj.name || '').trim().toLowerCase();
+        const list = await loadApprovals();
+        const matches = list.filter(item => Array.isArray(item.files) && item.files.some(f => (fId && f.fileId === fId) || (fName && String(f.name || '').trim().toLowerCase() === fName)));
+        const approved = matches.find(x => x.status === 'APROBADO_LIDER') || matches[0];
+        if (!approved) {
+          alert('Este archivo no tiene un Acta de Publicación Formal registrada.');
+          return;
+        }
+        await window.openApprovalDoc(approved.id);
       };
 
       // Interceptar cualquier clic en el botón COMPARTIDO antes de que ejecute promoteFile
