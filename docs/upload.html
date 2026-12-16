@@ -6921,11 +6921,11 @@
         const uidText = sigUid || 'NORA-SIN-CODIGO';
         const baseOrigin = (location.origin && location.origin !== 'null') ? location.origin : 'https://norabim.com';
         const verifyUrl = `${baseOrigin}/verify.html?uid=${encodeURIComponent(uidText)}&email=${encodeURIComponent(email || '')}`;
-        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=${encodeURIComponent(verifyUrl)}`;
+        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=1&ecc=L&data=${encodeURIComponent(verifyUrl)}`;
         return `
           <div class="flex items-stretch gap-3 p-3 rounded-xl border border-slate-200 bg-white">
             <div class="flex flex-col items-center justify-center shrink-0 bg-white border border-slate-200 rounded-lg p-1.5">
-              <img src="${qrUrl}" alt="QR ${uidText}" class="w-16 h-16 object-contain" />
+              <img src="${qrUrl}" alt="QR ${uidText}" class="w-24 h-24 object-contain" />
               <span class="mt-1 text-[9px] font-mono text-slate-500 tracking-tight">${uidText}</span>
             </div>
             <div class="flex-1 min-w-0 flex flex-col justify-between">
