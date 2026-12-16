@@ -668,7 +668,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     const emp = empresas[selectedIndex];
     const isInternal = m.role === 'ADMINISTRADOR_EMPRESA' || m.role === 'MIEMBRO' || m.role === 'ADMINISTRADOR' || (!m.role);
 
-    const cargoHtml = isInternal ? `
+    const cleanCardEmail = String(m.email || '').toLowerCase().trim();
+    const belongsToOtherCompany = Boolean(cleanCardEmail && Array.isArray(empresas) && empresas.some(oe =>
+      oe && !oe.deleted && oe.id !== emp.id && (
+        (Array.isArray(oe.admins) && oe.admins.some(a => String(a || '').toLowerCase().trim() === cleanCardEmail)) ||
+        (Array.isArray(oe.members) && oe.members.some(om => om && om.email && om.email.toLowerCase().trim() === cleanCardEmail && om.role !== 'INVITADO'))
+      )
+    ));
+    const effectiveIsInternal = isInternal && !belongsToOtherCompany;
+    if (belongsToOtherCompany && m.role !== 'INVITADO') {
+      m.role = 'INVITADO';
+    }
+    const cargoHtml = effectiveIsInternal ? `
       <label class="block">
         <span class="mb-1 block text-xs font-semibold ${isUnsaved ? 'text-amber-800 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300'}">Cargo (empleado interno)</span>
         <select class="w-full text-xs rounded ${isUnsaved ? 'border-amber-300 bg-white focus:border-amber-500 focus:ring-amber-500' : 'border-slate-200'}" onchange="updateUser(${i}, 'cargo', this.value)">
@@ -802,7 +813,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           <div class="block">
             <span class="mb-1 block text-xs font-semibold ${isUnsaved ? 'text-amber-800 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300'}">Rol del Sistema</span>
             <div class="w-full px-2.5 py-1.5 text-xs font-bold rounded border border-slate-200 bg-slate-100 text-slate-700">
-              ${m.role === 'ADMINISTRADOR_EMPRESA' ? 'ADMINISTRADOR_EMPRESA' : (isInternal ? 'MIEMBRO' : 'INVITADO')}
+              ${m.role === 'ADMINISTRADOR_EMPRESA' && !belongsToOtherCompany ? 'ADMINISTRADOR_EMPRESA' : (effectiveIsInternal ? 'MIEMBRO' : 'INVITADO')}
             </div>
           </div>
 
