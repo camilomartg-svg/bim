@@ -6657,7 +6657,7 @@
   <div id="nora-approvals-bar" class="fixed bottom-5 right-5 z-40 flex items-center gap-2">
     <button type="button" onclick="window.openFormalPublishModal(null)" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-lg transition-all cursor-pointer">
       <span class="material-symbols-outlined text-sm">inventory_2</span>
-      <span>Paquete de Publicación (Compartido)</span>
+      <span>Paquete de Publicación</span>
     </button>
     <button type="button" onclick="window.openApprovalsListModal()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-bold shadow-lg transition-all cursor-pointer">
       <span class="material-symbols-outlined text-sm">verified</span>
@@ -6803,7 +6803,7 @@
 
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
           <button type="button" onclick="window.closeFormalPublishModal()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Cancelar</button>
-          <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow">Enviar a Aprobación del Líder</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow">Enviar a Aprobación</button>
         </div>
       </form>
     </div>
@@ -7031,16 +7031,19 @@
         const compEl = document.getElementById('fp-company');
         if (compEl) compEl.value = ua.empresa || ua.companyName || params.get('empresa') || 'Empresa';
 
-        // Especialidad / Disciplina automática desde el equipo de entrega
+        // Especialidad / Disciplina automática desde el equipo de entrega / tarea del usuario
         const discEl = document.getElementById('fp-discipline');
         if (discEl) {
+          const badgeEl = document.querySelector('#user-team-badge, [data-team-badge], .team-badge');
           const teamText = String(
-            (files[0] && (files[0].team || files[0].especialidad || files[0].deliveryTeam)) ||
+            (badgeEl && badgeEl.textContent) ||
             window.currentUserTeam ||
+            (files[0] && (files[0].team || files[0].especialidad || files[0].deliveryTeam || files[0].specialty)) ||
             ua.especialidad ||
+            (files[0] && files[0].name) ||
             ''
           ).toUpperCase();
-          if (teamText.includes('EST')) discEl.value = 'Estructura (EST)';
+          if (teamText.includes('EST') || teamText.startsWith('EST_')) discEl.value = 'Estructura (EST)';
           else if (teamText.includes('IHS') || teamText.includes('HIDRO') || teamText.includes('MEP')) discEl.value = 'Instalaciones Hidrosanitarias (IHS / MEP)';
           else if (teamText.includes('IEL') || teamText.includes('ELEC')) discEl.value = 'Instalaciones Eléctricas (IEL)';
           else if (teamText.includes('MEC') || teamText.includes('HVAC') || teamText.includes('CLIM')) discEl.value = 'Climatización / HVAC (MEC)';
