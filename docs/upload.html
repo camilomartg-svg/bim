@@ -7164,8 +7164,46 @@
           container.innerHTML = '<p class="text-slate-400 italic text-center py-8">No hay publicaciones formales registradas aún.</p>';
           return;
         }
+        const canUserApproveStep = (item) => {
+          if (!item || item.status === 'APROBADO_LIDER' || item.status === 'APROBADO_PUBLICADO') return false;
+          const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+          const email = String(ua.username || ua.email || '').toLowerCase().trim();
+          const roleStr = String(ua.rol || ua.role || ua.tipo || '').toLowerCase();
+          if (roleStr.includes('super')) return true;
+
+          const proj = window.currentProjectData || window.projectData || {};
+          const iso = proj.iso19650 || {};
+          const matchUser = (u) => {
+            if (!u) return false;
+            if (typeof u === 'string') return u.toLowerCase().trim() === email;
+            return String(u.email || u.username || '').toLowerCase().trim() === email;
+          };
+
+          if (item.status === 'PENDIENTE_LIDER') {
+            if (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === email) return false;
+            const teams = Array.isArray(iso.deliveryTeams) ? iso.deliveryTeams : (Array.isArray(proj.equiposDeTarea) ? proj.equiposDeTarea : []);
+            const isTeamLeader = teams.some(t => matchUser(t.leader) || matchUser(t.lider) || (Array.isArray(t.leaders) && t.leaders.some(matchUser)));
+            return isTeamLeader || roleStr.includes('lider') || roleStr.includes('líder');
+          }
+          if (item.status === 'PENDIENTE_LIDER_ENTREGA') {
+            if (item.deliveryLeaderApproval && String(item.deliveryLeaderApproval.email || '').toLowerCase().trim() === email) return false;
+            const dl = iso.deliveryLeader || proj.deliveryLeader || proj.liderEntrega;
+            if (dl) return matchUser(dl);
+            return roleStr.includes('entrega');
+          }
+          if (item.status === 'PENDIENTE_ADMIN_PROYECTO') {
+            if (item.projectAdminApproval && String(item.projectAdminApproval.email || '').toLowerCase().trim() === email) return false;
+            const pa = iso.projectAdmin || proj.projectAdmin || proj.adminProyecto;
+            if (pa && matchUser(pa)) return true;
+            if (Array.isArray(proj.admins) && proj.admins.some(matchUser)) return true;
+            return roleStr.includes('admin');
+          }
+          return false;
+        };
+
         container.innerHTML = list.map(item => {
           const isFinalApproved = item.status === 'APROBADO_LIDER' || item.status === 'APROBADO_PUBLICADO';
+          const canApproveThis = canUserApproveStep(item);
           const statusLabel = item.status === 'APROBADO_PUBLICADO' ? 'APROBADO Y PUBLICADO'
             : item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO'
             : item.status === 'PENDIENTE_ADMIN_PROYECTO' ? 'PENDIENTE ADMIN. PROYECTO'
@@ -7190,7 +7228,7 @@
             ${item.changes ? `<p class="text-amber-800"><strong>Cambios:</strong> ${item.changes}</p>` : ''}
             <div class="text-[11px] text-slate-600"><strong>Archivos (${item.files.length}):</strong> ${item.files.map(f => f.name).join(', ')}</div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
-              ${!isFinalApproved ? `<button type="button" onclick="window.approveFormalPublish('${item.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">${approveBtnLabel}</button>` : ''}
+              ${canApproveThis ? `<button type="button" onclick="window.approveFormalPublish('${item.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">${approveBtnLabel}</button>` : ''}
               <button type="button" onclick="window.openApprovalDoc('${item.id}')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer">Ver Documento / PDF</button>
             </div>
           </div>
@@ -7311,7 +7349,7 @@
             <div><strong>Software nativo:</strong> ${item.software || '—'}</div>
             <div><strong>Formatos:</strong> ${item.formats || '—'}</div>
             <div><strong>Georreferenciación:</strong> ${item.georef || '—'}${item.originPoint ? ' (' + item.originPoint + ')' : ''}</div>
-            <div><strong>Estado:</strong> ${item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO' : 'PENDIENTE LÍDER'}</div>
+            <div><strong>Estado:</strong> ${item.status === 'APROBADO_PUBLICADO' ? 'APROBADO Y PUBLICADO' : item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO' : item.status === 'PENDIENTE_ADMIN_PROYECTO' ? 'PENDIENTE ADMIN. PROYECTO' : item.status === 'PENDIENTE_LIDER_ENTREGA' ? 'PENDIENTE LÍDER DE ENTREGA' : 'PENDIENTE LÍDER DE EQUIPO'}</div>
           </div>
           <div>
             <h4 class="font-bold uppercase text-slate-500 mb-1">Tipo de entrega: ${item.type === 'CAMBIO' ? 'Cambio o actualización' : (item.type || 'Primera emisión')}</h4>
