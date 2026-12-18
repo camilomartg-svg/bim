@@ -2157,7 +2157,7 @@
 
           // Líder de Entrega ve En Progreso de todos los equipos de tarea
           if (!previewTeam) {
-            const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
+            const proj = window.__noraActiveProject || (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
             const iso = proj.iso19650 || {};
             const checkVal = (v) => {
               if (!v) return false;
@@ -2376,7 +2376,7 @@
 
           // Líder de Entrega ve En Progreso de todos los equipos de tarea
           if (!previewTeam) {
-            const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
+            const proj = window.__noraActiveProject || (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
             const iso = proj.iso19650 || {};
             const checkVal = (v) => {
               if (!v) return false;
@@ -2409,7 +2409,7 @@
           if (!previewTeam) {
             const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
             const uEmail = String(ua.username || ua.email || '').toLowerCase().trim();
-            const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
+            const proj = window.__noraActiveProject || (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
             const iso = proj.iso19650 || {};
             const checkVal = (v) => {
               if (!v) return false;
@@ -2537,6 +2537,7 @@
 
         // Dynamically recalculate authorized files, tabs and active view
         function refreshAuthorizedProjectFiles() {
+          if (typeof activeProject !== 'undefined' && activeProject) window.__noraActiveProject = activeProject;
           allProjectFiles = (rawProjectFilesCache || []).filter(f => isUserAuthorizedForFile(f, 'view') && !f._derivedFromIfc && !f._derivedFromRvt);
 
           const effective = getCurrentEffectivePermissions();

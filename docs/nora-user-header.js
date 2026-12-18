@@ -392,6 +392,14 @@
       } catch (e) {}
 
       const totalPending = adminCompanies.reduce((acc, c) => acc + c.pendingMembers.length, 0) + pendingApprovals.length;
+      const seenKey = 'nora_seen_notifs_' + email;
+      let seenIds = [];
+      try { seenIds = JSON.parse(localStorage.getItem(seenKey) || '[]') || []; } catch (e) {}
+      const currentNotifIds = [
+        ...adminCompanies.flatMap(c => c.pendingMembers.map(pm => 'join_' + c.id + '_' + pm.email)),
+        ...pendingApprovals.map(pa => 'app_' + pa.id + '_' + pa.status)
+      ];
+      const unreadCount = currentNotifIds.filter(id => !seenIds.includes(id)).length;
 
       const bellWrapper = document.createElement('div');
       bellWrapper.id = 'nora-bell-wrapper';
@@ -423,10 +431,10 @@
         : '<div style="padding:10px 0;font-size:12px;color:#94a3b8;text-align:center;">Sin solicitudes pendientes</div>';
 
       bellWrapper.innerHTML = `
-        <button type="button" onclick="document.getElementById('nora-bell-dropdown').style.display = document.getElementById('nora-bell-dropdown').style.display === 'block' ? 'none' : 'block'"
+        <button type="button" onclick="const dd=document.getElementById('nora-bell-dropdown'); dd.style.display = dd.style.display === 'block' ? 'none' : 'block'; const b=document.getElementById('nora-bell-badge'); if(b) b.style.display='none'; try{localStorage.setItem('${seenKey}', JSON.stringify(${JSON.stringify(currentNotifIds).replace(/"/g, '&quot;')}));}catch(e){}"
           style="position:relative;width:36px;height:36px;border-radius:9999px;background:#fff;border:1px solid #e2e8f0;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.08);" title="Notificaciones">
           <span class="material-symbols-outlined" style="font-size:20px;color:#334155;">notifications</span>
-          ${totalPending > 0 ? `<span style="position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:9999px;background:#dc2626;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;">${totalPending}</span>` : ''}
+          ${unreadCount > 0 ? `<span id="nora-bell-badge" style="position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:9999px;background:#dc2626;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;">${unreadCount}</span>` : ''}
         </button>
         <div id="nora-bell-dropdown" style="display:none;position:absolute;top:44px;right:0;width:340px;max-width:90vw;background:#fff;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 20px 25px -5px rgba(0,0,0,0.12);padding:14px;">
           <div style="font-size:11px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">Solicitudes de ingreso</div>
