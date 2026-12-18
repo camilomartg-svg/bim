@@ -2157,8 +2157,8 @@
 
           // Líder de Entrega ve En Progreso de todos los equipos de tarea
           if (!previewTeam) {
-            const proj = window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
-            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega;
+            const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
+            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
             const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
             if (dlEmail && dlEmail === email) return true;
           }
@@ -2368,8 +2368,8 @@
 
           // Líder de Entrega ve En Progreso de todos los equipos de tarea
           if (!previewTeam) {
-            const proj = window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
-            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega;
+            const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
+            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
             const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
             if (dlEmail && dlEmail === email) return true;
           }
@@ -2393,8 +2393,8 @@
           if (!previewTeam) {
             const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
             const uEmail = String(ua.username || ua.email || '').toLowerCase().trim();
-            const proj = window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
-            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega;
+            const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
+            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
             const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
             if (uEmail && dlEmail && uEmail === dlEmail) {
               return {
