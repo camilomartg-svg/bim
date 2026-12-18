@@ -7484,7 +7484,11 @@
               if (vFileId) vUrl.searchParams.set('fileId', vFileId);
               if (vFileName) vUrl.searchParams.set('file', vFileName);
               if (vJsonId) vUrl.searchParams.set('jsonId', vJsonId);
-              return `<li><a href="${vUrl.toString()}" target="_blank" class="text-blue-600 hover:underline font-bold" title="Abrir en visor">${f.name}</a> <span class="text-slate-500">(${f.version || 'v1.0'})</span></li>`;
+              vUrl.searchParams.set('autoload', '1');
+              const rvtDownloadBtn = (ext === 'rvt' && f.fileId)
+                ? ` <a href="https://drive.google.com/uc?export=download&id=${encodeURIComponent(f.fileId)}" target="_blank" class="no-print ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold" title="Descargar RVT"><span class="material-symbols-outlined text-[12px]">download</span> Descargar RVT</a>`
+                : '';
+              return `<li><a href="${vUrl.toString()}" target="_blank" class="text-blue-600 hover:underline font-bold" title="Abrir en visor">${f.name}</a> <span class="text-slate-500">(${f.version || 'v1.0'})</span>${rvtDownloadBtn}</li>`;
             }).join('')}</ul>
           </div>
           <div class="border-t border-slate-200 pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
