@@ -2156,7 +2156,7 @@
           const previewTeam = (privileges.canConfigureVisibility && _visibilityPreviewTeam) ? _visibilityPreviewTeam : null;
 
           // Líder de Entrega ve En Progreso de todos los equipos de tarea
-          if (action === 'view' && !previewTeam) {
+          if (!previewTeam) {
             const proj = window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
             const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega;
             const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
@@ -2367,7 +2367,7 @@
           const previewTeam = (privileges.canConfigureVisibility && _visibilityPreviewTeam) ? _visibilityPreviewTeam : null;
 
           // Líder de Entrega ve En Progreso de todos los equipos de tarea
-          if (action === 'view' && !previewTeam) {
+          if (!previewTeam) {
             const proj = window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
             const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega;
             const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
