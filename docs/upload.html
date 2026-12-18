@@ -7262,40 +7262,35 @@
           const roleStr = String(ua.rol || ua.role || ua.tipo || '').toLowerCase();
           if (roleStr.includes('super')) return true;
 
-          const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || window.__noraProjectConfig || {};
+          const proj = window.__noraActiveProject || (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || {};
           const iso = proj.iso19650 || {};
-          const matchUser = (u) => {
-            if (!u) return false;
-            if (typeof u === 'string') return u.toLowerCase().trim() === email;
-            return String(u.email || u.username || u.correo || '').toLowerCase().trim() === email;
-          };
+          const norm = (v) => String(v || '').toLowerCase().trim();
+          const teams = Array.isArray(iso.deliveryTeams) ? iso.deliveryTeams : [];
 
+          // Orden estricto: 1) Líder del Equipo  2) Líder de Entrega  3) Administrador del Proyecto
           if (item.status === 'PENDIENTE_LIDER') {
-            if (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === email) return false;
-            const teams = Array.isArray(iso.deliveryTeams) ? iso.deliveryTeams : (Array.isArray(proj.equiposDeTarea) ? proj.equiposDeTarea : (Array.isArray(window.deliveryTeams) ? window.deliveryTeams : []));
-            const isTeamLeader = teams.some(t =>
-              matchUser(t.leadEmail) || matchUser(t.leader) || matchUser(t.lider) || matchUser(t.leaderEmail) || matchUser(t.liderEmail) ||
-              matchUser(t.teamLeader) || matchUser(t.liderEquipo) ||
-              (Array.isArray(t.leaders) && t.leaders.some(matchUser))
-            );
-            return isTeamLeader || roleStr.includes('lider') || roleStr.includes('líder');
+            const authorEmail = norm(item.authorEmail);
+            const disc = norm(item.discipline);
+            const teamHasAuthor = (t) =>
+              norm(t.leadEmail) === authorEmail ||
+              (Array.isArray(t.members) && t.members.some(m => norm(m && m.email ? m.email : m) === authorEmail)) ||
+              (Array.isArray(t.taskTeams) && t.taskTeams.some(tt => Array.isArray(tt.members) && tt.members.some(m => norm(m && m.email ? m.email : m) === authorEmail)));
+            let authorTeams = teams.filter(teamHasAuthor);
+            if (authorTeams.length === 0 && disc) {
+              authorTeams = teams.filter(t => t.name && disc.includes(norm(t.name).slice(0, 3)));
+            }
+            if (authorTeams.length === 0) authorTeams = teams;
+            return authorTeams.some(t => norm(t.leadEmail) === email);
           }
           if (item.status === 'PENDIENTE_LIDER_ENTREGA') {
-            if (item.deliveryLeaderApproval && String(item.deliveryLeaderApproval.email || '').toLowerCase().trim() === email) return false;
-            const isDl = Object.keys(iso).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && (Array.isArray(iso[k]) ? iso[k].some(matchUser) : matchUser(iso[k]))) ||
-                         Object.keys(proj).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && (Array.isArray(proj[k]) ? proj[k].some(matchUser) : matchUser(proj[k])));
-            if (isDl) return true;
-            return roleStr.includes('entrega');
+            return norm(iso.liderEquipoEntrega) === email;
           }
           if (item.status === 'PENDIENTE_ADMIN_PROYECTO') {
-            if (item.projectAdminApproval && String(item.projectAdminApproval.email || '').toLowerCase().trim() === email) return false;
-            const pa = iso.projectAdmin || proj.projectAdmin || proj.adminProyecto;
-            if (pa && matchUser(pa)) return true;
-            if (Array.isArray(proj.admins) && proj.admins.some(matchUser)) return true;
-            return roleStr.includes('admin');
+            return Array.isArray(iso.projectAdmins) && iso.projectAdmins.some(a => norm(a) === email);
           }
           return false;
         };
+        window.__canUserApproveStep = canUserApproveStep;
 
         container.innerHTML = list.map(item => {
           const isFinalApproved = item.status === 'APROBADO_LIDER' || item.status === 'APROBADO_PUBLICADO';
@@ -7349,6 +7344,11 @@
         const list = await loadApprovals();
         const item = list.find(x => x.id === id);
         if (!item) return;
+
+        if (typeof window.__canUserApproveStep === 'function' && !window.__canUserApproveStep(item)) {
+          alert('No te corresponde aprobar esta publicación en esta etapa.');
+          return;
+        }
 
         const approvalStamp = {
           name: ua.name || email,
