@@ -2155,6 +2155,14 @@
           const privileges = getUserRolePrivileges();
           const previewTeam = (privileges.canConfigureVisibility && _visibilityPreviewTeam) ? _visibilityPreviewTeam : null;
 
+          // Líder de Entrega ve En Progreso de todos los equipos de tarea
+          if (action === 'view' && !previewTeam) {
+            const proj = window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
+            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega;
+            const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
+            if (dlEmail && dlEmail === email) return true;
+          }
+
           // 1. MANAGE ACTION (PROMOTE, DELETE, NEW VERSION)
           if (action === 'manage') {
             // Full admin rights ONLY when NOT simulating
@@ -2358,6 +2366,14 @@
           const privileges = getUserRolePrivileges();
           const previewTeam = (privileges.canConfigureVisibility && _visibilityPreviewTeam) ? _visibilityPreviewTeam : null;
 
+          // Líder de Entrega ve En Progreso de todos los equipos de tarea
+          if (action === 'view' && !previewTeam) {
+            const proj = window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
+            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega;
+            const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
+            if (dlEmail && dlEmail === email) return true;
+          }
+
           if (privileges.canConfigureVisibility && !previewTeam) {
             return {
               canViewProgreso: true,
@@ -2372,6 +2388,29 @@
               isSimulation: false,
               teamLabel: 'Administrador (Acceso Completo)'
             };
+          }
+
+          if (!previewTeam) {
+            const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+            const uEmail = String(ua.username || ua.email || '').toLowerCase().trim();
+            const proj = window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
+            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega;
+            const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
+            if (uEmail && dlEmail && uEmail === dlEmail) {
+              return {
+                canViewProgreso: true,
+                canViewCompartido: true,
+                canViewPublicado: true,
+                canDownloadProgreso: true,
+                canDownloadCompartido: true,
+                canDownloadPublicado: true,
+                canEditProgreso: false,
+                canEditCompartido: false,
+                canEditPublicado: false,
+                isSimulation: false,
+                teamLabel: 'Líder de Entrega'
+              };
+            }
           }
 
           if (previewTeam) {
