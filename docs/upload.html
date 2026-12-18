@@ -2158,9 +2158,11 @@
           // Líder de Entrega ve En Progreso de todos los equipos de tarea
           if (!previewTeam) {
             const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
-            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
-            const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
-            if (dlEmail && dlEmail === email) return true;
+            const iso = proj.iso19650 || {};
+            const dlRaw = iso.deliveryLeader || iso.deliveryLeaders || iso.deliveryLead || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
+            const dlList = Array.isArray(dlRaw) ? dlRaw : (dlRaw ? [dlRaw] : []);
+            const isDl = dlList.some(dl => (typeof dl === 'string' ? dl : String((dl && (dl.email || dl.username || dl.correo)) || '')).toLowerCase().trim() === email);
+            if (isDl) return true;
           }
 
           // 1. MANAGE ACTION (PROMOTE, DELETE, NEW VERSION)
@@ -2369,9 +2371,11 @@
           // Líder de Entrega ve En Progreso de todos los equipos de tarea
           if (!previewTeam) {
             const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
-            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
-            const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
-            if (dlEmail && dlEmail === email) return true;
+            const iso = proj.iso19650 || {};
+            const dlRaw = iso.deliveryLeader || iso.deliveryLeaders || iso.deliveryLead || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
+            const dlList = Array.isArray(dlRaw) ? dlRaw : (dlRaw ? [dlRaw] : []);
+            const isDl = dlList.some(dl => (typeof dl === 'string' ? dl : String((dl && (dl.email || dl.username || dl.correo)) || '')).toLowerCase().trim() === email);
+            if (isDl) return true;
           }
 
           if (privileges.canConfigureVisibility && !previewTeam) {
@@ -2394,9 +2398,11 @@
             const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
             const uEmail = String(ua.username || ua.email || '').toLowerCase().trim();
             const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
-            const dl = (proj.iso19650 && proj.iso19650.deliveryLeader) || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
-            const dlEmail = typeof dl === 'string' ? dl.toLowerCase().trim() : String((dl && (dl.email || dl.username || dl.correo)) || '').toLowerCase().trim();
-            if (uEmail && dlEmail && uEmail === dlEmail) {
+            const iso = proj.iso19650 || {};
+            const dlRaw = iso.deliveryLeader || iso.deliveryLeaders || iso.deliveryLead || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
+            const dlList = Array.isArray(dlRaw) ? dlRaw : (dlRaw ? [dlRaw] : []);
+            const isDl = uEmail && dlList.some(dl => (typeof dl === 'string' ? dl : String((dl && (dl.email || dl.username || dl.correo)) || '')).toLowerCase().trim() === uEmail);
+            if (isDl) {
               return {
                 canViewProgreso: true,
                 canViewCompartido: true,
@@ -7265,8 +7271,9 @@
           }
           if (item.status === 'PENDIENTE_LIDER_ENTREGA') {
             if (item.deliveryLeaderApproval && String(item.deliveryLeaderApproval.email || '').toLowerCase().trim() === email) return false;
-            const dl = iso.deliveryLeader || proj.deliveryLeader || proj.liderEntrega;
-            if (dl) return matchUser(dl);
+            const dlRaw = iso.deliveryLeader || iso.deliveryLeaders || iso.deliveryLead || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
+            const dlList = Array.isArray(dlRaw) ? dlRaw : (dlRaw ? [dlRaw] : []);
+            if (dlList.length > 0) return dlList.some(matchUser);
             return roleStr.includes('entrega');
           }
           if (item.status === 'PENDIENTE_ADMIN_PROYECTO') {
