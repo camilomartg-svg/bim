@@ -370,6 +370,19 @@
             pendingApprovals = appList.filter(a => a && a.status !== 'APROBADO_LIDER' && a.status !== 'APROBADO_PUBLICADO');
           }
         }
+        if (pendingApprovals.length === 0 && window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function') {
+          const centralList = await window.NoraDriveStore.getJson('config-notificaciones-aprobaciones.json', { force: true }).catch(() => []);
+          if (Array.isArray(centralList)) {
+            const isSuper = String(ua.rol || ua.role || ua.tipo || '').toLowerCase().includes('super');
+            const myCompanyIds = new Set((companies || []).filter(c => {
+              if (isSuper) return true;
+              const inAdmins = Array.isArray(c.admins) && c.admins.some(a => String(a || '').toLowerCase().trim() === email);
+              const inMembers = Array.isArray(c.members) && c.members.some(m => String((m && (m.email || m)) || '').toLowerCase().trim() === email);
+              return inAdmins || inMembers;
+            }).map(c => c.id));
+            pendingApprovals = centralList.filter(a => a && a.status !== 'APROBADO_LIDER' && a.status !== 'APROBADO_PUBLICADO' && (isSuper || !a.empresa || myCompanyIds.has(a.empresa)));
+          }
+        }
         if (pendingApprovals.length === 0) {
           const globalList = JSON.parse(localStorage.getItem('nora_global_pending_approvals_v1') || '[]') || [];
           if (Array.isArray(globalList)) {
@@ -422,7 +435,7 @@
             <div style="font-size:11px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.04em;margin:10px 0 6px;padding-top:8px;border-top:1px solid #e2e8f0;">Aprobaciones a Compartido</div>
             ${pendingApprovals.map(pa => {
               const up = new URLSearchParams(window.location.search);
-              const targetUrl = pa._uploadSearch ? `upload.html${pa._uploadSearch}` : `upload.html?empresa=${encodeURIComponent(up.get('empresa') || '')}&project=${encodeURIComponent(up.get('project') || '')}&openApprovals=1`;
+              const targetUrl = pa.uploadSearch ? `upload.html${pa.uploadSearch}` : (pa._uploadSearch ? `upload.html${pa._uploadSearch}` : `upload.html?empresa=${encodeURIComponent(up.get('empresa') || '')}&project=${encodeURIComponent(up.get('project') || '')}&openApprovals=1`);
               return `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid #f1f5f9;">
                 <div style="min-width:0;">

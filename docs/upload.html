@@ -6905,6 +6905,27 @@
         try {
           if (window.NoraDriveStore && typeof window.NoraDriveStore.saveJson === 'function') {
             await window.NoraDriveStore.saveJson(`config-${key}.json`, list);
+            // Sincronizar pendientes en el archivo central de notificaciones
+            const params = new URLSearchParams(location.search);
+            const empId = params.get('empresa') || '';
+            const projId = params.get('project') || '';
+            const central = await window.NoraDriveStore.getJson('config-notificaciones-aprobaciones.json', { force: true }).catch(() => []);
+            const others = Array.isArray(central) ? central.filter(x => !(x && x.empresa === empId && x.project === projId)) : [];
+            const mine = (list || [])
+              .filter(a => a && a.status !== 'APROBADO_LIDER' && a.status !== 'APROBADO_PUBLICADO')
+              .map(a => ({
+                id: a.id,
+                transmittalId: a.transmittalId || a.id,
+                empresa: empId,
+                project: projId,
+                uploadSearch: location.search,
+                authorName: a.authorName || 'Usuario',
+                description: a.description || '',
+                status: a.status,
+                purpose: a.purpose || 'Compartido',
+                files: (a.files || []).map(f => ({ name: f.name }))
+              }));
+            await window.NoraDriveStore.saveJson('config-notificaciones-aprobaciones.json', [...mine, ...others]);
           }
         } catch (e) {}
         updatePendingBadge(list);
