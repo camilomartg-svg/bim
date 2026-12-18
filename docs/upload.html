@@ -1353,10 +1353,13 @@
             : [];
           const isProjectAdmin = isCompanyAdmin || projectAdmins.includes(email);
 
-          // Only Superadministradores, Administradores de Empresa and Administradores del Proyecto
-          const canConfigureVisibility = isSuperAdmin || isCompanyAdmin || isProjectAdmin;
+          const isDeliveryLeader = String(activeProject?.iso19650?.liderEquipoEntrega || '').toLowerCase().trim() === email;
+          const isTeamLeader = Array.isArray(activeProject?.iso19650?.deliveryTeams) && activeProject.iso19650.deliveryTeams.some(dt => String(dt.leadEmail || '').toLowerCase().trim() === email);
 
-          return { isSuperAdmin, isCompanyAdmin, isProjectAdmin, canConfigureVisibility, email, currentUser };
+          // Superadministradores, Administradores de Empresa, Administradores del Proyecto, Líderes de Entrega y Líderes de Equipo
+          const canConfigureVisibility = isSuperAdmin || isCompanyAdmin || isProjectAdmin || isDeliveryLeader || isTeamLeader;
+
+          return { isSuperAdmin, isCompanyAdmin, isProjectAdmin, isDeliveryLeader, isTeamLeader, canConfigureVisibility, email, currentUser };
         }
 
         function ensureProjectTeamStructure(project) {
