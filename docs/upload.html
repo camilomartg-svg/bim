@@ -7245,7 +7245,7 @@
           const roleStr = String(ua.rol || ua.role || ua.tipo || '').toLowerCase();
           if (roleStr.includes('super')) return true;
 
-          const proj = window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || window.__noraProjectConfig || {};
+          const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || window.__noraProjectConfig || {};
           const iso = proj.iso19650 || {};
           const matchUser = (u) => {
             if (!u) return false;
@@ -7257,7 +7257,7 @@
             if (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === email) return false;
             const teams = Array.isArray(iso.deliveryTeams) ? iso.deliveryTeams : (Array.isArray(proj.equiposDeTarea) ? proj.equiposDeTarea : (Array.isArray(window.deliveryTeams) ? window.deliveryTeams : []));
             const isTeamLeader = teams.some(t =>
-              matchUser(t.leader) || matchUser(t.lider) || matchUser(t.leaderEmail) || matchUser(t.liderEmail) ||
+              matchUser(t.leadEmail) || matchUser(t.leader) || matchUser(t.lider) || matchUser(t.leaderEmail) || matchUser(t.liderEmail) ||
               matchUser(t.teamLeader) || matchUser(t.liderEquipo) ||
               (Array.isArray(t.leaders) && t.leaders.some(matchUser))
             );
