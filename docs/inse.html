@@ -1539,7 +1539,7 @@
                     name: name,
                     username: email,
                     role: (window.newCompanyData && document.getElementById('reg-organization-search').value === window.newCompanyData.name) ? 'ADMINISTRADOR_EMPRESA' : 'INVITADO',
-                    empresa: (window.newCompanyData && document.getElementById('reg-organization-search').value === window.newCompanyData.name) ? document.getElementById('reg-organization-search').value : '',
+                    empresa: document.getElementById('reg-organization-search').value.trim(),
                     phone: phone,
                     country: country,
                     city: city,
