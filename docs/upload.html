@@ -2159,9 +2159,15 @@
           if (!previewTeam) {
             const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
             const iso = proj.iso19650 || {};
-            const dlRaw = iso.deliveryLeader || iso.deliveryLeaders || iso.deliveryLead || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
-            const dlList = Array.isArray(dlRaw) ? dlRaw : (dlRaw ? [dlRaw] : []);
-            const isDl = dlList.some(dl => (typeof dl === 'string' ? dl : String((dl && (dl.email || dl.username || dl.correo)) || '')).toLowerCase().trim() === email);
+            const checkVal = (v) => {
+              if (!v) return false;
+              if (Array.isArray(v)) return v.some(checkVal);
+              if (typeof v === 'string') return v.toLowerCase().trim() === email;
+              if (typeof v === 'object') return String(v.email || v.username || v.correo || '').toLowerCase().trim() === email;
+              return false;
+            };
+            const isDl = Object.keys(iso).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && checkVal(iso[k])) ||
+                         Object.keys(proj).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && checkVal(proj[k]));
             if (isDl) return true;
           }
 
@@ -2372,9 +2378,15 @@
           if (!previewTeam) {
             const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
             const iso = proj.iso19650 || {};
-            const dlRaw = iso.deliveryLeader || iso.deliveryLeaders || iso.deliveryLead || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
-            const dlList = Array.isArray(dlRaw) ? dlRaw : (dlRaw ? [dlRaw] : []);
-            const isDl = dlList.some(dl => (typeof dl === 'string' ? dl : String((dl && (dl.email || dl.username || dl.correo)) || '')).toLowerCase().trim() === email);
+            const checkVal = (v) => {
+              if (!v) return false;
+              if (Array.isArray(v)) return v.some(checkVal);
+              if (typeof v === 'string') return v.toLowerCase().trim() === email;
+              if (typeof v === 'object') return String(v.email || v.username || v.correo || '').toLowerCase().trim() === email;
+              return false;
+            };
+            const isDl = Object.keys(iso).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && checkVal(iso[k])) ||
+                         Object.keys(proj).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && checkVal(proj[k]));
             if (isDl) return true;
           }
 
@@ -2399,9 +2411,17 @@
             const uEmail = String(ua.username || ua.email || '').toLowerCase().trim();
             const proj = (typeof activeProject !== 'undefined' && activeProject) || window.currentProjectData || window.projectData || window.projectConfig || window.currentProject || {};
             const iso = proj.iso19650 || {};
-            const dlRaw = iso.deliveryLeader || iso.deliveryLeaders || iso.deliveryLead || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
-            const dlList = Array.isArray(dlRaw) ? dlRaw : (dlRaw ? [dlRaw] : []);
-            const isDl = uEmail && dlList.some(dl => (typeof dl === 'string' ? dl : String((dl && (dl.email || dl.username || dl.correo)) || '')).toLowerCase().trim() === uEmail);
+            const checkVal = (v) => {
+              if (!v) return false;
+              if (Array.isArray(v)) return v.some(checkVal);
+              if (typeof v === 'string') return v.toLowerCase().trim() === uEmail;
+              if (typeof v === 'object') return String(v.email || v.username || v.correo || '').toLowerCase().trim() === uEmail;
+              return false;
+            };
+            const isDl = uEmail && (
+              Object.keys(iso).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && checkVal(iso[k])) ||
+              Object.keys(proj).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && checkVal(proj[k]))
+            );
             if (isDl) {
               return {
                 canViewProgreso: true,
@@ -7271,9 +7291,9 @@
           }
           if (item.status === 'PENDIENTE_LIDER_ENTREGA') {
             if (item.deliveryLeaderApproval && String(item.deliveryLeaderApproval.email || '').toLowerCase().trim() === email) return false;
-            const dlRaw = iso.deliveryLeader || iso.deliveryLeaders || iso.deliveryLead || proj.deliveryLeader || proj.liderEntrega || proj.liderDeEntrega;
-            const dlList = Array.isArray(dlRaw) ? dlRaw : (dlRaw ? [dlRaw] : []);
-            if (dlList.length > 0) return dlList.some(matchUser);
+            const isDl = Object.keys(iso).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && (Array.isArray(iso[k]) ? iso[k].some(matchUser) : matchUser(iso[k]))) ||
+                         Object.keys(proj).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && (Array.isArray(proj[k]) ? proj[k].some(matchUser) : matchUser(proj[k])));
+            if (isDl) return true;
             return roleStr.includes('entrega');
           }
           if (item.status === 'PENDIENTE_ADMIN_PROYECTO') {
