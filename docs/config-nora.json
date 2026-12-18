@@ -37,26 +37,5 @@
     "mcmartinezg@unal.edu.co"
   ],
   "proyectos": [],
-  "projects": [
-    {
-      "name": "Proyecto de prueba I",
-      "title": "Proyecto de prueba I",
-      "slug": "nuevo-proyecto-1783953453773",
-      "status": "Planeacion",
-      "enabled": true,
-      "landing": {
-        "enabled": true,
-        "title": "NUEVO PROYECTO",
-        "map": {
-          "lat": 4.60971,
-          "lng": -74.08175,
-          "zoom": 15
-        }
-      },
-      "dataSources": {
-        "driveFolderId": "1u3SIjQ4SaxvR4jpS2qxOviKGrOPxRelw",
-        "driveFolderName": "Proyecto de prueba I"
-      }
-    }
-  ]
+  "projects": []
 }
