@@ -103,6 +103,21 @@
                 <div id="auth-container" class="hidden items-center sm:flex">
                   <a href="https://norabim.com/inse.html" class="text-[10px] font-bold uppercase tracking-widest text-[#111827] hover:text-slate-600 dark:text-white">Iniciar sesión</a>
                 </div>
+                <div class="relative">
+                  <button id="pl-notif-btn" type="button" aria-label="Notificaciones" class="relative p-1.5 rounded-full text-[#111827] dark:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">
+                    <span class="material-symbols-outlined text-[18px]">notifications</span>
+                    <span id="pl-notif-badge" class="hidden absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center">0</span>
+                  </button>
+                  <div id="pl-notif-dropdown" class="hidden absolute right-0 mt-2 w-72 bg-white dark:bg-zinc-900 rounded-2xl shadow-xl border border-slate-200 dark:border-zinc-700 p-3 z-50 text-xs">
+                    <div class="font-bold text-slate-900 dark:text-white pb-2 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between">
+                      <span>Notificaciones</span>
+                      <span id="pl-notif-count-label" class="text-[10px] text-slate-400"></span>
+                    </div>
+                    <div id="pl-notif-list" class="max-h-60 overflow-y-auto py-2 space-y-2">
+                      <p class="text-slate-400 italic text-center py-3">Sin notificaciones pendientes.</p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1218,6 +1233,50 @@
           }
         })
         .catch(() => {});
+    })();
+
+    (() => {
+      const btn = document.getElementById('pl-notif-btn');
+      const dd = document.getElementById('pl-notif-dropdown');
+      const badge = document.getElementById('pl-notif-badge');
+      const listEl = document.getElementById('pl-notif-list');
+      const countLabel = document.getElementById('pl-notif-count-label');
+      if (!btn || !dd) return;
+
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        dd.classList.toggle('hidden');
+      });
+      document.addEventListener('click', (e) => {
+        if (!dd.contains(e.target) && e.target !== btn) dd.classList.add('hidden');
+      });
+
+      const params = new URLSearchParams(location.search);
+      const projSlug = params.get('project') || 'default';
+      const storageKey = 'nora_formal_approvals_v1_' + projSlug;
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(storageKey) || '[]') || []; } catch (e) {}
+      const pending = list.filter(x => x && x.status !== 'APROBADO_LIDER' && x.status !== 'APROBADO_PUBLICADO');
+
+      if (badge) {
+        if (pending.length > 0) {
+          badge.textContent = String(pending.length);
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      }
+      if (countLabel) countLabel.textContent = pending.length ? `${pending.length} pendiente(s)` : '';
+      if (listEl && pending.length > 0) {
+        const uploadUrl = `upload.html${location.search}`;
+        listEl.innerHTML = pending.map(item => `
+          <a href="${uploadUrl}" class="block p-2.5 rounded-xl bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200 transition-colors">
+            <div class="font-bold text-slate-900 truncate">${item.transmittalId || item.id} — ${item.authorName}</div>
+            <div class="text-[11px] text-slate-600 truncate">${item.description || 'Publicación pendiente'}</div>
+            <div class="text-[10px] font-bold text-amber-700 mt-0.5">${item.status}</div>
+          </a>
+        `).join('');
+      }
     })();
   </script>
 </body>
