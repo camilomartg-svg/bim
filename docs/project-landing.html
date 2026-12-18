@@ -1254,28 +1254,55 @@
       const params = new URLSearchParams(location.search);
       const projSlug = params.get('project') || 'default';
       const storageKey = 'nora_formal_approvals_v1_' + projSlug;
-      let list = [];
-      try { list = JSON.parse(localStorage.getItem(storageKey) || '[]') || []; } catch (e) {}
-      const pending = list.filter(x => x && x.status !== 'APROBADO_LIDER' && x.status !== 'APROBADO_PUBLICADO');
 
-      if (badge) {
-        if (pending.length > 0) {
-          badge.textContent = String(pending.length);
-          badge.classList.remove('hidden');
-        } else {
-          badge.classList.add('hidden');
+      const renderNotifs = (list) => {
+        const pending = (list || []).filter(x => x && x.status !== 'APROBADO_LIDER' && x.status !== 'APROBADO_PUBLICADO');
+        if (badge) {
+          if (pending.length > 0) {
+            badge.textContent = String(pending.length);
+            badge.classList.remove('hidden');
+            badge.style.display = 'flex';
+          } else {
+            badge.classList.add('hidden');
+            badge.style.display = 'none';
+          }
         }
-      }
-      if (countLabel) countLabel.textContent = pending.length ? `${pending.length} pendiente(s)` : '';
-      if (listEl && pending.length > 0) {
-        const uploadUrl = `upload.html${location.search}`;
-        listEl.innerHTML = pending.map(item => `
-          <a href="${uploadUrl}" class="block p-2.5 rounded-xl bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200 transition-colors">
-            <div class="font-bold text-slate-900 truncate">${item.transmittalId || item.id} — ${item.authorName}</div>
-            <div class="text-[11px] text-slate-600 truncate">${item.description || 'Publicación pendiente'}</div>
-            <div class="text-[10px] font-bold text-amber-700 mt-0.5">${item.status}</div>
-          </a>
-        `).join('');
+        if (countLabel) countLabel.textContent = pending.length ? `${pending.length} pendiente(s)` : '';
+        if (listEl) {
+          if (pending.length > 0) {
+            const uploadUrl = `upload.html${location.search}`;
+            listEl.innerHTML = pending.map(item => `
+              <a href="${uploadUrl}" class="block p-2.5 rounded-xl bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200 transition-colors">
+                <div class="font-bold text-slate-900 truncate">${item.transmittalId || item.id} — ${item.authorName}</div>
+                <div class="text-[11px] text-slate-600 truncate">${item.description || 'Publicación pendiente'}</div>
+                <div class="text-[10px] font-bold text-amber-700 mt-0.5">${item.status}</div>
+              </a>
+            `).join('');
+          } else {
+            listEl.innerHTML = '<p class="text-slate-400 italic text-center py-3">Sin notificaciones pendientes.</p>';
+          }
+        }
+      };
+
+      let localList = [];
+      try { localList = JSON.parse(localStorage.getItem(storageKey) || '[]') || []; } catch (e) {}
+      renderNotifs(localList);
+
+      // Sincronizar desde Drive en segundo plano si está disponible
+      const empParam = params.get('empresa') || '';
+      const projName = params.get('driveFolderName') || projSlug;
+      if (empParam && projName) {
+        const apiUrl = 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+        fetch(`${apiUrl}?action=getProjectConfig&empresa=${encodeURIComponent(empParam)}&proyecto=${encodeURIComponent(projName)}&t=${Date.now()}`)
+          .then(r => r.json())
+          .then(j => {
+            const approvals = j && j.data && Array.isArray(j.data.formalApprovals) ? j.data.formalApprovals : null;
+            if (approvals) {
+              localStorage.setItem(storageKey, JSON.stringify(approvals));
+              renderNotifs(approvals);
+            }
+          })
+          .catch(() => {});
       }
     })();
   </script>
