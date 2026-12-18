@@ -7065,13 +7065,23 @@
           unitEl.innerHTML = '<option value="">No configurado (opcional)</option>';
           try {
             const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
-            const empParam = params.get('empresa') || ua.empresa || '';
-            const projParam = params.get('project') || params.get('driveFolderName') || '';
+            const empParam = window.currentCompanyName || ua.empresa || params.get('empresa') || '';
+            const projParam = params.get('driveFolderName') || params.get('projectName') || params.get('project') || '';
             if (empParam && projParam) {
+              let units = [];
               const r = await fetch(`${apiUrl}?action=getIncidentsLocations&empresa=${encodeURIComponent(empParam)}&proyecto=${encodeURIComponent(projParam)}&t=${Date.now()}`);
               const j = await r.json();
               if (j && Array.isArray(j.units) && j.units.length > 0) {
-                unitEl.innerHTML = '<option value="">General / Todas las unidades</option>' + j.units.map(u => `<option value="${u.name}">${u.name}</option>`).join('');
+                units = j.units;
+              } else {
+                const rc = await fetch(`${apiUrl}?action=getIncidentsProjectConfig&empresa=${encodeURIComponent(empParam)}&proyecto=${encodeURIComponent(projParam)}&t=${Date.now()}`);
+                const jc = await rc.json();
+                if (jc && jc.config && Array.isArray(jc.config.locations)) {
+                  units = jc.config.locations;
+                }
+              }
+              if (units.length > 0) {
+                unitEl.innerHTML = '<option value="">General / Todas las unidades</option>' + units.map(u => `<option value="${u.name}">${u.name}</option>`).join('');
               }
             }
           } catch (e) {}
