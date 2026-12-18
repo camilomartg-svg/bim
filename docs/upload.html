@@ -2381,8 +2381,8 @@
             const checkVal = (v) => {
               if (!v) return false;
               if (Array.isArray(v)) return v.some(checkVal);
-              if (typeof v === 'string') return v.toLowerCase().trim() === email;
-              if (typeof v === 'object') return String(v.email || v.username || v.correo || '').toLowerCase().trim() === email;
+              if (typeof v === 'string') return v.toLowerCase().trim() === uEmail;
+              if (typeof v === 'object') return String(v.email || v.username || v.correo || '').toLowerCase().trim() === uEmail;
               return false;
             };
             const isDl = Object.keys(iso).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && checkVal(iso[k])) ||
