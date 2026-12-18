@@ -6911,11 +6911,15 @@
       };
 
       const updatePendingBadge = (list) => {
+        const pending = (list || []).filter(a => a && a.status !== 'APROBADO_LIDER' && a.status !== 'APROBADO_PUBLICADO');
+        try {
+          const projSlug = new URLSearchParams(location.search).get('project') || 'default';
+          localStorage.setItem('nora_global_pending_approvals_v1', JSON.stringify(pending.map(p => ({ ...p, _projectSlug: projSlug, _uploadSearch: location.search }))));
+        } catch (e) {}
         const badge = document.getElementById('nora-approvals-pending-badge');
         if (!badge) return;
-        const count = (list || []).filter(a => a.status === 'PENDIENTE_LIDER').length;
-        badge.textContent = count;
-        badge.classList.toggle('hidden', count === 0);
+        badge.textContent = pending.length;
+        badge.classList.toggle('hidden', pending.length === 0);
       };
 
       const resolveUserSignature = async (email, uaObj) => {

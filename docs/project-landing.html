@@ -1286,6 +1286,9 @@
 
       let localList = [];
       try { localList = JSON.parse(localStorage.getItem(storageKey) || '[]') || []; } catch (e) {}
+      if (localList.length === 0) {
+        try { localList = JSON.parse(localStorage.getItem('nora_global_pending_approvals_v1') || '[]') || []; } catch (e) {}
+      }
       renderNotifs(localList);
 
       // Sincronizar desde Drive en segundo plano si está disponible
