@@ -2537,7 +2537,13 @@
 
         // Dynamically recalculate authorized files, tabs and active view
         function refreshAuthorizedProjectFiles() {
-          if (typeof activeProject !== 'undefined' && activeProject) window.__noraActiveProject = activeProject;
+          if (typeof activeProject !== 'undefined' && activeProject) {
+            window.__noraActiveProject = activeProject;
+            const appModal = document.getElementById('modal-approvals-list');
+            if (appModal && !appModal.classList.contains('hidden') && typeof window.openApprovalsListModal === 'function') {
+              window.openApprovalsListModal();
+            }
+          }
           allProjectFiles = (rawProjectFilesCache || []).filter(f => isUserAuthorizedForFile(f, 'view') && !f._derivedFromIfc && !f._derivedFromRvt);
 
           const effective = getCurrentEffectivePermissions();
@@ -7520,7 +7526,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         const attr = btn.getAttribute('onclick') || '';
-        const isPub = attr.includes('PUBLICADO');
+        const isPub = /'PUBLICADO'\s*\)/.test(attr);
         const m = attr.match(/promoteFile\([^,]+,\s*'([^']+)'/);
         let fileObj = null;
         if (m && m[1]) {
