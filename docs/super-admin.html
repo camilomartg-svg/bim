@@ -1435,6 +1435,45 @@
   <datalist id="global-users-datalist"></datalist>
   <script src="super-admin.js?v=52"></script>
   <script src="nora-user-header.js"></script>
+  <script>
+    (async () => {
+      const renderPendingInTab = async () => {
+        const sec = document.getElementById('pending-requests-section');
+        const tbody = document.getElementById('pending-requests-list');
+        const countEl = document.getElementById('pending-count');
+        if (!sec || !tbody) return;
+        try {
+          if (!window.NoraDriveStore || typeof window.NoraDriveStore.getJson !== 'function') return;
+          const list = await window.NoraDriveStore.getJson('empresas.json', { force: false }).catch(() => []);
+          if (!Array.isArray(list)) return;
+          const activeCard = document.querySelector('#companies-list .ring-2, #companies-list [data-company-id].border-blue-500, #companies-list > div');
+          const activeId = activeCard ? (activeCard.getAttribute('data-company-id') || '') : '';
+          const comp = list.find(c => c && !c.deleted && (activeId ? c.id === activeId : Array.isArray(c.pendingMembers) && c.pendingMembers.length > 0));
+          const pending = (comp && Array.isArray(comp.pendingMembers)) ? comp.pendingMembers : [];
+          if (countEl) countEl.textContent = String(pending.length);
+          if (pending.length === 0) {
+            sec.classList.add('hidden');
+            tbody.innerHTML = '';
+            return;
+          }
+          sec.classList.remove('hidden');
+          tbody.innerHTML = pending.map(pm => `
+            <tr class="hover:bg-amber-100/40">
+              <td class="py-3 px-4 text-xs font-bold text-slate-800">${pm.name || pm.email || 'Usuario'}</td>
+              <td class="py-3 px-4 text-xs text-slate-600">${pm.email || ''}</td>
+              <td class="py-3 px-4 text-xs text-slate-500">${pm.especialidad || '—'}</td>
+              <td class="py-3 px-4 text-xs text-right space-x-2">
+                <button type="button" onclick="window._noraHandleJoinRequest && window._noraHandleJoinRequest('${comp.id}','${pm.email}',true)" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">Aceptar</button>
+                <button type="button" onclick="window._noraHandleJoinRequest && window._noraHandleJoinRequest('${comp.id}','${pm.email}',false)" class="px-3 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold cursor-pointer">Rechazar</button>
+              </td>
+            </tr>
+          `).join('');
+        } catch (e) {}
+      };
+      setTimeout(renderPendingInTab, 1200);
+      document.getElementById('tab-usuarios')?.addEventListener('click', () => setTimeout(renderPendingInTab, 200));
+    })();
+  </script>
 </body>
 
 </html>
