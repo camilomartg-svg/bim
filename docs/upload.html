@@ -7459,17 +7459,28 @@
               const proj = window.__noraActiveProject || (typeof activeProject !== 'undefined' && activeProject) || {};
               const ds = proj.dataSources || {};
               let viewerPath = '';
-              if (ext === 'pdf') viewerPath = (proj.actions && proj.actions.pdf && proj.actions.pdf.href) || 'pdf.html';
-              else if (ext === 'dwg' || ext === 'dxf') viewerPath = (proj.actions && proj.actions.dwg && proj.actions.dwg.href) || 'dwg.html';
-              else viewerPath = (proj.actions && proj.actions.ifc && proj.actions.ifc.href) || 'VSR_IFC_simplificado/index.html';
+              if (ext === 'pdf') viewerPath = 'VSR_PDFA/';
+              else if (ext === 'dwg' || ext === 'dxf') viewerPath = 'VSR_DWGA/';
+              else viewerPath = 'VSR_IFCA/';
               const vUrl = new URL(viewerPath, window.location.href);
               if (params.get('empresa')) vUrl.searchParams.set('empresa', params.get('empresa'));
               if (params.get('project')) vUrl.searchParams.set('project', params.get('project'));
               if (ds.driveFolderName || params.get('driveFolderName')) vUrl.searchParams.set('driveFolderName', ds.driveFolderName || params.get('driveFolderName'));
               if (ds.driveFolderId || params.get('driveFolderId')) vUrl.searchParams.set('driveFolderId', ds.driveFolderId || params.get('driveFolderId'));
-              const vFileId = (f.companionFrag && f.companionFrag.fileId) || f.fileId || '';
-              const vFileName = (f.companionFrag && f.companionFrag.name) || f.name || '';
-              const vJsonId = (f.companionFrag && f.companionFrag.jsonId) || f.jsonId || '';
+              if (ds.driveScriptUrl) vUrl.searchParams.set('driveScriptUrl', ds.driveScriptUrl);
+              let vFileId = (f.companionFrag && f.companionFrag.fileId) || f.fileId || '';
+              let vFileName = (f.companionFrag && f.companionFrag.name) || f.name || '';
+              let vJsonId = (f.companionFrag && f.companionFrag.jsonId) || f.jsonId || '';
+              if ((ext === 'rvt' || ext === 'ifc') && (!f.companionFrag || !f.companionFrag.fileId)) {
+                const allLoaded = window.__noraAllLoadedFiles || window.allProjectFiles || window.projectFiles || [];
+                const baseName = String(f.name || '').replace(/\.[^.]+$/, '').toLowerCase();
+                const fragMatch = allLoaded.find(x => x && x.name && /\.frag$/i.test(x.name) && x.name.replace(/\.[^.]+$/, '').toLowerCase() === baseName);
+                if (fragMatch) {
+                  vFileId = fragMatch.fileId || vFileId;
+                  vFileName = fragMatch.name || vFileName;
+                  vJsonId = fragMatch.jsonId || vJsonId;
+                }
+              }
               if (vFileId) vUrl.searchParams.set('fileId', vFileId);
               if (vFileName) vUrl.searchParams.set('file', vFileName);
               if (vJsonId) vUrl.searchParams.set('jsonId', vJsonId);
