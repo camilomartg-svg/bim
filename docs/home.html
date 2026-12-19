@@ -522,7 +522,9 @@
                                 (rt.leadEmail && rt.leadEmail.toLowerCase().trim() === userEmail) ||
                                 (Array.isArray(rt.members) && rt.members.some(m => String(m || '').toLowerCase().trim() === userEmail))
                             );
-                            return inMembers || inProjectAdmins || inDelivery || inReceiver;
+                            const isDeliveryLeader = String(p.iso19650?.liderEquipoEntrega || '').toLowerCase().trim() === userEmail;
+                            const isObraDirector = String(p.iso19650?.directorDeObra || '').toLowerCase().trim() === userEmail;
+                            return inMembers || inProjectAdmins || inDelivery || inReceiver || isDeliveryLeader || isObraDirector;
                         });
                     }
                 } else {
