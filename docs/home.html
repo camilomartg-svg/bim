@@ -507,7 +507,8 @@
                 }
 
                 if (userAccount) {
-                    const userEmail = (userAccount.username || userAccount.email || '').toLowerCase().trim();
+                    const userEmail = [userAccount.email, userAccount.username].map(v => String(v || '').toLowerCase().trim()).find(v => v.includes('@')) || String(userAccount.email || userAccount.username || '').toLowerCase().trim();
+                    const emailOf = (x) => (typeof x === 'string' ? x : (x && (x.email || x.username || x.correo)) || '').toLowerCase().trim();
                     const isGlobalSuperAdmin = userAccount.role === 'SUPER_ADMINISTRADOR' || userAccount.role === 'SUPER_ADMIN' || userEmail === 'imagina3ddesign@gmail.com' || userEmail === 'mcmartinezg@unal.edu.co';
                     if (!isGlobalSuperAdmin && !isCompanyAdminForCurrent) {
                         filteredProjects = filteredProjects.filter(p => {
@@ -515,16 +516,18 @@
                             const inProjectAdmins = Array.isArray(p.iso19650?.projectAdmins) && p.iso19650.projectAdmins.some(a => String(a || '').toLowerCase().trim() === userEmail);
                             const inDelivery = Array.isArray(p.iso19650?.deliveryTeams) && p.iso19650.deliveryTeams.some(dt =>
                                 (dt.leadEmail && dt.leadEmail.toLowerCase().trim() === userEmail) ||
-                                (Array.isArray(dt.members) && dt.members.some(m => String(m || '').toLowerCase().trim() === userEmail)) ||
-                                (Array.isArray(dt.taskTeams) && dt.taskTeams.some(tt => Array.isArray(tt.members) && tt.members.some(m => String(m || '').toLowerCase().trim() === userEmail)))
+                                (Array.isArray(dt.members) && dt.members.some(m => emailOf(m) === userEmail)) ||
+                                (Array.isArray(dt.taskTeams) && dt.taskTeams.some(tt => (tt.leadEmail && emailOf(tt.leadEmail) === userEmail) || (Array.isArray(tt.members) && tt.members.some(m => emailOf(m) === userEmail))))
                             );
                             const inReceiver = Array.isArray(p.iso19650?.receiverTeams) && p.iso19650.receiverTeams.some(rt =>
                                 (rt.leadEmail && rt.leadEmail.toLowerCase().trim() === userEmail) ||
-                                (Array.isArray(rt.members) && rt.members.some(m => String(m || '').toLowerCase().trim() === userEmail))
+                                (Array.isArray(rt.members) && rt.members.some(m => emailOf(m) === userEmail))
                             );
-                            const isDeliveryLeader = String(p.iso19650?.liderEquipoEntrega || '').toLowerCase().trim() === userEmail;
-                            const isObraDirector = String(p.iso19650?.directorDeObra || '').toLowerCase().trim() === userEmail;
-                            return inMembers || inProjectAdmins || inDelivery || inReceiver || isDeliveryLeader || isObraDirector;
+                            const inBranches = Boolean(p.iso19650?.memberBranches && Object.keys(p.iso19650.memberBranches).some(k => k.toLowerCase().trim() === userEmail));
+                            const inTaskTeamsLegacy = Array.isArray(p.equiposDeTarea) && p.equiposDeTarea.some(et => Array.isArray(et.members) && et.members.some(m => emailOf(m) === userEmail));
+                            const isDeliveryLeader = emailOf(p.iso19650?.liderEquipoEntrega) === userEmail;
+                            const isObraDirector = emailOf(p.iso19650?.directorDeObra) === userEmail;
+                            return inMembers || inProjectAdmins || inDelivery || inReceiver || inBranches || inTaskTeamsLegacy || isDeliveryLeader || isObraDirector;
                         });
                     }
                 } else {
