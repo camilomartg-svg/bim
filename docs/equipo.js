@@ -4635,7 +4635,7 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
             ${taskTeams.length > 0 ? `
               <div class="space-y-2">
                 <span class="block text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">Equipos de Tarea / Disciplinas (${taskTeams.length}):</span>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="grid grid-cols-1 gap-2.5">
                   ${taskTeams.map(tt => `
                     <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60">
                       <div class="flex items-center gap-2 min-w-0">
