@@ -4604,6 +4604,11 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
               <span class="flex items-center gap-1.5">
                 <span class="material-symbols-outlined text-[16px]">stars</span> Adjudicatario Principal (Líder B)
               </span>
+              ${(dt.leadEmail && (canCreateDeliveryTeams || isCurrentLeader)) ? `
+                <button type="button" onclick="window.setDeliveryTeamLead && window.setDeliveryTeamLead('${dt.id}', '')" class="p-1 rounded-lg text-blue-600/70 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer" title="Quitar líder de este equipo">
+                  <span class="material-symbols-outlined text-[15px]">close</span>
+                </button>
+              ` : ''}
             </div>
             <div class="font-bold text-sm text-slate-900 dark:text-white">${escapeHtml(leadMeta.name || 'Sin Líder Asignado')}</div>
             <div class="text-xs text-slate-500 dark:text-slate-400 font-mono">${escapeHtml(leadMeta.email || '-')}</div>
