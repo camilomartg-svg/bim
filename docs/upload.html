@@ -1356,8 +1356,8 @@
           const isDeliveryLeader = String(activeProject?.iso19650?.liderEquipoEntrega || '').toLowerCase().trim() === email;
           const isTeamLeader = Array.isArray(activeProject?.iso19650?.deliveryTeams) && activeProject.iso19650.deliveryTeams.some(dt => String(dt.leadEmail || '').toLowerCase().trim() === email);
 
-          // Superadministradores, Administradores de Empresa, Administradores del Proyecto, Líderes de Entrega y Líderes de Equipo
-          const canConfigureVisibility = isSuperAdmin || isCompanyAdmin || isProjectAdmin || isDeliveryLeader || isTeamLeader;
+          // Solo Superadministradores, Administradores de Empresa y Administradores del Proyecto tienen vista de administrador completa
+          const canConfigureVisibility = isSuperAdmin || isCompanyAdmin || isProjectAdmin;
 
           return { isSuperAdmin, isCompanyAdmin, isProjectAdmin, isDeliveryLeader, isTeamLeader, canConfigureVisibility, email, currentUser };
         }
