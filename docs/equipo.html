@@ -561,7 +561,33 @@
         </div>
 
         <!-- Delivery Teams Container -->
-        <div id="delivery-teams-container" class="mt-6 space-y-6">
+        <div class="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <div id="delivery-teams-container" class="space-y-6"></div>
+          <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 p-4 space-y-3 lg:sticky lg:top-20">
+            <div class="flex items-center gap-2 border-b border-slate-200/70 dark:border-slate-800 pb-3">
+              <span class="material-symbols-outlined text-emerald-600 dark:text-emerald-400 text-[18px]">person</span>
+              <div>
+                <h3 class="text-xs font-black uppercase tracking-[0.16em] text-slate-900 dark:text-white">Personal del Proyecto</h3>
+                <p class="text-[11px] text-slate-400">Lista de participantes y su equipo asignado.</p>
+              </div>
+            </div>
+            <div class="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <div class="overflow-x-auto max-h-[65vh] overflow-y-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-400 uppercase text-[9px] tracking-wider font-bold border-b border-slate-200 dark:border-slate-800 sticky top-0">
+                    <tr>
+                      <th class="py-2.5 px-3">Nombre</th>
+                      <th class="py-2.5 px-3">Email</th>
+                      <th class="py-2.5 px-3">Equipo de Tarea</th>
+                    </tr>
+                  </thead>
+                  <tbody id="delivery-members-mirror-body" class="divide-y divide-slate-100 dark:divide-slate-800/60"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="_removed_delivery_placeholder" class="hidden">
           <!-- Populated by JS -->
         </div>
 
@@ -1261,5 +1287,26 @@
   <!-- Application Logic -->
   <script src="equipo.js?v=67"></script>
   <script src="nora-user-header.js"></script>
+  <script>
+    (() => {
+      const src = document.getElementById('teams-members-table-body');
+      const dst = document.getElementById('delivery-members-mirror-body');
+      if (!src || !dst) return;
+      const sync = () => {
+        const rows = Array.from(src.querySelectorAll('tr'));
+        if (rows.length === 0) {
+          dst.innerHTML = '<tr><td colspan="3" class="py-6 px-3 text-center text-slate-400 italic">Sin participantes disponibles.</td></tr>';
+          return;
+        }
+        dst.innerHTML = rows.map(r => {
+          const tds = r.querySelectorAll('td');
+          if (tds.length < 5) return `<tr><td colspan="3" class="py-4 px-3 text-center text-slate-400 italic">${r.textContent.trim()}</td></tr>`;
+          return `<tr><td class="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">${tds[2].innerHTML}</td><td class="py-2.5 px-3 text-slate-500">${tds[3].innerHTML}</td><td class="py-2.5 px-3">${tds[4].innerHTML}</td></tr>`;
+        }).join('');
+      };
+      sync();
+      new MutationObserver(sync).observe(src, { childList: true, subtree: true });
+    })();
+  </script>
 </body>
 </html>
