@@ -4639,7 +4639,7 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
                   ${taskTeams.map(tt => {
                     const ttMembers = Array.isArray(tt.members) ? tt.members.filter(Boolean) : [];
                     return `
-                    <div ondragover="event.preventDefault(); this.classList.add('ring-2','ring-emerald-500');" ondragleave="this.classList.remove('ring-2','ring-emerald-500');" ondrop="event.preventDefault(); this.classList.remove('ring-2','ring-emerald-500'); const em=event.dataTransfer.getData('text/plain'); if(em && window.assignMemberToTaskTeam) window.assignMemberToTaskTeam(em, '${dt.id}:::${tt.id}');" class="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 overflow-hidden transition-all">
+                    <div ondragover="event.preventDefault(); this.classList.add('ring-2','ring-emerald-500');" ondragleave="this.classList.remove('ring-2','ring-emerald-500');" ondrop="event.preventDefault(); this.classList.remove('ring-2','ring-emerald-500'); const em=event.dataTransfer.getData('text/plain'); if(em && window.changeUserDeliveryTaskTeam) window.changeUserDeliveryTaskTeam(em, '${dt.id}:::${tt.id}');" class="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 overflow-hidden transition-all">
                       <div class="flex items-center justify-between gap-2 px-3.5 py-2.5">
                         <div class="flex items-center gap-2 min-w-0">
                           <span class="material-symbols-outlined text-[16px] text-emerald-600 dark:text-emerald-400 shrink-0">check_box</span>
