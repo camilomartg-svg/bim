@@ -1314,10 +1314,21 @@
       const sync = () => {
         const dlEl = document.getElementById('delivery-leader-display');
         if (dlEl) {
+          let dlText = '';
           const email = (window.activeProject && window.activeProject.iso19650 && window.activeProject.iso19650.liderEquipoEntrega) || '';
-          const row = email ? Array.from(src.querySelectorAll('tr')).find(r => r.textContent.toLowerCase().includes(email.toLowerCase())) : null;
-          const nameTxt = row && row.querySelectorAll('td')[2] ? row.querySelectorAll('td')[2].textContent.trim() : '';
-          dlEl.textContent = email ? (nameTxt ? `${nameTxt} (${email})` : email) : 'Sin asignar';
+          if (email) {
+            const row = Array.from(src.querySelectorAll('tr')).find(r => r.textContent.toLowerCase().includes(email.toLowerCase()));
+            const nameTxt = row && row.querySelectorAll('td')[2] ? row.querySelectorAll('td')[2].textContent.trim() : '';
+            dlText = nameTxt ? `${nameTxt} (${email})` : email;
+          } else {
+            const nodes = Array.from(document.querySelectorAll('#tab-content-org div, #tab-content-org span, #tab-content-overview div, #tab-content-overview span'));
+            const labelEl = nodes.find(el => el.children.length === 0 && /l[ií]der de entrega/i.test((el.textContent || '').trim()));
+            if (labelEl && labelEl.nextElementSibling) {
+              const nameFromOrg = (labelEl.nextElementSibling.textContent || '').trim();
+              if (nameFromOrg && !/sin asignar/i.test(nameFromOrg)) dlText = nameFromOrg;
+            }
+          }
+          dlEl.textContent = dlText || 'Sin asignar';
         }
         const rows = Array.from(src.querySelectorAll('tr'));
         if (rows.length === 0) {
