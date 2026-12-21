@@ -1345,7 +1345,7 @@
           const leaderBtn = dtId
             ? `<button type="button" onclick="window.setDeliveryTeamLeader && window.setDeliveryTeamLeader('${dtId}', '${mEmail}')" class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 text-[10px] font-bold whitespace-nowrap cursor-pointer">Nombrar Líder</button>`
             : `<span class="text-[10px] text-slate-300 italic">—</span>`;
-          return `<tr><td class="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">${tds[2].innerHTML}</td><td class="py-2.5 px-3 text-slate-500">${tds[3].innerHTML}</td><td class="py-2.5 px-3">${tds[4].innerHTML}</td><td class="py-2.5 px-3 text-right">${leaderBtn}</td></tr>`;
+          return `<tr draggable="true" ondragstart="event.dataTransfer.setData('text/plain', '${mEmail}');" class="cursor-grab active:cursor-grabbing hover:bg-slate-50 dark:hover:bg-slate-800/50"><td class="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">${tds[2].innerHTML}</td><td class="py-2.5 px-3 text-slate-500">${tds[3].innerHTML}</td><td class="py-2.5 px-3">${tds[4].innerHTML}</td><td class="py-2.5 px-3 text-right">${leaderBtn}</td></tr>`;
         }).join('');
       };
       sync();
