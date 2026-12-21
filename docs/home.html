@@ -647,7 +647,7 @@
                         configFileName = `config-${cleanEmpId.replace(/\s+/g, '_')}.json`;
                         try {
                             const empresas = (window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function')
-                                ? await window.NoraDriveStore.getJson('empresas.json')
+                                ? await window.NoraDriveStore.getJson('empresas.json', { force: true })
                                 : await (await fetch('empresas.json')).json();
                             if (Array.isArray(empresas)) {
                                 const emp = empresas.find(e => 
