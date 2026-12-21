@@ -4954,7 +4954,11 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
     }
 
     if (!email) {
-      window.showToast('Debe asignarse un Líder de Entrega (B).', 'error');
+      dt.leadEmail = '';
+      evaluatePermissions();
+      renderAllViews();
+      syncTeams();
+      window.showToast('Líder removido de este equipo.', 'info');
       return;
     }
 
