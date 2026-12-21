@@ -4636,22 +4636,42 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
               <div class="space-y-2">
                 <span class="block text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">Equipos de Tarea / Disciplinas (${taskTeams.length}):</span>
                 <div class="grid grid-cols-1 gap-2.5">
-                  ${taskTeams.map(tt => `
-                    <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60">
-                      <div class="flex items-center gap-2 min-w-0">
-                        <span class="material-symbols-outlined text-[16px] text-emerald-600 dark:text-emerald-400 shrink-0">check_box</span>
-                        <div class="min-w-0">
-                          <div class="text-xs font-bold text-emerald-900 dark:text-emerald-100 truncate">${escapeHtml(tt.name)}</div>
-                          <div class="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 truncate">${escapeHtml(tt.discipline || 'General')}</div>
+                  ${taskTeams.map(tt => {
+                    const ttMembers = Array.isArray(tt.members) ? tt.members.filter(Boolean) : [];
+                    return `
+                    <div class="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 overflow-hidden">
+                      <div class="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                        <div class="flex items-center gap-2 min-w-0">
+                          <span class="material-symbols-outlined text-[16px] text-emerald-600 dark:text-emerald-400 shrink-0">check_box</span>
+                          <div class="min-w-0">
+                            <div class="text-xs font-bold text-emerald-900 dark:text-emerald-100 truncate">${escapeHtml(tt.name)}</div>
+                            <div class="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 truncate">${escapeHtml(tt.discipline || 'General')} • ${ttMembers.length} integrante(s)</div>
+                          </div>
                         </div>
+                        ${(canCreateDeliveryTeams || isCurrentLeader) ? `
+                          <button onclick="deleteTaskTeam('${dt.id}', '${tt.id}')" class="p-1 rounded-lg text-emerald-600 dark:text-emerald-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors flex items-center shrink-0 cursor-pointer" title="Eliminar disciplina">
+                            <span class="material-symbols-outlined text-[14px] font-bold">close</span>
+                          </button>
+                        ` : ''}
                       </div>
-                      ${(canCreateDeliveryTeams || isCurrentLeader) ? `
-                        <button onclick="deleteTaskTeam('${dt.id}', '${tt.id}')" class="p-1 rounded-lg text-emerald-600 dark:text-emerald-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors flex items-center shrink-0 cursor-pointer" title="Eliminar disciplina">
-                          <span class="material-symbols-outlined text-[14px] font-bold">close</span>
-                        </button>
-                      ` : ''}
+                      ${ttMembers.length > 0 ? `
+                        <div class="border-t border-emerald-200/70 dark:border-emerald-800/50 bg-white/80 dark:bg-slate-900/60 divide-y divide-emerald-100/70 dark:divide-emerald-900/40">
+                          ${ttMembers.map(m => {
+                            const mEmail = String(m && m.email ? m.email : m).toLowerCase().trim();
+                            const mMeta = getUserMetadata(mEmail);
+                            return `
+                              <div class="px-3.5 py-2 flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                  <div class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(mMeta.name || mEmail)}</div>
+                                  <div class="text-[10px] text-slate-500 truncate">${escapeHtml(mEmail)}${mMeta.company ? ' • ' + escapeHtml(mMeta.company) : ''}</div>
+                                </div>
+                              </div>
+                            `;
+                          }).join('')}
+                        </div>
+                      ` : `<div class="border-t border-emerald-200/60 dark:border-emerald-800/40 px-3.5 py-2 text-[10px] text-emerald-700/70 dark:text-emerald-300/70 italic">Sin miembros asignados.</div>`}
                     </div>
-                  `).join('')}
+                  `; }).join('')}
                 </div>
               </div>
             ` : ''}
