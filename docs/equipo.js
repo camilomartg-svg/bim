@@ -1463,6 +1463,10 @@
     const deliveryLeaderEmail = (activeProject.iso19650?.liderEquipoEntrega || '').toLowerCase().trim();
     const effectiveDeliveryLeaderEmail = deliveryLeaderEmail || (deliveryTeams.length > 0 && deliveryTeams[0].leadEmail ? deliveryTeams[0].leadEmail : '');
     const deliveryLeaderName = effectiveDeliveryLeaderEmail ? getUserMetadata(effectiveDeliveryLeaderEmail).name : 'Sin Asignar';
+    const dlCardEl = document.getElementById('delivery-leader-display');
+    if (dlCardEl) {
+      dlCardEl.textContent = effectiveDeliveryLeaderEmail ? `${deliveryLeaderName} (${effectiveDeliveryLeaderEmail})` : 'Sin asignar';
+    }
 
     const nodeBLeader = document.createElement('div');
     const isBLeaderSelected = selectedNode.type === 'B_LEADER';
@@ -1875,6 +1879,10 @@
     const deliveryLeaderEmail = (activeProject.iso19650?.liderEquipoEntrega || '').toLowerCase().trim();
     const effectiveDeliveryLeaderEmail = deliveryLeaderEmail || (deliveryTeams.length > 0 && deliveryTeams[0].leadEmail ? deliveryTeams[0].leadEmail : '');
     const deliveryLeaderName = effectiveDeliveryLeaderEmail ? getUserMetadata(effectiveDeliveryLeaderEmail).name : 'Sin Asignar';
+    const dlCardEl = document.getElementById('delivery-leader-display');
+    if (dlCardEl) {
+      dlCardEl.textContent = effectiveDeliveryLeaderEmail ? `${deliveryLeaderName} (${effectiveDeliveryLeaderEmail})` : 'Sin asignar';
+    }
 
     const directorEmail = (activeProject.iso19650?.directorDeObra || '').toLowerCase().trim();
     const directorName = directorEmail ? getUserMetadata(directorEmail).name : 'Sin Asignar';
