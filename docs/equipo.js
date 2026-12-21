@@ -4676,10 +4676,7 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
               </div>
             ` : ''}
 
-            <!-- Non-leader Members List -->
-            <div class="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-              ${nonLeaderMembersListHtml || '<div class="text-xs text-slate-400 italic py-2">Sin miembros asignados en el equipo de tarea (C).</div>'}
-            </div>
+            <!-- Duplicate non-leader list removed (members are shown inside each task team above) -->
           </div>
 
         </div>

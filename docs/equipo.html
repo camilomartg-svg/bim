@@ -598,6 +598,7 @@
                       <th class="py-2.5 px-3">Nombre</th>
                       <th class="py-2.5 px-3">Email</th>
                       <th class="py-2.5 px-3">Equipo de Tarea</th>
+                      <th class="py-2.5 px-3 text-right">Líder</th>
                     </tr>
                   </thead>
                   <tbody id="delivery-members-mirror-body" class="divide-y divide-slate-100 dark:divide-slate-800/60"></tbody>
@@ -1337,8 +1338,14 @@
         }
         dst.innerHTML = rows.map(r => {
           const tds = r.querySelectorAll('td');
-          if (tds.length < 5) return `<tr><td colspan="3" class="py-4 px-3 text-center text-slate-400 italic">${r.textContent.trim()}</td></tr>`;
-          return `<tr><td class="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">${tds[2].innerHTML}</td><td class="py-2.5 px-3 text-slate-500">${tds[3].innerHTML}</td><td class="py-2.5 px-3">${tds[4].innerHTML}</td></tr>`;
+          if (tds.length < 5) return `<tr><td colspan="4" class="py-4 px-3 text-center text-slate-400 italic">${r.textContent.trim()}</td></tr>`;
+          const mEmail = tds[3].textContent.trim().toLowerCase();
+          const sel = tds[4].querySelector('select');
+          const dtId = sel && sel.value && sel.value.includes(':::') ? sel.value.split(':::')[0] : '';
+          const leaderBtn = dtId
+            ? `<button type="button" onclick="window.setDeliveryTeamLeader && window.setDeliveryTeamLeader('${dtId}', '${mEmail}')" class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 text-[10px] font-bold whitespace-nowrap cursor-pointer">Nombrar Líder</button>`
+            : `<span class="text-[10px] text-slate-300 italic">—</span>`;
+          return `<tr><td class="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">${tds[2].innerHTML}</td><td class="py-2.5 px-3 text-slate-500">${tds[3].innerHTML}</td><td class="py-2.5 px-3">${tds[4].innerHTML}</td><td class="py-2.5 px-3 text-right">${leaderBtn}</td></tr>`;
         }).join('');
       };
       sync();
