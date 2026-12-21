@@ -4599,7 +4599,7 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
           </div>
 
           <!-- Lead Card (Full Width) -->
-          <div class="p-4 rounded-2xl bg-gradient-to-br from-blue-50/60 to-indigo-50/30 dark:from-blue-950/40 dark:to-indigo-950/20 border border-blue-100 dark:border-blue-900/50 space-y-2">
+          <div ondragover="event.preventDefault(); this.classList.add('ring-2','ring-blue-500');" ondragleave="this.classList.remove('ring-2','ring-blue-500');" ondrop="event.preventDefault(); this.classList.remove('ring-2','ring-blue-500'); const em=event.dataTransfer.getData('text/plain'); if(em && window.setDeliveryTeamLeader) window.setDeliveryTeamLeader('${dt.id}', em);" class="p-4 rounded-2xl bg-gradient-to-br from-blue-50/60 to-indigo-50/30 dark:from-blue-950/40 dark:to-indigo-950/20 border border-blue-100 dark:border-blue-900/50 space-y-2 transition-all">
             <div class="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
               <span class="flex items-center gap-1.5">
                 <span class="material-symbols-outlined text-[16px]">stars</span> Adjudicatario Principal (Líder B)
@@ -4665,6 +4665,9 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
                                   <div class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(mMeta.name || mEmail)}</div>
                                   <div class="text-[10px] text-slate-500 truncate">${escapeHtml(mEmail)}${mMeta.company ? ' • ' + escapeHtml(mMeta.company) : ''}</div>
                                 </div>
+                                <button type="button" onclick="window.changeUserDeliveryTaskTeam && window.changeUserDeliveryTaskTeam('${mEmail}', '')" class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors shrink-0 cursor-pointer" title="Desasignar de este equipo de tarea">
+                                  <span class="material-symbols-outlined text-[14px]">close</span>
+                                </button>
                               </div>
                             `;
                           }).join('')}
