@@ -676,7 +676,7 @@
                         try {
                             let config = null;
                             if (window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function') {
-                                config = await window.NoraDriveStore.getJson(configFileName);
+                                config = await window.NoraDriveStore.getJson(configFileName, { force: true });
                             }
                             if (!config) {
                                 const response = await fetch(configFileName);
