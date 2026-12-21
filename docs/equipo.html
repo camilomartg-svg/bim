@@ -560,6 +560,25 @@
           </div>
         </div>
 
+        <!-- Delivery Leader Summary Section -->
+        <div id="delivery-leader-section" class="mt-5 p-4 rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="h-10 w-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[20px]">hub</span>
+            </div>
+            <div class="min-w-0">
+              <div class="text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Líder del Equipo de Entrega y Tarea</div>
+              <div id="delivery-leader-display" class="text-sm font-bold text-slate-900 dark:text-white truncate">Sin asignar</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="openAddDeliveryLeaderModal && openAddDeliveryLeaderModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition-all cursor-pointer">
+              <span class="material-symbols-outlined text-[15px]">person_add</span>
+              <span>Asignar / Cambiar</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Delivery Teams Container -->
         <div class="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           <div id="delivery-teams-container" class="space-y-6"></div>
@@ -1293,6 +1312,13 @@
       const dst = document.getElementById('delivery-members-mirror-body');
       if (!src || !dst) return;
       const sync = () => {
+        const dlEl = document.getElementById('delivery-leader-display');
+        if (dlEl) {
+          const email = (window.activeProject && window.activeProject.iso19650 && window.activeProject.iso19650.liderEquipoEntrega) || '';
+          const row = email ? Array.from(src.querySelectorAll('tr')).find(r => r.textContent.toLowerCase().includes(email.toLowerCase())) : null;
+          const nameTxt = row && row.querySelectorAll('td')[2] ? row.querySelectorAll('td')[2].textContent.trim() : '';
+          dlEl.textContent = email ? (nameTxt ? `${nameTxt} (${email})` : email) : 'Sin asignar';
+        }
         const rows = Array.from(src.querySelectorAll('tr'));
         if (rows.length === 0) {
           dst.innerHTML = '<tr><td colspan="3" class="py-6 px-3 text-center text-slate-400 italic">Sin participantes disponibles.</td></tr>';
