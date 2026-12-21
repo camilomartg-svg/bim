@@ -1313,14 +1313,29 @@
       const dst = document.getElementById('delivery-members-mirror-body');
       if (!src || !dst) return;
       const sync = () => {
-        const rows = Array.from(src.querySelectorAll('tr'));
+        const panel = dst.closest('.rounded-2xl');
+        const gridEl = panel ? panel.parentElement : null;
+        const dtContainer = document.getElementById('delivery-teams-container');
+        const leaderText = dtContainer ? dtContainer.textContent.toLowerCase() : '';
+        const rows = Array.from(src.querySelectorAll('tr')).filter(r => {
+          const tds = r.querySelectorAll('td');
+          if (tds.length < 5) return false;
+          const mEmail = tds[3].textContent.trim().toLowerCase();
+          const sel = tds[4].querySelector('select');
+          const hasTaskTeam = Boolean(sel && sel.value && sel.value.includes(':::'));
+          const isLeadInCard = Boolean(mEmail && leaderText.includes(mEmail));
+          return !hasTaskTeam && !isLeadInCard;
+        });
         if (rows.length === 0) {
-          dst.innerHTML = '<tr><td colspan="3" class="py-6 px-3 text-center text-slate-400 italic">Sin participantes disponibles.</td></tr>';
+          dst.innerHTML = '';
+          if (panel) panel.classList.add('hidden');
+          if (gridEl) gridEl.classList.remove('lg:grid-cols-2');
           return;
         }
+        if (panel) panel.classList.remove('hidden');
+        if (gridEl) gridEl.classList.add('lg:grid-cols-2');
         dst.innerHTML = rows.map(r => {
           const tds = r.querySelectorAll('td');
-          if (tds.length < 5) return `<tr><td colspan="4" class="py-4 px-3 text-center text-slate-400 italic">${r.textContent.trim()}</td></tr>`;
           const mEmail = tds[3].textContent.trim().toLowerCase();
           const sel = tds[4].querySelector('select');
           const dtId = sel && sel.value && sel.value.includes(':::') ? sel.value.split(':::')[0] : '';
@@ -1332,6 +1347,8 @@
       };
       sync();
       new MutationObserver(sync).observe(src, { childList: true, subtree: true });
+      const dtObsTarget = document.getElementById('delivery-teams-container');
+      if (dtObsTarget) new MutationObserver(sync).observe(dtObsTarget, { childList: true, subtree: true });
     })();
   </script>
 </body>
