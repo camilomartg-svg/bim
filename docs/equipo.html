@@ -560,6 +560,29 @@
           </div>
         </div>
 
+        <!-- Search, Filter & Collapse/Expand Toolbar -->
+        <div id="delivery-tools-bar" class="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+            <div class="relative flex-1 min-w-[200px] max-w-sm">
+              <span class="material-symbols-outlined absolute left-3 top-2 text-slate-400 text-[16px]">search</span>
+              <input id="delivery-teams-search" type="text" placeholder="Buscar equipo, disciplina o usuario..." class="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white text-slate-900 dark:text-white" />
+            </div>
+            <select id="delivery-teams-filter" class="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+              <option value="all">Todos los equipos</option>
+              <option value="with-leader">Con líder asignado</option>
+              <option value="no-leader">Sin líder asignado</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="window.__toggleAllDeliveryTeams && window.__toggleAllDeliveryTeams(false)" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+              <span class="material-symbols-outlined text-[15px]">unfold_more</span> Expandir todo
+            </button>
+            <button type="button" onclick="window.__toggleAllDeliveryTeams && window.__toggleAllDeliveryTeams(true)" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+              <span class="material-symbols-outlined text-[15px]">unfold_less</span> Recoger todo
+            </button>
+          </div>
+        </div>
+
         <!-- Delivery Leader Summary Section -->
         <div id="delivery-leader-section" class="mt-5 p-4 rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
@@ -1349,6 +1372,56 @@
       new MutationObserver(sync).observe(src, { childList: true, subtree: true });
       const dtObsTarget = document.getElementById('delivery-teams-container');
       if (dtObsTarget) new MutationObserver(sync).observe(dtObsTarget, { childList: true, subtree: true });
+
+      const collapsedSet = new Set();
+      const applyDeliveryTools = () => {
+        const cont = document.getElementById('delivery-teams-container');
+        if (!cont) return;
+        const q = (document.getElementById('delivery-teams-search')?.value || '').toLowerCase().trim();
+        const flt = document.getElementById('delivery-teams-filter')?.value || 'all';
+        Array.from(cont.children).forEach((card, idx) => {
+          const txt = (card.textContent || '').toLowerCase();
+          const hasNoLeader = txt.includes('sin líder asignado');
+          const matchQ = !q || txt.includes(q);
+          const matchF = flt === 'all' || (flt === 'with-leader' && !hasNoLeader) || (flt === 'no-leader' && hasNoLeader);
+          card.style.display = (matchQ && matchF) ? '' : 'none';
+          const kids = Array.from(card.children);
+          if (kids.length >= 2) {
+            const hdr = kids[0];
+            if (!hdr.dataset.collapseBound) {
+              hdr.dataset.collapseBound = '1';
+              hdr.style.cursor = 'pointer';
+              hdr.title = 'Clic para expandir o recoger';
+              hdr.addEventListener('click', (e) => {
+                if (e.target.closest('button')) return;
+                const key = (hdr.textContent || '').trim().slice(0, 40) || String(idx);
+                if (collapsedSet.has(key)) collapsedSet.delete(key);
+                else collapsedSet.add(key);
+                applyDeliveryTools();
+              });
+            }
+            const key = (hdr.textContent || '').trim().slice(0, 40) || String(idx);
+            const isCol = collapsedSet.has(key);
+            kids.slice(1).forEach(k => { k.style.display = isCol ? 'none' : ''; });
+          }
+        });
+      };
+      window.__toggleAllDeliveryTeams = (collapse) => {
+        const cont = document.getElementById('delivery-teams-container');
+        if (!cont) return;
+        collapsedSet.clear();
+        if (collapse) {
+          Array.from(cont.children).forEach((card, idx) => {
+            const hdr = card.children[0];
+            if (hdr) collapsedSet.add((hdr.textContent || '').trim().slice(0, 40) || String(idx));
+          });
+        }
+        applyDeliveryTools();
+      };
+      document.getElementById('delivery-teams-search')?.addEventListener('input', applyDeliveryTools);
+      document.getElementById('delivery-teams-filter')?.addEventListener('change', applyDeliveryTools);
+      if (dtObsTarget) new MutationObserver(applyDeliveryTools).observe(dtObsTarget, { childList: true });
+      applyDeliveryTools();
     })();
   </script>
 </body>
