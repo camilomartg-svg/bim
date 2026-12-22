@@ -1790,7 +1790,13 @@
         const uPanel = document.getElementById('bim-unassigned-panel');
         const uGrid = document.getElementById('bim-layout-grid');
         const uList = document.getElementById('bim-unassigned-list');
-        const unassigned = allAuth.filter(u => !assignedEmails.has(u.email));
+        const branchBimEmails = new Set(branchBim.map(b => b.email));
+        const bimOnlyUsers = allAuth.filter(u => branchBimEmails.has(u.email));
+        if (sel) {
+          sel.innerHTML = '<option value="">Selecciona un miembro BIM...</option>' +
+            bimOnlyUsers.map(u => `<option value="${u.email}">${u.name} (${u.email})</option>`).join('');
+        }
+        const unassigned = bimOnlyUsers.filter(u => !assignedEmails.has(u.email));
         if (uPanel && uGrid && uList) {
           if (unassigned.length === 0) {
             uPanel.classList.add('hidden');
