@@ -3761,11 +3761,16 @@
             ` : ''}
           </div>
 
-          <div class="p-4 rounded-2xl bg-gradient-to-br from-amber-50/60 to-orange-50/30 dark:from-amber-950/40 dark:to-orange-950/20 border border-amber-100 dark:border-amber-900/50 space-y-2">
+          <div ondragover="event.preventDefault(); this.classList.add('ring-2','ring-amber-500');" ondragleave="this.classList.remove('ring-2','ring-amber-500');" ondrop="event.preventDefault(); this.classList.remove('ring-2','ring-amber-500'); const em=event.dataTransfer.getData('text/plain'); if(em && window.setReceiverTeamLead) window.setReceiverTeamLead('${rt.id}', em);" class="p-4 rounded-2xl bg-gradient-to-br from-amber-50/60 to-orange-50/30 dark:from-amber-950/40 dark:to-orange-950/20 border border-amber-100 dark:border-amber-900/50 space-y-2 transition-all">
             <div class="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
               <span class="flex items-center gap-1.5">
                 <span class="material-symbols-outlined text-[16px]">star</span> Líder del Equipo Receptor
               </span>
+              ${(rt.leadEmail && (canCreateReceiverTeams || isCurrentLeader)) ? `
+                <button type="button" onclick="window.setReceiverTeamLead && window.setReceiverTeamLead('${rt.id}', '')" class="p-1 rounded-lg text-amber-700/70 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer" title="Quitar líder de este equipo receptor">
+                  <span class="material-symbols-outlined text-[15px]">close</span>
+                </button>
+              ` : ''}
             </div>
             <div class="font-bold text-sm text-slate-900 dark:text-white">${escapeHtml(leadMeta.name || 'Sin Líder Asignado')}</div>
             <div class="text-xs text-slate-500 dark:text-slate-400 font-mono">${escapeHtml(leadMeta.email || '-')}</div>
@@ -3789,7 +3794,7 @@
               <div class="flex flex-wrap gap-2 p-3 rounded-2xl bg-amber-50/50 dark:bg-amber-950/30 border border-amber-200/50 dark:border-amber-900/40">
                 <span class="text-[10px] uppercase font-bold text-amber-600/80 dark:text-amber-400/80 w-full mb-1">Especialidades en Obra:</span>
                 ${taskTeams.map(tt => `
-                  <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-100/80 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200 text-xs font-bold border border-amber-200 dark:border-amber-800">
+                  <span ondragover="event.preventDefault(); this.classList.add('ring-2','ring-amber-500');" ondragleave="this.classList.remove('ring-2','ring-amber-500');" ondrop="event.preventDefault(); this.classList.remove('ring-2','ring-amber-500'); const em=event.dataTransfer.getData('text/plain'); if(em && window.changeUserReceiverTaskTeam) window.changeUserReceiverTaskTeam(em, '${rt.id}:::${tt.id}');" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-100/80 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200 text-xs font-bold border border-amber-200 dark:border-amber-800 transition-all">
                     <span class="material-symbols-outlined text-[13px]">check_box</span> ${escapeHtml(tt.name)} (${escapeHtml(tt.discipline || 'Obra')})
                     ${(canCreateReceiverTeams || isCurrentLeader) ? `
                       <button onclick="deleteReceiverTaskTeam('${rt.id}', '${tt.id}')" class="text-amber-600 dark:text-amber-400 hover:text-rose-600 ml-1 transition-colors flex items-center cursor-pointer" title="Eliminar tarea de obra">
