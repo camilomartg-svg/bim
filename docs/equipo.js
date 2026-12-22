@@ -3777,8 +3777,8 @@
             <div class="text-[11px] text-slate-400">${escapeHtml(leadMeta.company)} • ${escapeHtml(leadMeta.cargo)}</div>
           </div>
 
-          <!-- Equipos de Tarea de Obra Section -->
-          <div class="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-700/60">
+          <!-- Equipos de Tarea de Obra Section (Indentado jerárquico) -->
+          <div class="ml-3 sm:ml-6 pl-4 border-l-2 border-amber-200 dark:border-amber-800/70 space-y-3 pt-1">
             <div class="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
               <span class="flex items-center gap-1.5 uppercase tracking-wider text-[11px] text-amber-700 dark:text-amber-300">
                 <span class="material-symbols-outlined text-[16px]">construction</span> Equipos de Tarea de Obra (${taskTeams.length})
@@ -3791,18 +3791,49 @@
             </div>
 
             ${taskTeams.length > 0 ? `
-              <div class="flex flex-wrap gap-2 p-3 rounded-2xl bg-amber-50/50 dark:bg-amber-950/30 border border-amber-200/50 dark:border-amber-900/40">
-                <span class="text-[10px] uppercase font-bold text-amber-600/80 dark:text-amber-400/80 w-full mb-1">Especialidades en Obra:</span>
-                ${taskTeams.map(tt => `
-                  <span ondragover="event.preventDefault(); this.classList.add('ring-2','ring-amber-500');" ondragleave="this.classList.remove('ring-2','ring-amber-500');" ondrop="event.preventDefault(); this.classList.remove('ring-2','ring-amber-500'); const em=event.dataTransfer.getData('text/plain'); if(em && window.changeUserReceiverTaskTeam) window.changeUserReceiverTaskTeam(em, '${rt.id}:::${tt.id}');" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-100/80 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200 text-xs font-bold border border-amber-200 dark:border-amber-800 transition-all">
-                    <span class="material-symbols-outlined text-[13px]">check_box</span> ${escapeHtml(tt.name)} (${escapeHtml(tt.discipline || 'Obra')})
-                    ${(canCreateReceiverTeams || isCurrentLeader) ? `
-                      <button onclick="deleteReceiverTaskTeam('${rt.id}', '${tt.id}')" class="text-amber-600 dark:text-amber-400 hover:text-rose-600 ml-1 transition-colors flex items-center cursor-pointer" title="Eliminar tarea de obra">
-                        <span class="material-symbols-outlined text-[12px] font-bold">close</span>
-                      </button>
-                    ` : ''}
-                  </span>
-                `).join('')}
+              <div class="space-y-1.5">
+                <span class="block text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">Especialidades en Obra (${taskTeams.length}):</span>
+                <div class="grid grid-cols-1 gap-2.5">
+                  ${taskTeams.map(tt => {
+                    const ttMembers = Array.isArray(tt.members) ? tt.members.filter(Boolean) : [];
+                    return `
+                    <div ondragover="event.preventDefault(); this.classList.add('ring-2','ring-amber-500');" ondragleave="this.classList.remove('ring-2','ring-amber-500');" ondrop="event.preventDefault(); this.classList.remove('ring-2','ring-amber-500'); const em=event.dataTransfer.getData('text/plain'); if(em && window.changeUserReceiverTaskTeam) window.changeUserReceiverTaskTeam(em, '${rt.id}:::${tt.id}');" class="rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 overflow-hidden transition-all">
+                      <div onclick="if(!event.target.closest('button')){const b=this.nextElementSibling; if(b) b.classList.toggle('hidden');}" class="flex items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer select-none" title="Clic para expandir o recoger">
+                        <div class="flex items-center gap-2 min-w-0">
+                          <span class="material-symbols-outlined text-[16px] text-amber-600 dark:text-amber-400 shrink-0">check_box</span>
+                          <div class="min-w-0">
+                            <div class="text-xs font-bold text-amber-900 dark:text-amber-100 truncate">${escapeHtml(tt.name)}</div>
+                            <div class="text-[10px] text-amber-700/80 dark:text-amber-300/80 truncate">${escapeHtml(tt.discipline || 'Obra')} • ${ttMembers.length} integrante(s)</div>
+                          </div>
+                        </div>
+                        ${(canCreateReceiverTeams || isCurrentLeader) ? `
+                          <button onclick="deleteReceiverTaskTeam('${rt.id}', '${tt.id}')" class="p-1 rounded-lg text-amber-600 dark:text-amber-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors flex items-center shrink-0 cursor-pointer" title="Eliminar tarea de obra">
+                            <span class="material-symbols-outlined text-[14px] font-bold">close</span>
+                          </button>
+                        ` : ''}
+                      </div>
+                      ${ttMembers.length > 0 ? `
+                        <div class="border-t border-amber-200/70 dark:border-amber-800/50 bg-white/80 dark:bg-slate-900/60 divide-y divide-amber-100/70 dark:divide-amber-900/40">
+                          ${ttMembers.map(m => {
+                            const mEmail = String(m && m.email ? m.email : m).toLowerCase().trim();
+                            const mMeta = getUserMetadata(mEmail);
+                            return `
+                              <div draggable="true" ondragstart="event.dataTransfer.setData('text/plain', '${mEmail}');" class="px-3.5 py-2 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing hover:bg-amber-50/60 dark:hover:bg-slate-800/60">
+                                <div class="min-w-0">
+                                  <div class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(mMeta.name || mEmail)}</div>
+                                  <div class="text-[10px] text-slate-500 truncate">${escapeHtml(mEmail)}${mMeta.company ? ' • ' + escapeHtml(mMeta.company) : ''}</div>
+                                </div>
+                                <button type="button" onclick="window.changeUserReceiverTaskTeam && window.changeUserReceiverTaskTeam('${mEmail}', '')" class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors shrink-0 cursor-pointer" title="Desasignar de esta tarea de obra">
+                                  <span class="material-symbols-outlined text-[14px]">close</span>
+                                </button>
+                              </div>
+                            `;
+                          }).join('')}
+                        </div>
+                      ` : `<div class="border-t border-amber-200/60 dark:border-amber-800/40 px-3.5 py-2 text-[10px] text-amber-700/70 dark:text-amber-300/70 italic">Sin miembros asignados.</div>`}
+                    </div>
+                  `; }).join('')}
+                </div>
               </div>
             ` : `
               <div class="text-[11px] text-slate-400 italic">No hay equipos de tarea de obra configurados.</div>
