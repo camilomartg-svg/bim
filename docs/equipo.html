@@ -1728,19 +1728,56 @@
         const listEl = document.getElementById('bim-team-list');
         if (!listEl) return;
         const arr = loadBim();
-        if (arr.length === 0) {
-          listEl.innerHTML = '<div class="text-xs text-slate-400 italic py-4 text-center">No hay integrantes en el Equipo BIM aún.</div>';
+        // También incluir automáticamente a quienes tengan Rama = "Equipo BIM" en Personal Proyecto
+        const branchBim = [];
+        const authTbody = document.getElementById('authorized-directory-table-body');
+        if (authTbody) {
+          Array.from(authTbody.querySelectorAll('tr')).forEach(tr => {
+            const sel = tr.querySelector('select');
+            if (sel && sel.value === 'bim') {
+              const tds = tr.querySelectorAll('td');
+              const nm = (tds[0]?.querySelector('div, span, strong')?.textContent || tds[0]?.textContent || '').trim().split('\n')[0].trim();
+              const em = (tds[1]?.textContent || '').match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+              if (em) branchBim.push({ email: em[0].toLowerCase().trim(), name: nm || em[0], scope: 'Ambos' });
+            }
+          });
+        }
+        const merged = [...arr];
+        branchBim.forEach(b => { if (!merged.some(x => x.email === b.email)) merged.push(b); });
+        if (merged.length === 0) {
+          listEl.innerHTML = '<div class="text-xs text-slate-400 italic py-4 text-center">No hay integrantes en el Equipo BIM aún. Selecciona "🔷 Equipo BIM" en Personal Proyecto o agrégalos arriba.</div>';
           return;
         }
-        listEl.innerHTML = arr.map((m, i) => `
-          <div class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60">
-            <div class="min-w-0">
-              <div class="text-xs font-bold text-slate-900 dark:text-white truncate">${m.name ? m.name + ' — ' : ''}${m.email}</div>
-              <div class="text-[10px] font-semibold text-cyan-700 dark:text-cyan-300">Función: ${m.scope}</div>
-            </div>
-            <button type="button" onclick="window.__removeBimTeamMember(${i})" class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer" title="Quitar del Equipo BIM"><span class="material-symbols-outlined text-[16px]">close</span></button>
-          </div>
-        `).join('');
+        const groups = [
+          { key: 'Entrega', label: 'Equipo BIM — Entrega', color: 'purple' },
+          { key: 'Receptor', label: 'Equipo BIM — Receptor', color: 'amber' },
+          { key: 'Ambos', label: 'Equipo BIM — Entrega y Receptor', color: 'cyan' }
+        ];
+        listEl.innerHTML = groups.map(g => {
+          const members = merged.filter(m => (m.scope || 'Ambos') === g.key);
+          return `
+            <div class="rounded-2xl border border-${g.color}-200 dark:border-${g.color}-800/60 bg-${g.color}-50/40 dark:bg-${g.color}-950/20 overflow-hidden">
+              <div onclick="const b=this.nextElementSibling; if(b) b.classList.toggle('hidden');" class="px-4 py-3 flex items-center justify-between cursor-pointer select-none">
+                <div class="text-xs font-black uppercase tracking-wider text-${g.color}-800 dark:text-${g.color}-200">${g.label} (${members.length})</div>
+                <span class="material-symbols-outlined text-[16px] text-${g.color}-600">unfold_more</span>
+              </div>
+              <div class="ml-3 sm:ml-6 pl-4 pr-3 pb-3 border-l-2 border-${g.color}-200 dark:border-${g.color}-800/70 space-y-1.5">
+                ${members.length === 0
+                  ? '<div class="text-[11px] text-slate-400 italic py-1.5">Sin integrantes en esta función.</div>'
+                  : members.map(m => {
+                      const idx = arr.findIndex(x => x.email === m.email);
+                      return `
+                        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                          <div class="min-w-0">
+                            <div class="text-xs font-bold text-slate-900 dark:text-white truncate">${m.name || m.email}</div>
+                            <div class="text-[10px] text-slate-500 truncate">${m.email}</div>
+                          </div>
+                          ${idx >= 0 ? `<button type="button" onclick="window.__removeBimTeamMember(${idx})" class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer" title="Quitar"><span class="material-symbols-outlined text-[15px]">close</span></button>` : '<span class="text-[9px] font-bold uppercase text-cyan-600">Rama BIM</span>'}
+                        </div>`;
+                    }).join('')}
+              </div>
+            </div>`;
+        }).join('');
       };
       window.__addBimTeamMember = () => {
         const sel = document.getElementById('bim-member-select');
