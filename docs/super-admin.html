@@ -1463,8 +1463,8 @@
               <td class="py-3 px-4 text-xs text-slate-600">${pm.email || ''}</td>
               <td class="py-3 px-4 text-xs text-slate-500">${pm.especialidad || '—'}</td>
               <td class="py-3 px-4 text-xs text-right space-x-2">
-                <button type="button" onclick="window._noraHandleJoinRequest && window._noraHandleJoinRequest('${comp.id}','${pm.email}',true)" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">Aceptar</button>
-                <button type="button" onclick="window._noraHandleJoinRequest && window._noraHandleJoinRequest('${comp.id}','${pm.email}',false)" class="px-3 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold cursor-pointer">Rechazar</button>
+                <button type="button" onclick="this.disabled=true; const row=this.closest('tr'); if(row) row.style.opacity='0.6'; const sib=this.parentElement.querySelectorAll('button'); sib.forEach(b=>b.disabled=true); this.textContent='Aceptando...'; window._noraHandleJoinRequest && window._noraHandleJoinRequest('${comp.id}','${pm.email}',true)" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-wait text-white font-bold cursor-pointer">Aceptar</button>
+                <button type="button" onclick="this.disabled=true; const row=this.closest('tr'); if(row) row.style.opacity='0.6'; const sib=this.parentElement.querySelectorAll('button'); sib.forEach(b=>b.disabled=true); this.textContent='Rechazando...'; window._noraHandleJoinRequest && window._noraHandleJoinRequest('${comp.id}','${pm.email}',false)" class="px-3 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 disabled:opacity-60 disabled:cursor-wait text-slate-700 font-bold cursor-pointer">Rechazar</button>
               </td>
             </tr>
           `).join('');
