@@ -7318,7 +7318,14 @@
           const norm = (v) => String(v || '').toLowerCase().trim();
           const teams = Array.isArray(iso.deliveryTeams) ? iso.deliveryTeams : [];
 
-          // Orden estricto: 1) Líder del Equipo  2) Líder de Entrega  3) Administrador del Proyecto
+          // Orden estricto dinámico: 1) Líder del Equipo  2) Líder de Entrega  3) Administrador del Proyecto
+          // Si alguno no está asignado, salta al siguiente disponible; si se nombra luego, vuelve a activarse.
+          const hasDeliveryLeader = Boolean(norm(iso.liderEquipoEntrega));
+          const isDeliveryLeader = hasDeliveryLeader && norm(iso.liderEquipoEntrega) === email;
+          const projectAdmins = Array.isArray(iso.projectAdmins) ? iso.projectAdmins.map(norm).filter(Boolean) : [];
+          const hasProjectAdmin = projectAdmins.length > 0;
+          const isProjectAdmin = projectAdmins.includes(email);
+
           if (item.status === 'PENDIENTE_LIDER') {
             const authorEmail = norm(item.authorEmail);
             const disc = norm(item.discipline);
@@ -7331,13 +7338,19 @@
               authorTeams = teams.filter(t => t.name && disc.includes(norm(t.name).slice(0, 3)));
             }
             if (authorTeams.length === 0) authorTeams = teams;
-            return authorTeams.some(t => norm(t.leadEmail) === email);
+            const teamLeaders = authorTeams.map(t => norm(t.leadEmail)).filter(Boolean);
+            if (teamLeaders.length > 0) return teamLeaders.includes(email);
+            if (hasDeliveryLeader) return isDeliveryLeader;
+            if (hasProjectAdmin) return isProjectAdmin;
+            return false;
           }
           if (item.status === 'PENDIENTE_LIDER_ENTREGA') {
-            return norm(iso.liderEquipoEntrega) === email;
+            if (hasDeliveryLeader) return isDeliveryLeader;
+            if (hasProjectAdmin) return isProjectAdmin;
+            return false;
           }
           if (item.status === 'PENDIENTE_ADMIN_PROYECTO') {
-            return Array.isArray(iso.projectAdmins) && iso.projectAdmins.some(a => norm(a) === email);
+            return isProjectAdmin;
           }
           return false;
         };
