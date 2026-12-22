@@ -288,6 +288,11 @@
         <span>1. Admin. Proyecto (A)</span>
       </button>
 
+      <button data-tab="bim" onclick="window.__openCustomTab && window.__openCustomTab('bim')" class="tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all text-cyan-700 dark:text-cyan-300 bg-cyan-50/70 dark:bg-cyan-950/30 hover:bg-cyan-100 dark:hover:bg-cyan-900/50 border border-cyan-200 dark:border-cyan-800 whitespace-nowrap">
+        <span class="material-symbols-outlined text-[16px]">view_in_ar</span>
+        <span>Equipo BIM</span>
+      </button>
+
       <button data-tab="delivery" class="tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all text-purple-700 dark:text-purple-300 bg-purple-50/60 dark:bg-purple-950/30 hover:bg-purple-100 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800 whitespace-nowrap">
         <span class="material-symbols-outlined text-[16px]">hub</span>
         <span>2. Equipos de Entrega y Tarea (B & C)</span>
@@ -308,6 +313,10 @@
       <button data-tab="receiver-tasks" style="display:none;" class="hidden tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all text-amber-700 dark:text-amber-300 bg-amber-50/60 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800 whitespace-nowrap">
         <span class="material-symbols-outlined text-[16px]">construction</span>
         <span>5. Equipos de Tarea Receptor</span>
+      </button>
+      <button data-tab="approvers" id="tab-btn-approvers" onclick="window.__openCustomTab && window.__openCustomTab('approvers')" class="tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 whitespace-nowrap">
+        <span class="material-symbols-outlined text-[16px]">verified</span>
+        <span>Aprobadores</span>
       </button>
       <button data-tab="directory" class="tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap">
         <span class="material-symbols-outlined text-[16px]">person_search</span>
@@ -534,6 +543,72 @@
 
       </div>
 
+    </div>
+
+    <!-- TAB PANEL: EQUIPO BIM -->
+    <div id="tab-content-bim" class="tab-panel hidden space-y-6">
+      <div class="glass-card rounded-3xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/60 dark:border-slate-800 pb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-md bg-cyan-100 dark:bg-cyan-950 text-cyan-700 dark:text-cyan-300 font-black text-[10px]">EQUIPO BIM</span>
+              <h2 class="text-lg font-black text-slate-900 dark:text-white">Equipo BIM del Proyecto</h2>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              El <strong>BIM Manager</strong> es el Administrador de Empresa. Agrega aquí a los integrantes del Equipo BIM con función en <strong>Entrega</strong>, <strong>Receptor</strong> o <strong>Ambos</strong>.
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 p-4 rounded-2xl bg-cyan-50/50 dark:bg-cyan-950/20 border border-cyan-200/70 dark:border-cyan-800/50">
+          <input id="bim-member-email" type="email" placeholder="Correo del integrante BIM..." class="flex-1 min-w-[220px] px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          <select id="bim-member-scope" class="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+            <option value="Entrega">Función: Entrega</option>
+            <option value="Receptor">Función: Receptor</option>
+            <option value="Ambos">Función: Entrega y Receptor</option>
+          </select>
+          <button type="button" onclick="window.__addBimTeamMember && window.__addBimTeamMember()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer">
+            <span class="material-symbols-outlined text-[15px]">person_add</span> Agregar
+          </button>
+        </div>
+        <div id="bim-team-list" class="space-y-2"></div>
+      </div>
+    </div>
+
+    <!-- TAB PANEL: APROBADORES POR ESTADO -->
+    <div id="tab-content-approvers" class="tab-panel hidden space-y-6">
+      <div class="glass-card rounded-3xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
+        <div class="border-b border-slate-200/60 dark:border-slate-800 pb-4">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-black text-[10px]">APROBADORES</span>
+            <h2 class="text-lg font-black text-slate-900 dark:text-white">Configuración de Aprobadores por Estado</h2>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Solo visible para <strong>BIM Manager (Admin. Empresa)</strong>, <strong>Administrador de Proyecto</strong> y <strong>Super Administrador</strong>. Los aprobadores solo pueden ser perfiles de <strong>Líder de Equipo hacia arriba</strong> o miembros del <strong>Equipo BIM</strong>.
+          </p>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="p-4 rounded-2xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/40 dark:bg-blue-950/20 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-black uppercase tracking-wider text-blue-700 dark:text-blue-300">Estado: Compartido</h3>
+            </div>
+            <div class="flex gap-2">
+              <select id="approver-select-compartido" class="flex-1 px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"></select>
+              <button type="button" onclick="window.__addApproverForState && window.__addApproverForState('COMPARTIDO')" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">Agregar</button>
+            </div>
+            <div id="approvers-list-compartido" class="space-y-1.5"></div>
+          </div>
+          <div class="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Estado: Publicado</h3>
+            </div>
+            <div class="flex gap-2">
+              <select id="approver-select-publicado" class="flex-1 px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"></select>
+              <button type="button" onclick="window.__addApproverForState && window.__addApproverForState('PUBLICADO')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">Agregar</button>
+            </div>
+            <div id="approvers-list-publicado" class="space-y-1.5"></div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- TAB PANEL 3: 2. EQUIPOS DE ENTREGA -->
@@ -1571,6 +1646,121 @@
       document.getElementById('receiver-teams-filter')?.addEventListener('change', applyReceiverTools);
       if (rtCont) new MutationObserver(applyReceiverTools).observe(rtCont, { childList: true });
       applyReceiverTools();
+
+      // Custom Tabs: Equipo BIM & Aprobadores por Estado
+      const qParams = new URLSearchParams(location.search);
+      const empId = qParams.get('empresa') || 'default';
+      const projId = qParams.get('project') || 'default';
+      const bimKey = `nora_bim_team_v1_${empId}_${projId}`;
+      const appKey = `nora_approvers_config_v1_${empId}_${projId}`;
+      const uaObj = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+      const myEmail = String(uaObj.email || uaObj.username || '').toLowerCase().trim();
+      const myRole = String(uaObj.role || uaObj.rol || '').toUpperCase();
+      const canConfigApprovers = ['SUPER_ADMIN','SUPER_ADMINISTRADOR','ADMINISTRADOR_EMPRESA','ADMINISTRADOR','ADMIN_PROYECTO'].includes(myRole) || ['imagina3ddesign@gmail.com','mcmartinezg@unal.edu.co'].includes(myEmail);
+      const appTabBtn = document.getElementById('tab-btn-approvers');
+      if (appTabBtn && !canConfigApprovers) appTabBtn.style.display = 'none';
+
+      window.__openCustomTab = (tabName) => {
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+        document.getElementById('tab-content-' + tabName)?.classList.remove('hidden');
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('ring-2','ring-offset-1','ring-slate-400'));
+        document.querySelector(`.tab-btn[data-tab="${tabName}"]`)?.classList.add('ring-2','ring-offset-1','ring-slate-400');
+        if (tabName === 'bim') renderBimTeam();
+        if (tabName === 'approvers') renderApproversConfig();
+      };
+
+      const loadBim = () => { try { return JSON.parse(localStorage.getItem(bimKey) || '[]') || []; } catch (e) { return []; } };
+      const saveBim = (arr) => { localStorage.setItem(bimKey, JSON.stringify(arr)); renderBimTeam(); renderApproversConfig(); };
+      const loadAppCfg = () => { try { return JSON.parse(localStorage.getItem(appKey) || '{"COMPARTIDO":[],"PUBLICADO":[]}') || { COMPARTIDO: [], PUBLICADO: [] }; } catch (e) { return { COMPARTIDO: [], PUBLICADO: [] }; } };
+      const saveAppCfg = (obj) => { localStorage.setItem(appKey, JSON.stringify(obj)); renderApproversConfig(); };
+
+      const renderBimTeam = () => {
+        const listEl = document.getElementById('bim-team-list');
+        if (!listEl) return;
+        const arr = loadBim();
+        if (arr.length === 0) {
+          listEl.innerHTML = '<div class="text-xs text-slate-400 italic py-4 text-center">No hay integrantes en el Equipo BIM aún.</div>';
+          return;
+        }
+        listEl.innerHTML = arr.map((m, i) => `
+          <div class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60">
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-slate-900 dark:text-white truncate">${m.email}</div>
+              <div class="text-[10px] font-semibold text-cyan-700 dark:text-cyan-300">Función: ${m.scope}</div>
+            </div>
+            <button type="button" onclick="window.__removeBimTeamMember(${i})" class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer" title="Quitar del Equipo BIM"><span class="material-symbols-outlined text-[16px]">close</span></button>
+          </div>
+        `).join('');
+      };
+      window.__addBimTeamMember = () => {
+        const em = (document.getElementById('bim-member-email')?.value || '').toLowerCase().trim();
+        const sc = document.getElementById('bim-member-scope')?.value || 'Ambos';
+        if (!em || !em.includes('@')) { alert('Ingresa un correo válido.'); return; }
+        const arr = loadBim();
+        const ex = arr.find(x => x.email === em);
+        if (ex) ex.scope = sc; else arr.push({ email: em, scope: sc });
+        document.getElementById('bim-member-email').value = '';
+        saveBim(arr);
+      };
+      window.__removeBimTeamMember = (idx) => {
+        const arr = loadBim();
+        arr.splice(idx, 1);
+        saveBim(arr);
+      };
+
+      const getEligibleApprovers = () => {
+        const set = new Set();
+        loadBim().forEach(m => m && m.email && set.add(m.email.toLowerCase().trim()));
+        const textSources = ['delivery-leader-display','receiver-leader-display','delivery-teams-container','receiver-teams-container','project-admins-container'];
+        textSources.forEach(id => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          const matches = (el.textContent || '').match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
+          matches.forEach(e => set.add(e.toLowerCase().trim()));
+        });
+        return Array.from(set).sort();
+      };
+
+      const renderApproversConfig = () => {
+        const eligible = getEligibleApprovers();
+        ['COMPARTIDO','PUBLICADO'].forEach(state => {
+          const sel = document.getElementById('approver-select-' + state.toLowerCase());
+          const listEl = document.getElementById('approvers-list-' + state.toLowerCase());
+          if (sel) {
+            sel.innerHTML = eligible.length
+              ? eligible.map(e => `<option value="${e}">${e}</option>`).join('')
+              : '<option value="">Sin perfiles elegibles (Líder+ o BIM)</option>';
+          }
+          if (listEl) {
+            const cfg = loadAppCfg();
+            const arr = Array.isArray(cfg[state]) ? cfg[state] : [];
+            listEl.innerHTML = arr.length
+              ? arr.map((e, i) => `
+                  <div class="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
+                    <span class="font-semibold text-slate-800 dark:text-slate-100 truncate">${i + 1}. ${e}</span>
+                    <button type="button" onclick="window.__removeApproverForState('${state}', ${i})" class="text-slate-400 hover:text-rose-600 cursor-pointer"><span class="material-symbols-outlined text-[15px]">close</span></button>
+                  </div>
+                `).join('')
+              : '<div class="text-[11px] text-slate-400 italic py-2">Sin aprobadores configurados para este estado.</div>';
+          }
+        });
+      };
+      window.__addApproverForState = (state) => {
+        const sel = document.getElementById('approver-select-' + state.toLowerCase());
+        const em = (sel?.value || '').toLowerCase().trim();
+        if (!em) return;
+        const cfg = loadAppCfg();
+        if (!Array.isArray(cfg[state])) cfg[state] = [];
+        if (!cfg[state].includes(em)) cfg[state].push(em);
+        saveAppCfg(cfg);
+      };
+      window.__removeApproverForState = (state, idx) => {
+        const cfg = loadAppCfg();
+        if (Array.isArray(cfg[state])) cfg[state].splice(idx, 1);
+        saveAppCfg(cfg);
+      };
+      renderBimTeam();
+      renderApproversConfig();
     })();
   </script>
 </body>
