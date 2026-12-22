@@ -5712,9 +5712,8 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
     });
 
     const memberEmails = Array.from(allMembersSet).filter(email => {
-      const isHigher = higherRoleSet.has(email);
       const isReceiverBranch = activeProject.iso19650?.memberBranches?.[email] === 'receiver';
-      return !isHigher && isReceiverBranch;
+      return isReceiverBranch;
     });
 
     if (memberEmails.length === 0) {

@@ -305,7 +305,7 @@
         <span class="material-symbols-outlined text-[16px]">handshake</span>
         <span>4. Equipo Receptor</span>
       </button>
-      <button data-tab="receiver-tasks" class="tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all text-amber-700 dark:text-amber-300 bg-amber-50/60 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800 whitespace-nowrap">
+      <button data-tab="receiver-tasks" style="display:none;" class="hidden tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all text-amber-700 dark:text-amber-300 bg-amber-50/60 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800 whitespace-nowrap">
         <span class="material-symbols-outlined text-[16px]">construction</span>
         <span>5. Equipos de Tarea Receptor</span>
       </button>
@@ -748,7 +748,54 @@
           </div>
         </div>
 
-        <div id="receiver-teams-container" class="mt-6 space-y-6">
+        <div id="receiver-tools-bar" class="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+            <div class="relative flex-1 min-w-[200px] max-w-sm">
+              <span class="material-symbols-outlined absolute left-3 top-2 text-slate-400 text-[16px]">search</span>
+              <input id="receiver-teams-search" type="text" placeholder="Buscar equipo, tarea o usuario..." class="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white text-slate-900 dark:text-white" />
+            </div>
+            <select id="receiver-teams-filter" class="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+              <option value="all">Todos los equipos</option>
+              <option value="with-leader">Con líder asignado</option>
+              <option value="no-leader">Sin líder asignado</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="window.__toggleAllReceiverTeams && window.__toggleAllReceiverTeams(false)" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+              <span class="material-symbols-outlined text-[15px]">unfold_more</span> Expandir todo
+            </button>
+            <button type="button" onclick="window.__toggleAllReceiverTeams && window.__toggleAllReceiverTeams(true)" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+              <span class="material-symbols-outlined text-[15px]">unfold_less</span> Recoger todo
+            </button>
+          </div>
+        </div>
+        <div class="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <div id="receiver-teams-container" class="space-y-6"></div>
+          <div class="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/30 dark:bg-slate-900/40 p-4 space-y-3 lg:sticky lg:top-20">
+            <div class="flex items-center gap-2 border-b border-amber-200/70 dark:border-slate-800 pb-3">
+              <span class="material-symbols-outlined text-amber-600 dark:text-amber-400 text-[18px]">person</span>
+              <div>
+                <h3 class="text-xs font-black uppercase tracking-[0.16em] text-slate-900 dark:text-white">Personal del Proyecto (Receptor)</h3>
+                <p class="text-[11px] text-slate-400">Usuarios sin tarea de obra asignada.</p>
+              </div>
+            </div>
+            <div class="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <div class="overflow-x-auto max-h-[65vh] overflow-y-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-400 uppercase text-[9px] tracking-wider font-bold border-b border-slate-200 dark:border-slate-800 sticky top-0">
+                    <tr>
+                      <th class="py-2.5 px-3">Nombre</th>
+                      <th class="py-2.5 px-3">Email</th>
+                      <th class="py-2.5 px-3">Tarea de Obra</th>
+                    </tr>
+                  </thead>
+                  <tbody id="receiver-members-mirror-body" class="divide-y divide-slate-100 dark:divide-slate-800/60"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="hidden">
           <!-- Populated by JS -->
         </div>
       </div>
@@ -1422,6 +1469,88 @@
       document.getElementById('delivery-teams-filter')?.addEventListener('change', applyDeliveryTools);
       if (dtObsTarget) new MutationObserver(applyDeliveryTools).observe(dtObsTarget, { childList: true });
       applyDeliveryTools();
+
+      // Equipo Receptor: mirror unassigned members + auto-hide + search/filter/collapse
+      const rSrc = document.getElementById('receiver-tasks-members-table-body');
+      const rDst = document.getElementById('receiver-members-mirror-body');
+      const rtCont = document.getElementById('receiver-teams-container');
+      const syncReceiver = () => {
+        if (!rSrc || !rDst) return;
+        const panel = rDst.closest('.rounded-2xl');
+        const gridEl = panel ? panel.parentElement : null;
+        const leaderText = rtCont ? rtCont.textContent.toLowerCase() : '';
+        const rows = Array.from(rSrc.querySelectorAll('tr')).filter(r => {
+          const tds = r.querySelectorAll('td');
+          if (tds.length < 5) return false;
+          const mEmail = tds[3].textContent.trim().toLowerCase();
+          const sel = tds[4].querySelector('select');
+          const hasTask = Boolean(sel && sel.value && sel.value.includes(':::'));
+          const isLead = Boolean(mEmail && leaderText.includes(mEmail));
+          return !hasTask && !isLead;
+        });
+        if (rows.length === 0) {
+          rDst.innerHTML = '';
+          if (panel) panel.classList.add('hidden');
+          if (gridEl) gridEl.classList.remove('lg:grid-cols-2');
+          return;
+        }
+        if (panel) panel.classList.remove('hidden');
+        if (gridEl) gridEl.classList.add('lg:grid-cols-2');
+        rDst.innerHTML = rows.map(r => {
+          const tds = r.querySelectorAll('td');
+          const mEmail = tds[3].textContent.trim().toLowerCase();
+          return `<tr draggable="true" ondragstart="event.dataTransfer.setData('text/plain', '${mEmail}');" class="cursor-grab active:cursor-grabbing hover:bg-slate-50 dark:hover:bg-slate-800/50"><td class="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">${tds[2].innerHTML}</td><td class="py-2.5 px-3 text-slate-500">${tds[3].innerHTML}</td><td class="py-2.5 px-3">${tds[4].innerHTML}</td></tr>`;
+        }).join('');
+      };
+      if (rSrc) new MutationObserver(syncReceiver).observe(rSrc, { childList: true, subtree: true });
+      if (rtCont) new MutationObserver(syncReceiver).observe(rtCont, { childList: true, subtree: true });
+      syncReceiver();
+
+      const rCollapsed = new Set();
+      const applyReceiverTools = () => {
+        if (!rtCont) return;
+        const q = (document.getElementById('receiver-teams-search')?.value || '').toLowerCase().trim();
+        const flt = document.getElementById('receiver-teams-filter')?.value || 'all';
+        Array.from(rtCont.children).forEach((card, idx) => {
+          const txt = (card.textContent || '').toLowerCase();
+          const hasNoLeader = txt.includes('sin líder asignado');
+          const matchQ = !q || txt.includes(q);
+          const matchF = flt === 'all' || (flt === 'with-leader' && !hasNoLeader) || (flt === 'no-leader' && hasNoLeader);
+          card.style.display = (matchQ && matchF) ? '' : 'none';
+          const kids = Array.from(card.children);
+          if (kids.length >= 2) {
+            const hdr = kids[0];
+            if (!hdr.dataset.collapseBound) {
+              hdr.dataset.collapseBound = '1';
+              hdr.style.cursor = 'pointer';
+              hdr.title = 'Clic para expandir o recoger';
+              hdr.addEventListener('click', (e) => {
+                if (e.target.closest('button')) return;
+                const key = String(idx);
+                if (rCollapsed.has(key)) rCollapsed.delete(key);
+                else rCollapsed.add(key);
+                applyReceiverTools();
+              });
+            }
+            const isCol = rCollapsed.has(String(idx));
+            kids.slice(1).forEach(k => { k.style.display = isCol ? 'none' : ''; });
+          }
+        });
+      };
+      window.__toggleAllReceiverTeams = (collapse) => {
+        if (!rtCont) return;
+        rCollapsed.clear();
+        if (collapse) {
+          Array.from(rtCont.children).forEach((card, idx) => {
+            if (card.children[0]) rCollapsed.add(String(idx));
+          });
+        }
+        applyReceiverTools();
+      };
+      document.getElementById('receiver-teams-search')?.addEventListener('input', applyReceiverTools);
+      document.getElementById('receiver-teams-filter')?.addEventListener('change', applyReceiverTools);
+      if (rtCont) new MutationObserver(applyReceiverTools).observe(rtCont, { childList: true });
+      applyReceiverTools();
     })();
   </script>
 </body>
