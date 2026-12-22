@@ -2172,6 +2172,24 @@
             const isDl = Object.keys(iso).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && checkVal(iso[k])) ||
                          Object.keys(proj).some(k => /deliver|entrega/i.test(k) && !/team/i.test(k) && checkVal(proj[k]));
             if (isDl) return true;
+            const inReceiverBranch = Boolean(
+              (iso.memberBranches && iso.memberBranches[email] === 'receiver') ||
+              (String(iso.directorDeObra || '').toLowerCase().trim() === email) ||
+              (Array.isArray(iso.receiverTeams) && iso.receiverTeams.some(rt =>
+                checkVal(rt.leadEmail) || checkVal(rt.members) ||
+                (Array.isArray(rt.taskTeams) && rt.taskTeams.some(tt => checkVal(tt.members)))
+              ))
+            );
+            const inDeliveryBranch = Boolean(
+              (iso.memberBranches && iso.memberBranches[email] === 'delivery') ||
+              (Array.isArray(iso.deliveryTeams) && iso.deliveryTeams.some(dt =>
+                checkVal(dt.leadEmail) || checkVal(dt.members) ||
+                (Array.isArray(dt.taskTeams) && dt.taskTeams.some(tt => checkVal(tt.members)))
+              ))
+            );
+            if (inReceiverBranch && !inDeliveryBranch) {
+              return action === 'view' ? (file.status === 'PUBLICADO') : false;
+            }
           }
 
           // 1. MANAGE ACTION (PROMOTE, DELETE, NEW VERSION)
@@ -2422,6 +2440,36 @@
                 canEditPublicado: false,
                 isSimulation: false,
                 teamLabel: 'Líder de Entrega'
+              };
+            }
+            const inReceiverBranch = Boolean(
+              (iso.memberBranches && iso.memberBranches[uEmail] === 'receiver') ||
+              (String(iso.directorDeObra || '').toLowerCase().trim() === uEmail) ||
+              (Array.isArray(iso.receiverTeams) && iso.receiverTeams.some(rt =>
+                checkVal(rt.leadEmail) || checkVal(rt.members) ||
+                (Array.isArray(rt.taskTeams) && rt.taskTeams.some(tt => checkVal(tt.members)))
+              ))
+            );
+            const inDeliveryBranch = Boolean(
+              (iso.memberBranches && iso.memberBranches[uEmail] === 'delivery') ||
+              (Array.isArray(iso.deliveryTeams) && iso.deliveryTeams.some(dt =>
+                checkVal(dt.leadEmail) || checkVal(dt.members) ||
+                (Array.isArray(dt.taskTeams) && dt.taskTeams.some(tt => checkVal(tt.members)))
+              ))
+            );
+            if (inReceiverBranch && !inDeliveryBranch) {
+              return {
+                canViewProgreso: false,
+                canViewCompartido: false,
+                canViewPublicado: true,
+                canDownloadProgreso: false,
+                canDownloadCompartido: false,
+                canDownloadPublicado: true,
+                canEditProgreso: false,
+                canEditCompartido: false,
+                canEditPublicado: false,
+                isSimulation: false,
+                teamLabel: 'Equipo Receptor / Obra'
               };
             }
           }
