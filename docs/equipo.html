@@ -1394,13 +1394,13 @@
               hdr.title = 'Clic para expandir o recoger';
               hdr.addEventListener('click', (e) => {
                 if (e.target.closest('button')) return;
-                const key = (hdr.textContent || '').trim().slice(0, 40) || String(idx);
+                const key = String(idx);
                 if (collapsedSet.has(key)) collapsedSet.delete(key);
                 else collapsedSet.add(key);
                 applyDeliveryTools();
               });
             }
-            const key = (hdr.textContent || '').trim().slice(0, 40) || String(idx);
+            const key = String(idx);
             const isCol = collapsedSet.has(key);
             kids.slice(1).forEach(k => { k.style.display = isCol ? 'none' : ''; });
           }
@@ -1413,7 +1413,7 @@
         if (collapse) {
           Array.from(cont.children).forEach((card, idx) => {
             const hdr = card.children[0];
-            if (hdr) collapsedSet.add((hdr.textContent || '').trim().slice(0, 40) || String(idx));
+            if (hdr) collapsedSet.add(String(idx));
           });
         }
         applyDeliveryTools();
