@@ -1742,21 +1742,12 @@
       };
       window.__removeBimMemberByEmail = (email) => {
         const em = String(email || '').toLowerCase().trim();
-        const arr = loadBim().filter(x => x.email !== em);
+        const uObj = getProjectAuthorizedUsers().find(u => u.email === em);
+        const arr = loadBim();
+        const ex = arr.find(x => x.email === em);
+        if (ex) ex.scope = 'unassigned';
+        else arr.push({ email: em, name: uObj ? uObj.name : em, scope: 'unassigned' });
         saveBim(arr);
-        if (typeof window.changeMemberBranch === 'function') {
-          try {
-            const authTbody = document.getElementById('authorized-directory-table-body');
-            if (authTbody) {
-              Array.from(authTbody.querySelectorAll('tr')).forEach(tr => {
-                const sel = tr.querySelector('select');
-                if (sel && sel.value === 'bim' && (tr.textContent || '').toLowerCase().includes(em)) {
-                  window.changeMemberBranch(em, '');
-                }
-              });
-            }
-          } catch (e) {}
-        }
       };
 
       const renderBimTeam = () => {
@@ -1778,13 +1769,13 @@
               const tds = tr.querySelectorAll('td');
               const nm = (tds[0]?.querySelector('div, span, strong')?.textContent || tds[0]?.textContent || '').trim().split('\n')[0].trim();
               const em = (tds[1]?.textContent || '').match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-              if (em) branchBim.push({ email: em[0].toLowerCase().trim(), name: nm || em[0], scope: 'Mixto' });
+              if (em) branchBim.push({ email: em[0].toLowerCase().trim(), name: nm || em[0], scope: 'unassigned' });
             }
           });
         }
         const merged = [...arr];
         branchBim.forEach(b => { if (!merged.some(x => x.email === b.email)) merged.push(b); });
-        const assignedEmails = new Set(merged.map(m => m.email));
+        const assignedEmails = new Set(merged.filter(m => m.scope && m.scope !== 'unassigned').map(m => m.email));
 
         // Render unassigned right panel
         const uPanel = document.getElementById('bim-unassigned-panel');
@@ -1822,7 +1813,7 @@
           { key: 'Receptor', label: 'BIM Receptor', color: 'amber' },
           { key: 'Mixto', label: 'Mixto', color: 'cyan' }
         ];
-        const normScope = (sc) => sc === 'Ambos' ? 'Mixto' : (sc || 'Mixto');
+        const normScope = (sc) => sc === 'Ambos' ? 'Mixto' : (sc || 'unassigned');
         listEl.innerHTML = groups.map(g => {
           const members = merged.filter(m => normScope(m.scope) === g.key);
           return `
