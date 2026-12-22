@@ -1698,6 +1698,10 @@
 
     // Label for Node D
     const directorName = directorEmail ? getUserMetadata(directorEmail).name : 'Sin Asignar';
+    const rlCardEl = document.getElementById('receiver-leader-display');
+    if (rlCardEl) {
+      rlCardEl.textContent = directorEmail ? `${directorName} (${directorEmail})` : 'Sin asignar';
+    }
     const labelD = document.createElement('div');
     labelD.className = 'absolute text-center pointer-events-none select-none z-30';
     labelD.style.left = `${centerX2}px`;
@@ -1886,6 +1890,10 @@
 
     const directorEmail = (activeProject.iso19650?.directorDeObra || '').toLowerCase().trim();
     const directorName = directorEmail ? getUserMetadata(directorEmail).name : 'Sin Asignar';
+    const rlCardEl = document.getElementById('receiver-leader-display');
+    if (rlCardEl) {
+      rlCardEl.textContent = directorEmail ? `${directorName} (${directorEmail})` : 'Sin asignar';
+    }
 
     const deliveryMatrixRows = deliveryTeams.map(dt => {
       const leadMeta = getUserMetadata(dt.leadEmail);

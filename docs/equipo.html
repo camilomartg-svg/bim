@@ -769,6 +769,24 @@
             </button>
           </div>
         </div>
+        <!-- Receiver Leader Summary Section -->
+        <div id="receiver-leader-section" class="mt-5 p-4 rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="h-10 w-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[20px]">engineering</span>
+            </div>
+            <div class="min-w-0">
+              <div class="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">Líder del Equipo Receptor / Obra</div>
+              <div id="receiver-leader-display" class="text-sm font-bold text-slate-900 dark:text-white truncate">Sin asignar</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="openAddProjectDirectorModal && openAddProjectDirectorModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition-all cursor-pointer">
+              <span class="material-symbols-outlined text-[15px]">person_add</span>
+              <span>Asignar / Cambiar</span>
+            </button>
+          </div>
+        </div>
         <div class="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           <div id="receiver-teams-container" class="space-y-6"></div>
           <div class="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/30 dark:bg-slate-900/40 p-4 space-y-3 lg:sticky lg:top-20">
