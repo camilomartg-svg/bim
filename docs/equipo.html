@@ -506,6 +506,16 @@
 
     <!-- TAB PANEL 2: 1. ADMINISTRADORES DE PROYECTO (ADJUDICADORES) -->
     <div id="tab-content-admins" class="tab-panel hidden space-y-6">
+      <div class="glass-card rounded-3xl border border-cyan-200 dark:border-cyan-900/60 p-6 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-cyan-100 dark:bg-cyan-950 text-cyan-700 dark:text-cyan-300 font-black text-xs flex items-center justify-center">BM</span>
+            <h3 class="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-white">0. BIM Manager (Administrador de Empresa)</h3>
+          </div>
+          <span class="text-[11px] text-slate-400">Rol automático del Administrador de Empresa</span>
+        </div>
+        <div id="bim-manager-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
       
       <div class="glass-card rounded-3xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-sm">
         
@@ -560,7 +570,9 @@
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 p-4 rounded-2xl bg-cyan-50/50 dark:bg-cyan-950/20 border border-cyan-200/70 dark:border-cyan-800/50">
-          <input id="bim-member-email" type="email" placeholder="Correo del integrante BIM..." class="flex-1 min-w-[220px] px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          <select id="bim-member-select" class="flex-1 min-w-[220px] px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+            <option value="">Selecciona un miembro del proyecto...</option>
+          </select>
           <select id="bim-member-scope" class="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
             <option value="Entrega">Función: Entrega</option>
             <option value="Receptor">Función: Receptor</option>
@@ -1674,7 +1686,45 @@
       const loadAppCfg = () => { try { return JSON.parse(localStorage.getItem(appKey) || '{"COMPARTIDO":[],"PUBLICADO":[]}') || { COMPARTIDO: [], PUBLICADO: [] }; } catch (e) { return { COMPARTIDO: [], PUBLICADO: [] }; } };
       const saveAppCfg = (obj) => { localStorage.setItem(appKey, JSON.stringify(obj)); renderApproversConfig(); };
 
+      const getProjectAuthorizedUsers = () => {
+        const tbody = document.getElementById('authorized-directory-table-body');
+        if (!tbody) return [];
+        const list = [];
+        Array.from(tbody.querySelectorAll('tr')).forEach(tr => {
+          const tds = tr.querySelectorAll('td');
+          if (tds.length < 4) return;
+          const nameLine = (tds[0].querySelector('div, span, strong')?.textContent || tds[0].textContent || '').trim().split('\n')[0].trim();
+          const emailMatch = (tds[1].textContent || '').match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+          const roleTxt = (tds[3].textContent || '').trim();
+          if (emailMatch) list.push({ name: nameLine || emailMatch[0], email: emailMatch[0].toLowerCase().trim(), role: roleTxt });
+        });
+        return list;
+      };
+
+      const renderBimManagerCard = () => {
+        const cont = document.getElementById('bim-manager-cards');
+        if (!cont) return;
+        const admins = getProjectAuthorizedUsers().filter(u => /administrador_empresa|administrador/i.test(u.role));
+        if (admins.length === 0) {
+          cont.innerHTML = '<div class="text-xs text-slate-400 italic p-4 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">Sin BIM Manager (Administrador de Empresa) detectado.</div>';
+          return;
+        }
+        cont.innerHTML = admins.map(u => `
+          <div class="p-4 rounded-2xl border border-cyan-200 dark:border-cyan-800/60 bg-cyan-50/40 dark:bg-cyan-950/20 space-y-1">
+            <span class="inline-flex px-2 py-0.5 rounded-md bg-cyan-100 dark:bg-cyan-900/60 text-cyan-800 dark:text-cyan-200 text-[10px] font-black uppercase">BIM Manager • Admin. Empresa</span>
+            <div class="text-sm font-bold text-slate-900 dark:text-white pt-1">${u.name}</div>
+            <div class="text-xs text-slate-500">${u.email}</div>
+          </div>
+        `).join('');
+      };
+
       const renderBimTeam = () => {
+        const sel = document.getElementById('bim-member-select');
+        if (sel) {
+          const users = getProjectAuthorizedUsers();
+          sel.innerHTML = '<option value="">Selecciona un miembro del proyecto...</option>' +
+            users.map(u => `<option value="${u.email}">${u.name} (${u.email})</option>`).join('');
+        }
         const listEl = document.getElementById('bim-team-list');
         if (!listEl) return;
         const arr = loadBim();
@@ -1685,7 +1735,7 @@
         listEl.innerHTML = arr.map((m, i) => `
           <div class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60">
             <div class="min-w-0">
-              <div class="text-xs font-bold text-slate-900 dark:text-white truncate">${m.email}</div>
+              <div class="text-xs font-bold text-slate-900 dark:text-white truncate">${m.name ? m.name + ' — ' : ''}${m.email}</div>
               <div class="text-[10px] font-semibold text-cyan-700 dark:text-cyan-300">Función: ${m.scope}</div>
             </div>
             <button type="button" onclick="window.__removeBimTeamMember(${i})" class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer" title="Quitar del Equipo BIM"><span class="material-symbols-outlined text-[16px]">close</span></button>
@@ -1693,15 +1743,21 @@
         `).join('');
       };
       window.__addBimTeamMember = () => {
-        const em = (document.getElementById('bim-member-email')?.value || '').toLowerCase().trim();
+        const sel = document.getElementById('bim-member-select');
+        const em = (sel?.value || '').toLowerCase().trim();
         const sc = document.getElementById('bim-member-scope')?.value || 'Ambos';
-        if (!em || !em.includes('@')) { alert('Ingresa un correo válido.'); return; }
+        if (!em) { alert('Selecciona un miembro del proyecto.'); return; }
+        const uObj = getProjectAuthorizedUsers().find(u => u.email === em);
         const arr = loadBim();
         const ex = arr.find(x => x.email === em);
-        if (ex) ex.scope = sc; else arr.push({ email: em, scope: sc });
-        document.getElementById('bim-member-email').value = '';
+        if (ex) { ex.scope = sc; ex.name = uObj ? uObj.name : ex.name; }
+        else arr.push({ email: em, name: uObj ? uObj.name : em, scope: sc });
+        if (sel) sel.value = '';
         saveBim(arr);
       };
+      const authObs = document.getElementById('authorized-directory-table-body');
+      if (authObs) new MutationObserver(() => { renderBimManagerCard(); renderBimTeam(); }).observe(authObs, { childList: true, subtree: true });
+      renderBimManagerCard();
       window.__removeBimTeamMember = (idx) => {
         const arr = loadBim();
         arr.splice(idx, 1);
