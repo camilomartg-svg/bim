@@ -1404,7 +1404,8 @@
         const panel = dst.closest('.rounded-2xl');
         const gridEl = panel ? panel.parentElement : null;
         const dtContainer = document.getElementById('delivery-teams-container');
-        const leaderText = dtContainer ? dtContainer.textContent.toLowerCase() : '';
+        const dlBanner = document.getElementById('delivery-leader-display');
+        const leaderText = ((dtContainer ? dtContainer.textContent : '') + ' ' + (dlBanner ? dlBanner.textContent : '')).toLowerCase();
         const rows = Array.from(src.querySelectorAll('tr')).filter(r => {
           const tds = r.querySelectorAll('td');
           if (tds.length < 5) return false;
@@ -1496,7 +1497,8 @@
         if (!rSrc || !rDst) return;
         const panel = rDst.closest('.rounded-2xl');
         const gridEl = panel ? panel.parentElement : null;
-        const leaderText = rtCont ? rtCont.textContent.toLowerCase() : '';
+        const rlBanner = document.getElementById('receiver-leader-display');
+        const leaderText = ((rtCont ? rtCont.textContent : '') + ' ' + (rlBanner ? rlBanner.textContent : '')).toLowerCase();
         const rows = Array.from(rSrc.querySelectorAll('tr')).filter(r => {
           const tds = r.querySelectorAll('td');
           if (tds.length < 5) return false;
