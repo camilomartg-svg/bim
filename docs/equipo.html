@@ -1861,13 +1861,22 @@
 
       const getEligibleApprovers = () => {
         const set = new Set();
-        loadBim().forEach(m => m && m.email && set.add(m.email.toLowerCase().trim()));
-        const textSources = ['delivery-leader-display','receiver-leader-display','delivery-teams-container','receiver-teams-container','project-admins-container'];
-        textSources.forEach(id => {
-          const el = document.getElementById(id);
-          if (!el) return;
-          const matches = (el.textContent || '').match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
-          matches.forEach(e => set.add(e.toLowerCase().trim()));
+        const emailRe = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+        // 1. Administrador de empresa (BIM Manager)
+        const bmEl = document.getElementById('bim-manager-cards');
+        if (bmEl) (bmEl.textContent.match(emailRe) || []).forEach(e => set.add(e.toLowerCase().trim()));
+        // 2. Líder de entrega
+        const dlEl = document.getElementById('delivery-leader-display');
+        if (dlEl) (dlEl.textContent.match(emailRe) || []).forEach(e => set.add(e.toLowerCase().trim()));
+        // 3. Líderes de equipo (solo tarjetas "Adjudicatario Principal (Líder B)", NO miembros)
+        document.querySelectorAll('#delivery-teams-container .font-mono').forEach(el => {
+          (el.textContent.match(emailRe) || []).forEach(e => set.add(e.toLowerCase().trim()));
+        });
+        // 4. Miembros del Equipo BIM en BIM Entrega o Mixto (excluye Receptor y sin asignar)
+        loadBim().forEach(m => {
+          if (m && m.email && ['Entrega', 'Mixto', 'Ambos'].includes(m.scope)) {
+            set.add(m.email.toLowerCase().trim());
+          }
         });
         return Array.from(set).sort();
       };
