@@ -1860,6 +1860,8 @@
         };
         const bmEl = document.getElementById('bim-manager-cards');
         if (bmEl) (bmEl.textContent.match(emailRe) || []).forEach(e => addLeader(e, 'BIM Manager'));
+        const paEl = document.getElementById('project-admins-container');
+        if (paEl) (paEl.textContent.match(emailRe) || []).forEach(e => addLeader(e, 'Admin. Proyecto'));
         const dlEl = document.getElementById('delivery-leader-display');
         if (dlEl) (dlEl.textContent.match(emailRe) || []).forEach(e => addLeader(e, 'Líder de Entrega'));
         document.querySelectorAll('#delivery-teams-container .font-mono').forEach(el => {
@@ -1916,13 +1918,17 @@
       const renderApproversConfig = () => {
         const { leaders, bim } = getEligibleApproversGrouped();
         const cfg = loadAppCfg();
+        const hasCompSaved = Array.isArray(cfg.COMPARTIDO) && cfg.COMPARTIDO.length > 0;
+        const hasPubSaved = Array.isArray(cfg.PUBLICADO) && cfg.PUBLICADO.length > 0;
+        const defaultComp = leaders.filter(u => u.roles.includes('Líder de Equipo')).map(u => u.email);
+        const defaultPub = leaders.filter(u => u.roles.some(r => ['Líder de Equipo','Líder de Entrega','Admin. Proyecto'].includes(r))).map(u => u.email);
         [
-          { state: 'COMPARTIDO', accent: 'blue' },
-          { state: 'PUBLICADO', accent: 'emerald' }
-        ].forEach(({ state, accent }) => {
+          { state: 'COMPARTIDO', accent: 'blue', active: hasCompSaved ? cfg.COMPARTIDO : defaultComp },
+          { state: 'PUBLICADO', accent: 'emerald', active: hasPubSaved ? cfg.PUBLICADO : defaultPub }
+        ].forEach(({ state, accent, active }) => {
           const listEl = document.getElementById('approvers-list-' + state.toLowerCase());
           if (!listEl) return;
-          const activeSet = new Set(Array.isArray(cfg[state]) ? cfg[state] : []);
+          const activeSet = new Set(active);
           listEl.innerHTML =
             renderApproverTable('Liderazgo y Líderes de Equipo', leaders, state, activeSet, accent) +
             renderApproverTable('Equipo BIM (Entrega / Mixto)', bim, state, activeSet, 'cyan');
