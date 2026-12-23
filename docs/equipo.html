@@ -1938,14 +1938,15 @@
           return 5;
         };
         let dirty = false;
-        if (!cfg._initComp && leaders.length > 0) {
-          cfg.COMPARTIDO = leaders.filter(u => u.roles.includes('Líder de Equipo')).sort((a,b) => roleRank(a) - roleRank(b)).map(u => u.email);
-          cfg._initComp = true;
+        const teamLeadUsers = leaders.filter(u => u.roles.includes('Líder de Equipo'));
+        if (!cfg._initCompV2 && teamLeadUsers.length > 0) {
+          cfg.COMPARTIDO = teamLeadUsers.sort((a,b) => roleRank(a) - roleRank(b)).map(u => u.email);
+          cfg._initCompV2 = true;
           dirty = true;
         }
-        if (!cfg._initPub && leaders.length > 0) {
+        if (!cfg._initPubV2 && teamLeadUsers.length > 0) {
           cfg.PUBLICADO = leaders.filter(u => u.roles.some(r => ['Líder de Equipo','Líder de Entrega','Admin. Proyecto'].includes(r))).sort((a,b) => roleRank(a) - roleRank(b)).map(u => u.email);
-          cfg._initPub = true;
+          cfg._initPubV2 = true;
           dirty = true;
         }
         if (dirty) localStorage.setItem(appKey, JSON.stringify(cfg));
@@ -2026,8 +2027,8 @@
         const allOn = roleEmails.every(e => cfg[state].includes(e));
         if (allOn) cfg[state] = cfg[state].filter(e => !roleEmails.includes(e));
         else roleEmails.forEach(e => { if (!cfg[state].includes(e)) cfg[state].push(e); });
-        if (state === 'COMPARTIDO') cfg._initComp = true;
-        if (state === 'PUBLICADO') cfg._initPub = true;
+        if (state === 'COMPARTIDO') cfg._initCompV2 = true;
+        if (state === 'PUBLICADO') cfg._initPubV2 = true;
         saveAppCfg(cfg);
       };
       window.__toggleApproverForState = (state, email, isChecked) => {
@@ -2037,8 +2038,8 @@
         const has = cfg[state].includes(em);
         if (isChecked && !has) cfg[state].push(em);
         if (!isChecked && has) cfg[state] = cfg[state].filter(x => x !== em);
-        if (state === 'COMPARTIDO') cfg._initComp = true;
-        if (state === 'PUBLICADO') cfg._initPub = true;
+        if (state === 'COMPARTIDO') cfg._initCompV2 = true;
+        if (state === 'PUBLICADO') cfg._initPubV2 = true;
         saveAppCfg(cfg);
       };
       renderBimTeam();
