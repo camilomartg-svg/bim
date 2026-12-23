@@ -2362,7 +2362,7 @@ let contentBase = '';
         editorEl.classList.add('hidden');
         renderList();
         
-        showBanner('✅ Empresa eliminada instantáneamente en Google Drive y Google Sheets.', 'success');
+        showBanner('✅ Empresa eliminada instantáneamente.', 'success');
       } catch (e) {
         console.error(e);
         showBanner('Error al eliminar la empresa de Google Sheets.', 'error');
@@ -2514,7 +2514,7 @@ let contentBase = '';
         btn.disabled = true;
         btn.innerHTML = '<span class="material-symbols-outlined animate-spin text-base">sync</span> Sincronizando...';
       }
-      showBanner('Sincronizando y verificando todos los JSON de empresas, proyectos y usuarios en Google Drive...', 'info');
+      showBanner('Sincronizando y verificando todos los JSON de empresas, proyectos y usuarios...', 'info');
       const res = await window.NoraDriveStore.migrateAllStaticToDrive({
         onlyIfMissing: false,
         empresas: empresas,
@@ -2531,7 +2531,7 @@ let contentBase = '';
       companyConfigs = {};
       await loadData();
       await window.fetchGlobalUsers();
-      showBanner(`✅ Base JSON verificada en Google Drive (${res.companiesCount || 0} empresas, ${res.usersCount || 0} usuarios).`, 'success');
+      showBanner(`✅ Base JSON verificada (${res.companiesCount || 0} empresas, ${res.usersCount || 0} usuarios).`, 'success');
     } catch (err) {
       console.error('Error en syncSeedToGoogleDrive:', err);
       showBanner('❌ ' + err.message, 'error');
@@ -2557,7 +2557,7 @@ let contentBase = '';
       saveBtn.disabled = true;
       saveBtn.innerHTML = 'Guardando...';
     }
-    showBanner('Guardando cambios en Google Drive...', 'info');
+    showBanner('Guardando cambios...', 'info');
 
     try {
       let portalConfigObj = null;
@@ -2651,7 +2651,7 @@ let contentBase = '';
         renderUsers();
         renderProjects();
       }
-      showBanner('✅ Cambios guardados instantáneamente en Google Drive.', 'success');
+      showBanner('✅ Cambios guardados instantáneamente.', 'success');
     } catch (e) {
       console.error('Error guardando en Google Drive:', e);
       showBanner('❌ ' + e.message, 'error');
@@ -3380,7 +3380,7 @@ window.saveGlobalUser = async function() {
         if (window.refreshGlobalUsersDatalist) window.refreshGlobalUsersDatalist();
         renderGlobalUsers();
         closeEditUserModal();
-        showBanner(`✅ Usuario ${name} (${email}) guardado al instante en Google Drive.`, 'success');
+        showBanner(`✅ Usuario ${name} (${email}) guardado al instante.`, 'success');
         if (window.selectedIndex !== -1 && window.empresas[window.selectedIndex]) {
           const currentEmpName = window.empresas[window.selectedIndex].name;
           if (window.fetchPendingRequests) window.fetchPendingRequests(currentEmpName);
@@ -3977,7 +3977,7 @@ window.grantProjectTesterDays = async function(companyId, projectSlug, days) {
             const empObj = (window.empresas || []).find(e => e && e.id === companyId);
             const cfgFile = (empObj && empObj.configUrl) || `config-${companyId}.json`;
             await window.NoraDriveStore.saveJson(cfgFile, config, { companyId });
-            showBanner(`✅ Licencia tester de "${p.name}" guardada en Google Drive.`, 'success');
+            showBanner(`✅ Licencia tester de "${p.name}" guardada.`, 'success');
         } catch (err) {
             console.error('Error guardando licencia tester:', err);
             showBanner(`❌ Error guardando licencia tester: ${err.message || err}`, 'error');

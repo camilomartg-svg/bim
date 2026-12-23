@@ -1460,7 +1460,7 @@
         </button>
       </div>
       <p class="text-xs text-slate-500 dark:text-slate-400 leading-normal">
-        <strong>Nota:</strong> Nora CDE ahora guarda y sincroniza la información de equipos directamente en Google Drive sin demoras. Si también deseas mantener una copia de respaldo sincronizada con tu repositorio GitHub, puedes ingresar tu GitHub Personal Access Token opcionalmente.
+        <strong>Nota:</strong> Nora CDE ahora guarda y sincroniza la información de equipos directamente en la nube sin demoras. Si también deseas mantener una copia de respaldo sincronizada con tu repositorio GitHub, puedes ingresar tu GitHub Personal Access Token opcionalmente.
       </p>
       <input id="github-pat-input" type="password" placeholder="ghp_xxxxxxxxxxxx" class="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white text-xs font-mono" />
       <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -1771,7 +1771,9 @@
             }
           });
         }
-        const merged = [...arr];
+        const branchBimEmails = new Set(branchBim.map(b => b.email));
+        const hasAuthRows = Boolean(authTbody && authTbody.querySelectorAll('tr').length > 0);
+        const merged = hasAuthRows ? arr.filter(m => m && branchBimEmails.has(m.email)) : [...arr];
         branchBim.forEach(b => { if (!merged.some(x => x.email === b.email)) merged.push(b); });
         const assignedEmails = new Set(merged.filter(m => m.scope && m.scope !== 'unassigned').map(m => m.email));
 
@@ -1779,7 +1781,6 @@
         const uPanel = document.getElementById('bim-unassigned-panel');
         const uGrid = document.getElementById('bim-layout-grid');
         const uList = document.getElementById('bim-unassigned-list');
-        const branchBimEmails = new Set(branchBim.map(b => b.email));
         const bimOnlyUsers = allAuth.filter(u => branchBimEmails.has(u.email));
         if (sel) {
           sel.innerHTML = '<option value="">Selecciona un miembro BIM...</option>' +

@@ -1375,7 +1375,7 @@
                     currentSigRecord = res.record;
                     updateAvatar(getLiveProfileName(), getCurrentPhotoUrl());
                     updateOnboardingBanner();
-                    showToast(res.remoteSynced ? 'Foto de perfil guardada en Google Drive' : 'Foto de perfil guardada');
+                    showToast('Foto de perfil guardada');
                 } catch (err) {
                     console.error(err);
                     showToast('No se pudo subir la foto de perfil. Intenta con otra imagen.', false);

@@ -6302,7 +6302,7 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
     };
 
     if (!silent) {
-      window.showToast('Guardando proyecto en Google Drive...', 'info');
+      window.showToast('Guardando proyecto...', 'info');
       if (el.saveBtn) {
         el.saveBtn.disabled = true;
         el.saveBtn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">sync</span> <span class="hidden sm:inline">Guardando...</span>';
@@ -6321,7 +6321,7 @@ window.openAddMemberToReceiverTeamModal = function (receiverId) {
       if (window.NoraDriveStore) window.NoraDriveStore.invalidateCache();
       if (resData && resData.status === 'success') {
         if (!silent) {
-          window.showToast('¡Proyecto guardado exitosamente en Google Drive!', 'success');
+          window.showToast('¡Proyecto guardado exitosamente!', 'success');
         }
       } else {
         if (!silent) {
