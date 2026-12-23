@@ -1733,6 +1733,31 @@
             });
           }
 
+          // Incluir los 3 subgrupos del Equipo BIM (BIM Entrega, BIM Receptor, Mixto) en Configuración de Visualización
+          try {
+            const up = new URLSearchParams(location.search);
+            const bimKey = `nora_bim_team_v1_${up.get('empresa') || 'default'}_${up.get('project') || 'default'}`;
+            const bimArr = JSON.parse(localStorage.getItem(bimKey) || '[]') || [];
+            const normScope = (sc) => sc === 'Ambos' ? 'Mixto' : (sc || 'unassigned');
+            const bimGroups = [
+              { scope: 'Entrega', name: 'BIM ENTREGA' },
+              { scope: 'Receptor', name: 'BIM RECEPTOR' },
+              { scope: 'Mixto', name: 'BIM MIXTO' }
+            ];
+            bimGroups.forEach(bg => {
+              const members = bimArr.filter(m => m && m.email && normScope(m.scope) === bg.scope).map(m => m.email.toLowerCase().trim());
+              if (!taskMap.has(bg.name)) {
+                taskMap.set(bg.name, {
+                  id: `bim-${bg.scope.toLowerCase()}`,
+                  name: bg.name,
+                  leadEmail: '',
+                  members,
+                  type: 'task'
+                });
+              }
+            });
+          } catch (e) {}
+
           return {
             taskTeams: Array.from(taskMap.values()),
             receiverTeams: Array.from(receiverMap.values())
