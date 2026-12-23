@@ -1918,21 +1918,63 @@
       const renderApproversConfig = () => {
         const { leaders, bim } = getEligibleApproversGrouped();
         const cfg = loadAppCfg();
-        const hasCompSaved = Array.isArray(cfg.COMPARTIDO) && cfg.COMPARTIDO.length > 0;
-        const hasPubSaved = Array.isArray(cfg.PUBLICADO) && cfg.PUBLICADO.length > 0;
-        const defaultComp = leaders.filter(u => u.roles.includes('Líder de Equipo')).map(u => u.email);
-        const defaultPub = leaders.filter(u => u.roles.some(r => ['Líder de Equipo','Líder de Entrega','Admin. Proyecto'].includes(r))).map(u => u.email);
+        const allUsers = [...leaders, ...bim];
+        let dirty = false;
+        if (!Array.isArray(cfg.COMPARTIDO) && !cfg._initComp) {
+          cfg.COMPARTIDO = leaders.filter(u => u.roles.includes('Líder de Equipo')).map(u => u.email);
+          if (leaders.length > 0) { cfg._initComp = true; dirty = true; }
+        }
+        if (!Array.isArray(cfg.PUBLICADO) && !cfg._initPub) {
+          cfg.PUBLICADO = leaders.filter(u => u.roles.some(r => ['Líder de Equipo','Líder de Entrega','Admin. Proyecto'].includes(r))).map(u => u.email);
+          if (leaders.length > 0) { cfg._initPub = true; dirty = true; }
+        }
+        if (dirty) localStorage.setItem(appKey, JSON.stringify(cfg));
+
+        const roleDefs = [
+          { label: 'BIM Manager', match: (u) => u.roles.includes('BIM Manager') },
+          { label: 'Admin. Proyecto', match: (u) => u.roles.includes('Admin. Proyecto') },
+          { label: 'Líder de Entrega', match: (u) => u.roles.includes('Líder de Entrega') },
+          { label: 'Líder de Equipo', match: (u) => u.roles.includes('Líder de Equipo') },
+          { label: 'Equipo BIM', match: (u) => u.roles.some(r => r.startsWith('BIM ')) }
+        ];
+
         [
-          { state: 'COMPARTIDO', accent: 'blue', active: hasCompSaved ? cfg.COMPARTIDO : defaultComp },
-          { state: 'PUBLICADO', accent: 'emerald', active: hasPubSaved ? cfg.PUBLICADO : defaultPub }
-        ].forEach(({ state, accent, active }) => {
+          { state: 'COMPARTIDO', accent: 'blue' },
+          { state: 'PUBLICADO', accent: 'emerald' }
+        ].forEach(({ state, accent }) => {
           const listEl = document.getElementById('approvers-list-' + state.toLowerCase());
           if (!listEl) return;
-          const activeSet = new Set(active);
+          const activeArr = Array.isArray(cfg[state]) ? cfg[state] : [];
+          const activeSet = new Set(activeArr);
+          const roleBar = `
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[10px] font-bold uppercase text-slate-400 mr-1">Por rol:</span>
+              ${roleDefs.map(rd => {
+                const roleEmails = allUsers.filter(rd.match).map(u => u.email);
+                const allOn = roleEmails.length > 0 && roleEmails.every(e => activeSet.has(e));
+                return `<button type="button" onclick="window.__toggleApproverRole('${state}', '${rd.label}')" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${allOn ? `bg-${accent}-600 text-white border-${accent}-600` : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-400'}">${rd.label} (${roleEmails.length})</button>`;
+              }).join('')}
+            </div>`;
           listEl.innerHTML =
+            roleBar +
             renderApproverTable('Liderazgo y Líderes de Equipo', leaders, state, activeSet, accent) +
             renderApproverTable('Equipo BIM (Entrega / Mixto)', bim, state, activeSet, 'cyan');
         });
+      };
+      window.__toggleApproverRole = (state, roleLabel) => {
+        const { leaders, bim } = getEligibleApproversGrouped();
+        const allUsers = [...leaders, ...bim];
+        const match = (u) => roleLabel === 'Equipo BIM' ? u.roles.some(r => r.startsWith('BIM ')) : u.roles.includes(roleLabel);
+        const roleEmails = allUsers.filter(match).map(u => u.email);
+        if (roleEmails.length === 0) return;
+        const cfg = loadAppCfg();
+        if (!Array.isArray(cfg[state])) cfg[state] = [];
+        const allOn = roleEmails.every(e => cfg[state].includes(e));
+        if (allOn) cfg[state] = cfg[state].filter(e => !roleEmails.includes(e));
+        else roleEmails.forEach(e => { if (!cfg[state].includes(e)) cfg[state].push(e); });
+        if (state === 'COMPARTIDO') cfg._initComp = true;
+        if (state === 'PUBLICADO') cfg._initPub = true;
+        saveAppCfg(cfg);
       };
       window.__toggleApproverForState = (state, email, isChecked) => {
         const em = String(email || '').toLowerCase().trim();
@@ -1941,6 +1983,8 @@
         const has = cfg[state].includes(em);
         if (isChecked && !has) cfg[state].push(em);
         if (!isChecked && has) cfg[state] = cfg[state].filter(x => x !== em);
+        if (state === 'COMPARTIDO') cfg._initComp = true;
+        if (state === 'PUBLICADO') cfg._initPub = true;
         saveAppCfg(cfg);
       };
       renderBimTeam();
