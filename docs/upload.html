@@ -2189,6 +2189,50 @@
         // =====================================================================
         // FILE ACCESS AUTHORIZATION CONTROLLER
         // =====================================================================
+        function getUserBimGroups(email) {
+          const clean = String(email || '').toLowerCase().trim();
+          if (!clean) return [];
+          const qs = new URLSearchParams(window.location.search);
+          const empKey = (typeof companyId !== 'undefined' && companyId) || qs.get('empresa') || '';
+          const projKey = (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || qs.get('project') || '';
+          const candidateKeys = [];
+          if (empKey && projKey) candidateKeys.push(`nora_bim_team_v1_${empKey}_${projKey}`);
+          if (qs.get('empresa') && qs.get('project')) {
+            const k2 = `nora_bim_team_v1_${qs.get('empresa')}_${qs.get('project')}`;
+            if (!candidateKeys.includes(k2)) candidateKeys.push(k2);
+          }
+          // Fallback: scan any matching project key in localStorage
+          if (projKey) {
+            try {
+              for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith('nora_bim_team_v1_') && k.endsWith(`_${projKey}`) && !candidateKeys.includes(k)) {
+                  candidateKeys.push(k);
+                }
+              }
+            } catch (e) {}
+          }
+          const groups = new Set();
+          for (const key of candidateKeys) {
+            try {
+              const raw = localStorage.getItem(key);
+              if (!raw) continue;
+              const arr = JSON.parse(raw);
+              if (!Array.isArray(arr)) continue;
+              for (const m of arr) {
+                const me = String((m && (m.email || m.username)) || '').toLowerCase().trim();
+                if (me !== clean) continue;
+                const sc = String(m.scope || '').toLowerCase().trim();
+                if (!sc || sc === 'unassigned') continue;
+                if (sc === 'entrega') groups.add('BIM ENTREGA');
+                else if (sc === 'receptor') groups.add('BIM RECEPTOR');
+                else if (sc === 'mixto' || sc === 'ambos') groups.add('BIM MIXTO');
+              }
+            } catch (e) {}
+          }
+          return Array.from(groups);
+        }
+
         function isUserAuthorizedForFile(file, action = 'view') {
           const currentUser = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null');
           if (!currentUser) return false;
@@ -2277,17 +2321,23 @@
               userReceiverTeams = getUserReceiverTeams(email);
             }
             const status = file.status;
+            const userBimGroups = previewTeam
+              ? (['BIM ENTREGA', 'BIM RECEPTOR', 'BIM MIXTO'].includes(String(previewTeam.name || '').toUpperCase()) ? [String(previewTeam.name).toUpperCase()] : [])
+              : getUserBimGroups(email);
             if (status === 'EN_PROGRESO') {
               return userTaskTeams.some(t => getTeamVisibilityRule('task', t).canDownloadProgreso === true) ||
-                     userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadProgreso === true);
+                     userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadProgreso === true) ||
+                     userBimGroups.some(g => getTeamVisibilityRule('task', g).canDownloadProgreso === true);
             }
             if (status === 'COMPARTIDO') {
               return userTaskTeams.some(t => getTeamVisibilityRule('task', t).canDownloadCompartido === true) ||
-                     userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadCompartido === true);
+                     userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadCompartido === true) ||
+                     userBimGroups.some(g => getTeamVisibilityRule('task', g).canDownloadCompartido === true);
             }
             if (status === 'PUBLICADO') {
               return userTaskTeams.some(t => getTeamVisibilityRule('task', t).canDownloadPublicado === true) ||
-                     userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadPublicado === true);
+                     userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadPublicado === true) ||
+                     userBimGroups.some(g => getTeamVisibilityRule('task', g).canDownloadPublicado === true);
             }
             return false;
           }
@@ -2348,6 +2398,22 @@
           }
 
           const status = file.status; // 'EN_PROGRESO' | 'COMPARTIDO' | 'PUBLICADO'
+          const userBimGroups = previewTeam
+            ? (['BIM ENTREGA', 'BIM RECEPTOR', 'BIM MIXTO'].includes(String(previewTeam.name || '').toUpperCase()) ? [String(previewTeam.name).toUpperCase()] : [])
+            : getUserBimGroups(email);
+
+          // Equipo BIM es transversal: si tiene habilitado ver En Progreso, ve los de TODOS los equipos
+          if (userBimGroups.length > 0) {
+            if (status === 'EN_PROGRESO' && userBimGroups.some(g => getTeamVisibilityRule('task', g).canViewProgreso === true)) {
+              return true;
+            }
+            if (status === 'COMPARTIDO' && userBimGroups.some(g => getTeamVisibilityRule('task', g).canViewCompartido !== false)) {
+              return true;
+            }
+            if (status === 'PUBLICADO' && userBimGroups.some(g => getTeamVisibilityRule('task', g).canViewPublicado !== false)) {
+              return true;
+            }
+          }
 
           // Check A: EN_PROGRESO (WIP) - ISO 19650 Strict Delivery Team Isolation
           if (status === 'EN_PROGRESO') {
@@ -2535,8 +2601,9 @@
           const email = (currentUser?.username || currentUser?.email || currentUser?.userAccount || '').toLowerCase().trim();
           const userTaskTeams = getUserDeliveryTeams(email);
           const userReceiverTeams = getUserReceiverTeams(email);
+          const userBimGroups = getUserBimGroups(email);
 
-          if (userTaskTeams.length === 0 && userReceiverTeams.length === 0) {
+          if (userTaskTeams.length === 0 && userReceiverTeams.length === 0 && userBimGroups.length === 0) {
             return {
               canViewProgreso: false,
               canViewCompartido: true,
@@ -2553,25 +2620,34 @@
           }
 
           const canProg = userTaskTeams.some(t => getTeamVisibilityRule('task', t).canViewProgreso === true) ||
-                          userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canViewProgreso === true);
+                          userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canViewProgreso === true) ||
+                          userBimGroups.some(g => getTeamVisibilityRule('task', g).canViewProgreso === true);
           const canComp = userTaskTeams.some(t => getTeamVisibilityRule('task', t).canViewCompartido !== false) ||
-                          userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canViewCompartido === true);
+                          userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canViewCompartido === true) ||
+                          userBimGroups.some(g => getTeamVisibilityRule('task', g).canViewCompartido !== false);
           const canPub = userTaskTeams.some(t => getTeamVisibilityRule('task', t).canViewPublicado !== false) ||
-                         userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canViewPublicado !== false);
+                         userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canViewPublicado !== false) ||
+                         userBimGroups.some(g => getTeamVisibilityRule('task', g).canViewPublicado !== false);
 
           const canDownProg = userTaskTeams.some(t => getTeamVisibilityRule('task', t).canDownloadProgreso === true) ||
-                              userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadProgreso === true);
+                              userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadProgreso === true) ||
+                              userBimGroups.some(g => getTeamVisibilityRule('task', g).canDownloadProgreso === true);
           const canDownComp = userTaskTeams.some(t => getTeamVisibilityRule('task', t).canDownloadCompartido === true) ||
-                              userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadCompartido === true);
+                              userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadCompartido === true) ||
+                              userBimGroups.some(g => getTeamVisibilityRule('task', g).canDownloadCompartido === true);
           const canDownPub = userTaskTeams.some(t => getTeamVisibilityRule('task', t).canDownloadPublicado === true) ||
-                             userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadPublicado === true);
+                             userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canDownloadPublicado === true) ||
+                             userBimGroups.some(g => getTeamVisibilityRule('task', g).canDownloadPublicado === true);
 
           const canEditProg = userTaskTeams.some(t => getTeamVisibilityRule('task', t).canEditProgreso === true) ||
-                              userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canEditProgreso === true);
+                              userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canEditProgreso === true) ||
+                              userBimGroups.some(g => getTeamVisibilityRule('task', g).canEditProgreso === true);
           const canEditComp = userTaskTeams.some(t => getTeamVisibilityRule('task', t).canEditCompartido === true) ||
-                              userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canEditCompartido === true);
+                              userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canEditCompartido === true) ||
+                              userBimGroups.some(g => getTeamVisibilityRule('task', g).canEditCompartido === true);
           const canEditPub = userTaskTeams.some(t => getTeamVisibilityRule('task', t).canEditPublicado === true) ||
-                             userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canEditPublicado === true);
+                             userReceiverTeams.some(r => getTeamVisibilityRule('receiver', r.name).canEditPublicado === true) ||
+                             userBimGroups.some(g => getTeamVisibilityRule('task', g).canEditPublicado === true);
 
           return {
             canViewProgreso: canProg,
