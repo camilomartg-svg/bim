@@ -1157,9 +1157,15 @@
               const empRes = await fetch('empresas.json');
               if (empRes.ok) {
                 const empresas = await empRes.json();
-                currentCompany = empresas.find(e => e.id === companyId);
-                if (currentCompany && currentCompany.configUrl) {
-                  configUrl = currentCompany.configUrl;
+                const cidNorm = String(companyId || '').toLowerCase().trim();
+                currentCompany = empresas.find(e => e && (
+                  String(e.id || '').toLowerCase().trim() === cidNorm ||
+                  String(e.name || '').toLowerCase().trim() === cidNorm ||
+                  String(e.razonSocial || '').toLowerCase().trim() === cidNorm
+                ));
+                if (currentCompany) {
+                  companyId = currentCompany.id;
+                  if (currentCompany.configUrl) configUrl = currentCompany.configUrl;
                 }
               }
             } catch(e) {
