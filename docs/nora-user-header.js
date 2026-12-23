@@ -564,9 +564,9 @@
             : await (await fetch('empresas.json?t=' + Date.now())).json();
           if (Array.isArray(empresas)) {
             hasCompany = empresas.some(c => !c.deleted && (
-              (Array.isArray(c.admins) && c.admins.some(a => String(a).toLowerCase().trim() === email)) ||
-              (Array.isArray(c.members) && c.members.some(m => String(m).toLowerCase().trim() === email)) ||
-              (Array.isArray(c.pendingMembers) && c.pendingMembers.some(p => String(p.email || '').toLowerCase().trim() === email))
+              (Array.isArray(c.admins) && c.admins.some(a => String((a && a.email) || a || '').toLowerCase().trim() === email)) ||
+              (Array.isArray(c.members) && c.members.some(m => String((m && m.email) || m || '').toLowerCase().trim() === email)) ||
+              (Array.isArray(c.pendingMembers) && c.pendingMembers.some(p => String((p && p.email) || p || '').toLowerCase().trim() === email))
             ));
           }
         } catch (e) {
