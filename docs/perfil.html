@@ -1682,7 +1682,7 @@
                 );
 
                 if (pendingCompany) {
-                    if (inputEmpresa) inputEmpresa.value = '';
+                    if (inputEmpresa) inputEmpresa.value = pendingCompany.name || userSession.empresa || '';
                     joinBox?.classList.add('hidden');
                     pendingBox?.classList.remove('hidden');
                     if (pendingText) pendingText.textContent = `Solicitud pendiente para: ${pendingCompany.name}`;
