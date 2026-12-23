@@ -1493,7 +1493,7 @@
         const dtContainer = document.getElementById('delivery-teams-container');
         const dlBanner = document.getElementById('delivery-leader-display');
         const reservedEmails = new Set(
-          getProjectAuthorizedUsers()
+          (typeof getProjectAuthorizedUsers === 'function' ? getProjectAuthorizedUsers() : [])
             .filter(u => /admin_proyecto|administrador_empresa|super_admin/i.test(u.role))
             .map(u => u.email)
         );
@@ -1591,7 +1591,7 @@
         const gridEl = panel ? panel.parentElement : null;
         const rlBanner = document.getElementById('receiver-leader-display');
         const reservedEmails = new Set(
-          getProjectAuthorizedUsers()
+          (typeof getProjectAuthorizedUsers === 'function' ? getProjectAuthorizedUsers() : [])
             .filter(u => /admin_proyecto|administrador_empresa|super_admin/i.test(u.role))
             .map(u => u.email)
         );
@@ -1696,7 +1696,7 @@
       const loadAppCfg = () => { try { return JSON.parse(localStorage.getItem(appKey) || '{"COMPARTIDO":[],"PUBLICADO":[]}') || { COMPARTIDO: [], PUBLICADO: [] }; } catch (e) { return { COMPARTIDO: [], PUBLICADO: [] }; } };
       const saveAppCfg = (obj) => { localStorage.setItem(appKey, JSON.stringify(obj)); renderApproversConfig(); };
 
-      const getProjectAuthorizedUsers = () => {
+      function getProjectAuthorizedUsers() {
         const tbody = document.getElementById('authorized-directory-table-body');
         if (!tbody) return [];
         const list = [];
