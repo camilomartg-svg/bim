@@ -1920,14 +1920,23 @@
         const { leaders, bim } = getEligibleApproversGrouped();
         const cfg = loadAppCfg();
         const allUsers = [...leaders, ...bim];
+        const roleRank = (u) => {
+          if (u.roles.includes('Líder de Equipo')) return 1;
+          if (u.roles.includes('Líder de Entrega')) return 2;
+          if (u.roles.includes('Admin. Proyecto')) return 3;
+          if (u.roles.includes('BIM Manager')) return 4;
+          return 5;
+        };
         let dirty = false;
-        if (!Array.isArray(cfg.COMPARTIDO) && !cfg._initComp) {
-          cfg.COMPARTIDO = leaders.filter(u => u.roles.includes('Líder de Equipo')).map(u => u.email);
-          if (leaders.length > 0) { cfg._initComp = true; dirty = true; }
+        if (!cfg._initComp && leaders.length > 0) {
+          cfg.COMPARTIDO = leaders.filter(u => u.roles.includes('Líder de Equipo')).sort((a,b) => roleRank(a) - roleRank(b)).map(u => u.email);
+          cfg._initComp = true;
+          dirty = true;
         }
-        if (!Array.isArray(cfg.PUBLICADO) && !cfg._initPub) {
-          cfg.PUBLICADO = leaders.filter(u => u.roles.some(r => ['Líder de Equipo','Líder de Entrega','Admin. Proyecto'].includes(r))).map(u => u.email);
-          if (leaders.length > 0) { cfg._initPub = true; dirty = true; }
+        if (!cfg._initPub && leaders.length > 0) {
+          cfg.PUBLICADO = leaders.filter(u => u.roles.some(r => ['Líder de Equipo','Líder de Entrega','Admin. Proyecto'].includes(r))).sort((a,b) => roleRank(a) - roleRank(b)).map(u => u.email);
+          cfg._initPub = true;
+          dirty = true;
         }
         if (dirty) localStorage.setItem(appKey, JSON.stringify(cfg));
 
@@ -1939,6 +1948,7 @@
           { label: 'Equipo BIM', match: (u) => u.roles.some(r => r.startsWith('BIM ')) }
         ];
 
+        const userByEmail = new Map(allUsers.map(u => [u.email, u]));
         [
           { state: 'COMPARTIDO', accent: 'blue' },
           { state: 'PUBLICADO', accent: 'emerald' }
@@ -1956,11 +1966,44 @@
                 return `<button type="button" onclick="window.__toggleApproverRole('${state}', '${rd.label}')" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${allOn ? `bg-${accent}-600 text-white border-${accent}-600` : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-400'}">${rd.label} (${roleEmails.length})</button>`;
               }).join('')}
             </div>`;
+          const orderBox = activeArr.length > 0 ? `
+            <div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+              <div class="px-3 py-2 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">Orden de Aprobación (${activeArr.length})</div>
+              <div class="divide-y divide-slate-100 dark:divide-slate-800">
+                ${activeArr.map((em, i) => {
+                  const u = userByEmail.get(em) || { name: em, roles: [] };
+                  return `
+                    <div class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
+                      <div class="min-w-0 flex items-center gap-2">
+                        <span class="w-5 h-5 rounded-full bg-${accent}-100 text-${accent}-700 font-black text-[10px] flex items-center justify-center shrink-0">${i + 1}</span>
+                        <span class="font-bold text-slate-900 dark:text-white truncate">${u.name}</span>
+                        <span class="text-[10px] text-slate-400 truncate">${u.roles.join(' / ')}</span>
+                      </div>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" ${i === 0 ? 'disabled' : ''} onclick="window.__moveApproverOrder('${state}', ${i}, -1)" class="p-0.5 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer" title="Subir"><span class="material-symbols-outlined text-[15px]">arrow_upward</span></button>
+                        <button type="button" ${i === activeArr.length - 1 ? 'disabled' : ''} onclick="window.__moveApproverOrder('${state}', ${i}, 1)" class="p-0.5 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer" title="Bajar"><span class="material-symbols-outlined text-[15px]">arrow_downward</span></button>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>` : '';
           listEl.innerHTML =
             roleBar +
             renderApproverTable('Liderazgo y Líderes de Equipo', leaders, state, activeSet, accent) +
-            renderApproverTable('Equipo BIM (Entrega / Mixto)', bim, state, activeSet, 'cyan');
+            renderApproverTable('Equipo BIM (Entrega / Mixto)', bim, state, activeSet, 'cyan') +
+            orderBox;
         });
+      };
+      window.__moveApproverOrder = (state, idx, delta) => {
+        const cfg = loadAppCfg();
+        const arr = Array.isArray(cfg[state]) ? cfg[state] : [];
+        const target = idx + delta;
+        if (target < 0 || target >= arr.length) return;
+        const tmp = arr[idx];
+        arr[idx] = arr[target];
+        arr[target] = tmp;
+        cfg[state] = arr;
+        saveAppCfg(cfg);
       };
       window.__toggleApproverRole = (state, roleLabel) => {
         const { leaders, bim } = getEligibleApproversGrouped();
