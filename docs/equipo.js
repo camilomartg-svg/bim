@@ -3181,7 +3181,7 @@
     syncBackToEquiposDeTarea();
     renderAllViews();
     syncTeams();
-    const branchName = newBranch === 'delivery' ? 'Equipo de Entrega (Morado)' : newBranch === 'receiver' ? 'Equipo Receptor (Naranja)' : 'Sin Asignar';
+    const branchName = newBranch === 'delivery' ? 'Equipo de Entrega (Morado)' : newBranch === 'receiver' ? 'Equipo Receptor (Naranja)' : newBranch === 'bim' ? 'Equipo BIM (Cian)' : 'Sin Asignar';
     window.showToast(`${getUserRegisteredName(cleanEmail)} asignado a: ${branchName}`, 'success');
   };
 
