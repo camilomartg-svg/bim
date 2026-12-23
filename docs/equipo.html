@@ -612,24 +612,12 @@
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div class="p-4 rounded-2xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/40 dark:bg-blue-950/20 space-y-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-xs font-black uppercase tracking-wider text-blue-700 dark:text-blue-300">Estado: Compartido</h3>
-            </div>
-            <div class="flex gap-2">
-              <select id="approver-select-compartido" class="flex-1 px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"></select>
-              <button type="button" onclick="window.__addApproverForState && window.__addApproverForState('COMPARTIDO')" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">Agregar</button>
-            </div>
-            <div id="approvers-list-compartido" class="space-y-1.5"></div>
+            <h3 class="text-xs font-black uppercase tracking-wider text-blue-700 dark:text-blue-300">Estado: Compartido</h3>
+            <div id="approvers-list-compartido" class="space-y-3"></div>
           </div>
           <div class="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Estado: Publicado</h3>
-            </div>
-            <div class="flex gap-2">
-              <select id="approver-select-publicado" class="flex-1 px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"></select>
-              <button type="button" onclick="window.__addApproverForState && window.__addApproverForState('PUBLICADO')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">Agregar</button>
-            </div>
-            <div id="approvers-list-publicado" class="space-y-1.5"></div>
+            <h3 class="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Estado: Publicado</h3>
+            <div id="approvers-list-publicado" class="space-y-3"></div>
           </div>
         </div>
       </div>
@@ -1859,64 +1847,94 @@
         saveBim(arr);
       };
 
-      const getEligibleApprovers = () => {
-        const set = new Set();
+      const getEligibleApproversGrouped = () => {
+        const authMap = new Map(getProjectAuthorizedUsers().map(u => [u.email, u.name]));
         const emailRe = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-        // 1. Administrador de empresa (BIM Manager)
+        const leaders = [];
+        const addLeader = (em, role) => {
+          const clean = String(em || '').toLowerCase().trim();
+          if (!clean) return;
+          const ex = leaders.find(x => x.email === clean);
+          if (ex) { if (!ex.roles.includes(role)) ex.roles.push(role); }
+          else leaders.push({ email: clean, name: authMap.get(clean) || clean, roles: [role] });
+        };
         const bmEl = document.getElementById('bim-manager-cards');
-        if (bmEl) (bmEl.textContent.match(emailRe) || []).forEach(e => set.add(e.toLowerCase().trim()));
-        // 2. Líder de entrega
+        if (bmEl) (bmEl.textContent.match(emailRe) || []).forEach(e => addLeader(e, 'BIM Manager'));
         const dlEl = document.getElementById('delivery-leader-display');
-        if (dlEl) (dlEl.textContent.match(emailRe) || []).forEach(e => set.add(e.toLowerCase().trim()));
-        // 3. Líderes de equipo (solo tarjetas "Adjudicatario Principal (Líder B)", NO miembros)
+        if (dlEl) (dlEl.textContent.match(emailRe) || []).forEach(e => addLeader(e, 'Líder de Entrega'));
         document.querySelectorAll('#delivery-teams-container .font-mono').forEach(el => {
-          (el.textContent.match(emailRe) || []).forEach(e => set.add(e.toLowerCase().trim()));
+          (el.textContent.match(emailRe) || []).forEach(e => addLeader(e, 'Líder de Equipo'));
         });
-        // 4. Miembros del Equipo BIM en BIM Entrega o Mixto (excluye Receptor y sin asignar)
+        const bim = [];
         loadBim().forEach(m => {
           if (m && m.email && ['Entrega', 'Mixto', 'Ambos'].includes(m.scope)) {
-            set.add(m.email.toLowerCase().trim());
+            const clean = m.email.toLowerCase().trim();
+            if (!bim.some(x => x.email === clean)) {
+              bim.push({ email: clean, name: m.name || authMap.get(clean) || clean, roles: [m.scope === 'Entrega' ? 'BIM Entrega' : 'BIM Mixto'] });
+            }
           }
         });
-        return Array.from(set).sort();
+        return { leaders, bim };
+      };
+
+      const renderApproverTable = (title, users, state, activeSet, accent) => {
+        if (users.length === 0) {
+          return `<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-3 text-[11px] text-slate-400 italic">${title}: sin usuarios elegibles.</div>`;
+        }
+        return `
+          <div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+            <div class="px-3 py-2 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">${title}</div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead class="text-[9px] uppercase tracking-wider text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                  <tr>
+                    <th class="py-2 px-3">Nombre</th>
+                    <th class="py-2 px-3">Rol</th>
+                    <th class="py-2 px-3">Correo</th>
+                    <th class="py-2 px-3 text-center w-16">Activo</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                  ${users.map(u => {
+                    const checked = activeSet.has(u.email) ? 'checked' : '';
+                    return `
+                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td class="py-2 px-3 font-bold text-slate-900 dark:text-white whitespace-nowrap">${u.name}</td>
+                      <td class="py-2 px-3 text-[11px] text-${accent}-700 dark:text-${accent}-300 font-semibold whitespace-nowrap">${u.roles.join(' / ')}</td>
+                      <td class="py-2 px-3 text-[11px] text-slate-500 whitespace-nowrap">${u.email}</td>
+                      <td class="py-2 px-3 text-center">
+                        <input type="checkbox" ${checked} onchange="window.__toggleApproverForState('${state}', '${u.email}', this.checked)" class="w-4 h-4 rounded border-slate-300 text-${accent}-600 cursor-pointer" />
+                      </td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
       };
 
       const renderApproversConfig = () => {
-        const eligible = getEligibleApprovers();
-        ['COMPARTIDO','PUBLICADO'].forEach(state => {
-          const sel = document.getElementById('approver-select-' + state.toLowerCase());
+        const { leaders, bim } = getEligibleApproversGrouped();
+        const cfg = loadAppCfg();
+        [
+          { state: 'COMPARTIDO', accent: 'blue' },
+          { state: 'PUBLICADO', accent: 'emerald' }
+        ].forEach(({ state, accent }) => {
           const listEl = document.getElementById('approvers-list-' + state.toLowerCase());
-          if (sel) {
-            sel.innerHTML = eligible.length
-              ? eligible.map(e => `<option value="${e}">${e}</option>`).join('')
-              : '<option value="">Sin perfiles elegibles (Líder+ o BIM)</option>';
-          }
-          if (listEl) {
-            const cfg = loadAppCfg();
-            const arr = Array.isArray(cfg[state]) ? cfg[state] : [];
-            listEl.innerHTML = arr.length
-              ? arr.map((e, i) => `
-                  <div class="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
-                    <span class="font-semibold text-slate-800 dark:text-slate-100 truncate">${i + 1}. ${e}</span>
-                    <button type="button" onclick="window.__removeApproverForState('${state}', ${i})" class="text-slate-400 hover:text-rose-600 cursor-pointer"><span class="material-symbols-outlined text-[15px]">close</span></button>
-                  </div>
-                `).join('')
-              : '<div class="text-[11px] text-slate-400 italic py-2">Sin aprobadores configurados para este estado.</div>';
-          }
+          if (!listEl) return;
+          const activeSet = new Set(Array.isArray(cfg[state]) ? cfg[state] : []);
+          listEl.innerHTML =
+            renderApproverTable('Liderazgo y Líderes de Equipo', leaders, state, activeSet, accent) +
+            renderApproverTable('Equipo BIM (Entrega / Mixto)', bim, state, activeSet, 'cyan');
         });
       };
-      window.__addApproverForState = (state) => {
-        const sel = document.getElementById('approver-select-' + state.toLowerCase());
-        const em = (sel?.value || '').toLowerCase().trim();
-        if (!em) return;
+      window.__toggleApproverForState = (state, email, isChecked) => {
+        const em = String(email || '').toLowerCase().trim();
         const cfg = loadAppCfg();
         if (!Array.isArray(cfg[state])) cfg[state] = [];
-        if (!cfg[state].includes(em)) cfg[state].push(em);
-        saveAppCfg(cfg);
-      };
-      window.__removeApproverForState = (state, idx) => {
-        const cfg = loadAppCfg();
-        if (Array.isArray(cfg[state])) cfg[state].splice(idx, 1);
+        const has = cfg[state].includes(em);
+        if (isChecked && !has) cfg[state].push(em);
+        if (!isChecked && has) cfg[state] = cfg[state].filter(x => x !== em);
         saveAppCfg(cfg);
       };
       renderBimTeam();
