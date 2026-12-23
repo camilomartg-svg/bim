@@ -1492,6 +1492,11 @@
         const gridEl = panel ? panel.parentElement : null;
         const dtContainer = document.getElementById('delivery-teams-container');
         const dlBanner = document.getElementById('delivery-leader-display');
+        const reservedEmails = new Set(
+          getProjectAuthorizedUsers()
+            .filter(u => /admin_proyecto|administrador_empresa|super_admin/i.test(u.role))
+            .map(u => u.email)
+        );
         const leaderText = ((dtContainer ? dtContainer.textContent : '') + ' ' + (dlBanner ? dlBanner.textContent : '')).toLowerCase();
         const rows = Array.from(src.querySelectorAll('tr')).filter(r => {
           const tds = r.querySelectorAll('td');
@@ -1499,7 +1504,7 @@
           const mEmail = tds[3].textContent.trim().toLowerCase();
           const sel = tds[4].querySelector('select');
           const hasTaskTeam = Boolean(sel && sel.value && sel.value.includes(':::'));
-          const isLeadInCard = Boolean(mEmail && leaderText.includes(mEmail));
+          const isLeadInCard = Boolean(mEmail && (leaderText.includes(mEmail) || reservedEmails.has(mEmail)));
           return !hasTaskTeam && !isLeadInCard;
         });
         if (rows.length === 0) {
@@ -1585,6 +1590,11 @@
         const panel = rDst.closest('.rounded-2xl');
         const gridEl = panel ? panel.parentElement : null;
         const rlBanner = document.getElementById('receiver-leader-display');
+        const reservedEmails = new Set(
+          getProjectAuthorizedUsers()
+            .filter(u => /admin_proyecto|administrador_empresa|super_admin/i.test(u.role))
+            .map(u => u.email)
+        );
         const leaderText = ((rtCont ? rtCont.textContent : '') + ' ' + (rlBanner ? rlBanner.textContent : '')).toLowerCase();
         const rows = Array.from(rSrc.querySelectorAll('tr')).filter(r => {
           const tds = r.querySelectorAll('td');
@@ -1592,7 +1602,7 @@
           const mEmail = tds[3].textContent.trim().toLowerCase();
           const sel = tds[4].querySelector('select');
           const hasTask = Boolean(sel && sel.value && sel.value.includes(':::'));
-          const isLead = Boolean(mEmail && leaderText.includes(mEmail));
+          const isLead = Boolean(mEmail && (leaderText.includes(mEmail) || reservedEmails.has(mEmail)));
           return !hasTask && !isLead;
         });
         if (rows.length === 0) {
