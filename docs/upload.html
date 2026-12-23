@@ -1958,9 +1958,14 @@
             } else {
               tbody.innerHTML = allTeams.map((team, idx) => {
                 const isTask = team.type === 'task';
+                const isBim = String(team.id || '').startsWith('bim-');
                 const rule = getTeamVisibilityRule(team.type, team.name);
 
-                const typeBadge = isTask
+                const typeBadge = isBim
+                  ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-cyan-100 text-cyan-700 dark:bg-cyan-950/80 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800">
+                       <span class="material-symbols-outlined text-[12px]">view_in_ar</span> Equipo BIM
+                     </span>`
+                  : isTask
                   ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-700 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
                        <span class="material-symbols-outlined text-[12px]">work</span> Equipo de Tarea
                      </span>`
@@ -1976,8 +1981,8 @@
                     <!-- Team Info -->
                     <td class="py-3 px-4 font-bold text-slate-900 dark:text-white">
                       <div class="flex items-center gap-2.5">
-                        <span class="h-6 w-6 rounded-lg ${isTask ? 'bg-purple-100 text-purple-700 dark:bg-purple-950' : 'bg-amber-100 text-amber-700 dark:bg-amber-950'} flex items-center justify-center font-bold text-[11px]">
-                          ${isTask ? 'T' : 'R'}
+                        <span class="h-6 w-6 rounded-lg ${isBim ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950' : isTask ? 'bg-purple-100 text-purple-700 dark:bg-purple-950' : 'bg-amber-100 text-amber-700 dark:bg-amber-950'} flex items-center justify-center font-bold text-[11px]">
+                          ${isBim ? 'B' : isTask ? 'T' : 'R'}
                         </span>
                         <div>
                           <div class="text-xs font-bold text-slate-900 dark:text-white">${escapeHtml(team.name)}</div>
