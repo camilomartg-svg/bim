@@ -1860,8 +1860,9 @@
         };
         const bmEl = document.getElementById('bim-manager-cards');
         if (bmEl) (bmEl.textContent.match(emailRe) || []).forEach(e => addLeader(e, 'BIM Manager'));
-        const paEl = document.getElementById('project-admins-container');
-        if (paEl) (paEl.textContent.match(emailRe) || []).forEach(e => addLeader(e, 'Admin. Proyecto'));
+        getProjectAuthorizedUsers().forEach(u => {
+          if (/admin_proyecto/i.test(u.role)) addLeader(u.email, 'Admin. Proyecto');
+        });
         const dlEl = document.getElementById('delivery-leader-display');
         if (dlEl) (dlEl.textContent.match(emailRe) || []).forEach(e => addLeader(e, 'Líder de Entrega'));
         document.querySelectorAll('#delivery-teams-container .font-mono').forEach(el => {
