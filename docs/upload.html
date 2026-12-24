@@ -7514,13 +7514,41 @@
           return false;
         };
         window.__isBimPendingApprover = _isBimPendingApprover;
-        window.__canUserApproveStep = (item) => _baseCanApprove(item) || _isBimPendingApprover(item);
+        const _isMyOrderTurn = (item) => {
+          if (!item || item.status === 'APROBADO_PUBLICADO' || item.status === 'APROBADO_LIDER' || item.status === 'RECHAZADO') return false;
+          const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+          const uEmail = String(ua.username || ua.email || '').toLowerCase().trim();
+          if (!uEmail) return true;
+          const stateKey = item.purpose === 'Publicado' ? 'PUBLICADO' : 'COMPARTIDO';
+          const projK = (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || new URLSearchParams(location.search).get('project') || '';
+          try {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i);
+              if (k && k.startsWith('nora_approvers_config_v1_') && (!projK || k.endsWith(`_${projK}`))) {
+                const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+                if (parsed && Array.isArray(parsed[stateKey]) && parsed[stateKey].length > 0) {
+                  const orderArr = parsed[stateKey].map(x => String(x || '').toLowerCase().trim()).filter(Boolean);
+                  const myIdx = orderArr.indexOf(uEmail);
+                  if (myIdx === -1) return true;
+                  const isEmailSigned = (em) =>
+                    (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === em) ||
+                    (item.deliveryLeaderApproval && String(item.deliveryLeaderApproval.email || '').toLowerCase().trim() === em) ||
+                    (item.projectAdminApproval && String(item.projectAdminApproval.email || '').toLowerCase().trim() === em) ||
+                    (item.extraApprovals && item.extraApprovals[em]);
+                  return orderArr.slice(0, myIdx).every(isEmailSigned);
+                }
+              }
+            }
+          } catch (e) {}
+          return true;
+        };
+        window.__canUserApproveStep = (item) => (_baseCanApprove(item) || _isBimPendingApprover(item)) && _isMyOrderTurn(item);
 
         container.innerHTML = list.map(item => {
           const isFinalApproved = item.status === 'APROBADO_LIDER' || item.status === 'APROBADO_PUBLICADO';
           const isRejected = item.status === 'RECHAZADO';
           const isBimTurn = !isRejected && _isBimPendingApprover(item);
-          const canApproveThis = !isRejected && (_baseCanApprove(item) || isBimTurn);
+          const canApproveThis = !isRejected && (_baseCanApprove(item) || isBimTurn) && _isMyOrderTurn(item);
           const statusLabel = item.status === 'APROBADO_PUBLICADO' ? 'APROBADO Y PUBLICADO'
             : item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO'
             : isRejected ? 'RECHAZADO — EN PAUSA'
