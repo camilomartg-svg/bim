@@ -7469,19 +7469,46 @@
           }
           return false;
         };
-        window.__canUserApproveStep = canUserApproveStep;
+        const _baseCanApprove = canUserApproveStep;
+        const _isBimPendingApprover = (item) => {
+          if (!item || item.status === 'APROBADO_PUBLICADO' || item.status === 'APROBADO_LIDER' || item.status === 'RECHAZADO') return false;
+          const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+          const uEmail = String(ua.username || ua.email || '').toLowerCase().trim();
+          if (!uEmail) return false;
+          if (item.extraApprovals && item.extraApprovals[uEmail]) return false;
+          const bimGroups = typeof getUserBimGroups === 'function' ? getUserBimGroups(uEmail) : [];
+          if (!bimGroups.length) return false;
+          const stateKey = item.purpose === 'Publicado' ? 'PUBLICADO' : 'COMPARTIDO';
+          const projK = (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || new URLSearchParams(location.search).get('project') || '';
+          try {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i);
+              if (k && k.startsWith('nora_approvers_config_v1_') && (!projK || k.endsWith(`_${projK}`))) {
+                const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+                if (parsed && Array.isArray(parsed[stateKey]) && parsed[stateKey].map(x => String(x || '').toLowerCase().trim()).includes(uEmail)) {
+                  return true;
+                }
+              }
+            }
+          } catch (e) {}
+          return false;
+        };
+        window.__isBimPendingApprover = _isBimPendingApprover;
+        window.__canUserApproveStep = (item) => _baseCanApprove(item) || _isBimPendingApprover(item);
 
         container.innerHTML = list.map(item => {
           const isFinalApproved = item.status === 'APROBADO_LIDER' || item.status === 'APROBADO_PUBLICADO';
           const isRejected = item.status === 'RECHAZADO';
-          const canApproveThis = !isRejected && canUserApproveStep(item);
+          const isBimTurn = !isRejected && _isBimPendingApprover(item);
+          const canApproveThis = !isRejected && (_baseCanApprove(item) || isBimTurn);
           const statusLabel = item.status === 'APROBADO_PUBLICADO' ? 'APROBADO Y PUBLICADO'
             : item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO'
             : isRejected ? 'RECHAZADO — EN PAUSA'
             : item.status === 'PENDIENTE_ADMIN_PROYECTO' ? 'PENDIENTE ADMIN. PROYECTO'
             : item.status === 'PENDIENTE_LIDER_ENTREGA' ? 'PENDIENTE LÍDER DE ENTREGA'
             : 'PENDIENTE LÍDER DE EQUIPO';
-          const approveBtnLabel = item.status === 'PENDIENTE_ADMIN_PROYECTO' ? 'Aprobar y Firmar (Admin. Proyecto)'
+          const approveBtnLabel = isBimTurn && !_baseCanApprove(item) ? 'Aprobar y Firmar (Equipo BIM)'
+            : item.status === 'PENDIENTE_ADMIN_PROYECTO' ? 'Aprobar y Firmar (Admin. Proyecto)'
             : item.status === 'PENDIENTE_LIDER_ENTREGA' ? 'Aprobar y Firmar (Líder de Entrega)'
             : 'Aprobar y Firmar (Líder de Equipo)';
           const condNotes = [item.leaderApproval, item.deliveryLeaderApproval, item.projectAdminApproval]
@@ -7565,7 +7592,10 @@
         let targetStatusToPromote = '';
 
         if (isPublicado) {
-          if (item.status === 'PENDIENTE_LIDER') {
+          if (typeof window.__isBimPendingApprover === 'function' && window.__isBimPendingApprover(item)) {
+            if (!item.extraApprovals || typeof item.extraApprovals !== 'object') item.extraApprovals = {};
+            item.extraApprovals[email] = approvalStamp;
+          } else if (item.status === 'PENDIENTE_LIDER') {
             item.leaderApproval = approvalStamp;
             item.status = 'PENDIENTE_LIDER_ENTREGA';
           } else if (item.status === 'PENDIENTE_LIDER_ENTREGA') {
