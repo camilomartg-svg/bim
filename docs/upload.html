@@ -7816,12 +7816,12 @@
               const projK = (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || qs.get('project') || '';
               const stateKey = item.purpose === 'Publicado' ? 'PUBLICADO' : 'COMPARTIDO';
               const keys = [];
-              if (empK && projK) keys.push(`nora_approvers_cfg_v1_${empK}_${projK}`);
+              if (empK && projK) keys.push(`nora_approvers_config_v1_${empK}_${projK}`);
               if (projK) {
                 try {
                   for (let i = 0; i < localStorage.length; i++) {
                     const k = localStorage.key(i);
-                    if (k && k.startsWith('nora_approvers_cfg_v1_') && k.endsWith(`_${projK}`) && !keys.includes(k)) keys.push(k);
+                    if (k && k.startsWith('nora_approvers_config_v1_') && k.endsWith(`_${projK}`) && !keys.includes(k)) keys.push(k);
                   }
                 } catch (e) {}
               }
