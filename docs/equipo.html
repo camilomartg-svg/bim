@@ -1974,9 +1974,19 @@
           if (!listEl) return;
           const rawArr = Array.isArray(cfg[state]) ? cfg[state] : [];
           const activeArr = rawArr.filter(em => userByEmail.has(em));
-          if (activeArr.length !== rawArr.length && userByEmail.size > 0) {
-            cfg[state] = activeArr;
-            try { localStorage.setItem(appKey, JSON.stringify(cfg)); } catch (e) {}
+          if (userByEmail.size > 0) {
+            if (activeArr.length !== rawArr.length) {
+              cfg[state] = activeArr;
+            }
+            try {
+              localStorage.setItem(appKey, JSON.stringify(cfg));
+              for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith('nora_approvers_config_v1_') && k.endsWith(`_${projId}`) && k !== appKey) {
+                  localStorage.removeItem(k);
+                }
+              }
+            } catch (e) {}
           }
           const activeSet = new Set(activeArr);
           const roleBar = `
