@@ -7861,7 +7861,7 @@
                 if (bm && bm.scope) return bm.scope === 'Entrega' ? 'BIM Entrega' : 'BIM Mixto';
                 if (hasEmail(iso.projectAdmins, em) || hasEmail(iso.projectAdmin, em) || hasEmail(iso.adminProyecto, em)) return 'Administrador del Proyecto';
                 if (hasEmail(iso.deliveryLeader, em) || hasEmail(iso.liderEntrega, em) || hasEmail(iso.liderEquipoEntrega, em)) return 'Líder de Entrega';
-                if ((iso.deliveryTeams || []).some(dt => hasEmail(dt.leadEmail, em) || (dt.taskTeams || []).some(tt => hasEmail(tt.leadEmail, em)))) return 'Líder de Equipo';
+                if ((iso.deliveryTeams || []).some(dt => (dt.taskTeams || []).some(tt => hasEmail(tt.leadEmail, em)))) return 'Líder de Equipo';
                 return null;
               };
               const activeConfigured = configured.filter(em => getRoleLabel(em) !== null);
