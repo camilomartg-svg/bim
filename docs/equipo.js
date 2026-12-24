@@ -3476,10 +3476,11 @@
     if (!select) return;
 
     const existingAdmins = (activeProject.iso19650?.projectAdmins || []).map(a => a.toLowerCase().trim());
-    const eligible = getEligibleProjectLeadershipUsers().filter(em => !existingAdmins.includes(em));
+    const branches = activeProject.iso19650?.memberBranches || {};
+    const eligible = getEligibleProjectLeadershipUsers().filter(em => !existingAdmins.includes(em) && branches[em] === 'direccion');
 
     if (eligible.length === 0) {
-      select.innerHTML = '<option value="">No hay usuarios disponibles en el proyecto</option>';
+      select.innerHTML = '<option value="">No hay usuarios en el equipo de Dirección</option>';
     } else {
       select.innerHTML = eligible.map(em => {
         const name = getUserRegisteredName(em);
