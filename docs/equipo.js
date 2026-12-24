@@ -1895,9 +1895,13 @@
       rlCardEl.textContent = directorEmail ? `${directorName} (${directorEmail})` : 'Sin asignar';
     }
 
+    const allLeaderEmails = new Set();
+    if (effectiveDeliveryLeaderEmail) allLeaderEmails.add(effectiveDeliveryLeaderEmail);
+    deliveryTeams.forEach(t => { if (t && t.leadEmail) allLeaderEmails.add(String(t.leadEmail).toLowerCase().trim()); });
+
     const deliveryMatrixRows = deliveryTeams.map(dt => {
       const leadMeta = getUserMetadata(dt.leadEmail);
-      const members = (dt.members || []).filter(m => (m || '').toLowerCase().trim() !== (dt.leadEmail || '').toLowerCase().trim());
+      const members = (dt.members || []).filter(m => !allLeaderEmails.has(String(m || '').toLowerCase().trim()));
       const taskTeamEmails = new Set();
       (dt.taskTeams || []).forEach(tt => {
         (tt.members || []).forEach(em => taskTeamEmails.add(String(em || '').toLowerCase().trim()));
