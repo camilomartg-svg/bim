@@ -7811,7 +7811,8 @@
 
         // Detectar dinámicamente el equipo (y subdivisión) que solicita la publicación
         let requesterTeamLabel = item.requesterTeam || '';
-        if (!requesterTeamLabel) {
+        const requesterTeamLeadEmails = new Set();
+        {
           const authEm = String(item.authorEmail || '').toLowerCase().trim();
           const projRef = window.__noraActiveProject || (typeof activeProject !== 'undefined' && activeProject) || {};
           const dts = (projRef.iso19650 && Array.isArray(projRef.iso19650.deliveryTeams)) ? projRef.iso19650.deliveryTeams : [];
@@ -7826,13 +7827,20 @@
           dts.forEach(dt => {
             if (!dt) return;
             const ttHit = (dt.taskTeams || []).find(tt => tt && hasEm(tt.members));
-            if (ttHit) {
-              foundTeams.push(`${dt.name}${ttHit.name ? ' / ' + ttHit.name : ''}`);
-            } else if (hasEm(dt.leadEmail) || hasEm(dt.members)) {
-              foundTeams.push(dt.name);
+            const inDt = Boolean(ttHit) || hasEm(dt.leadEmail) || hasEm(dt.members);
+            if (inDt) {
+              if (dt.leadEmail) requesterTeamLeadEmails.add(String(dt.leadEmail).toLowerCase().trim());
+              if (!requesterTeamLabel) {
+                const lbl = ttHit && ttHit.name ? `${dt.name} / ${ttHit.name}` : dt.name;
+                if (lbl && !foundTeams.some(x => x === lbl || x.endsWith('/ ' + lbl))) {
+                  foundTeams.push(lbl);
+                }
+              }
             }
           });
-          requesterTeamLabel = foundTeams.length > 0 ? foundTeams.join(', ') : '—';
+          if (!requesterTeamLabel) {
+            requesterTeamLabel = foundTeams.length > 0 ? foundTeams.join(', ') : '—';
+          }
         }
 
         const body = document.getElementById('approval-doc-body');
@@ -8015,7 +8023,14 @@
                 if ((iso.deliveryTeams || []).some(dt => hasEmail(dt.leadEmail, em))) return 'Líder de Equipo';
                 return null;
               };
-              const activeConfigured = configured.filter(em => getRoleLabel(em) !== null);
+              const activeConfigured = configured.filter(em => {
+                const rl = getRoleLabel(em);
+                if (rl === null) return false;
+                if (rl === 'Líder de Equipo' && requesterTeamLeadEmails.size > 0) {
+                  return requesterTeamLeadEmails.has(em);
+                }
+                return true;
+              });
               const extraMap = (item.extraApprovals && typeof item.extraApprovals === 'object') ? item.extraApprovals : {};
               const findApproval = (em) => {
                 if (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === em) return item.leaderApproval;
