@@ -1990,15 +1990,12 @@
                 ${activeArr.map((em, i) => {
                   const u = userByEmail.get(em) || { name: em, roles: [] };
                   return `
-                    <div class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
+                    <div draggable="true" ondragstart="window.__dragAppState='${state}'; window.__dragAppEmail='${em}'; event.dataTransfer.setData('text/plain', '${em}'); this.classList.add('opacity-50');" ondragend="this.classList.remove('opacity-50');" ondragover="if(window.__dragAppState==='${state}'){event.preventDefault(); this.classList.add('bg-${accent}-50/60');}" ondragleave="this.classList.remove('bg-${accent}-50/60');" ondrop="event.preventDefault(); this.classList.remove('bg-${accent}-50/60'); if(window.__dragAppState==='${state}' && window.__dragAppEmail){window.__reorderApprover('${state}', window.__dragAppEmail, '${em}');}" class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs cursor-grab active:cursor-grabbing hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                       <div class="min-w-0 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-[16px] text-slate-400 shrink-0" title="Arrastrar para reordenar">drag_indicator</span>
                         <span class="w-5 h-5 rounded-full bg-${accent}-100 text-${accent}-700 font-black text-[10px] flex items-center justify-center shrink-0">${i + 1}</span>
                         <span class="font-bold text-slate-900 dark:text-white truncate">${u.name}</span>
                         <span class="text-[10px] text-slate-400 truncate">${u.roles.join(' / ')}</span>
-                      </div>
-                      <div class="flex items-center gap-1 shrink-0">
-                        <button type="button" ${i === 0 ? 'disabled' : ''} onclick="window.__moveApproverOrder('${state}', ${i}, -1)" class="p-0.5 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer" title="Subir"><span class="material-symbols-outlined text-[15px]">arrow_upward</span></button>
-                        <button type="button" ${i === activeArr.length - 1 ? 'disabled' : ''} onclick="window.__moveApproverOrder('${state}', ${i}, 1)" class="p-0.5 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer" title="Bajar"><span class="material-symbols-outlined text-[15px]">arrow_downward</span></button>
                       </div>
                     </div>`;
                 }).join('')}
@@ -2011,14 +2008,15 @@
             orderBox;
         });
       };
-      window.__moveApproverOrder = (state, idx, delta) => {
+      window.__reorderApprover = (state, fromEmail, toEmail) => {
+        if (!fromEmail || !toEmail || fromEmail === toEmail) return;
         const cfg = loadAppCfg();
-        const arr = Array.isArray(cfg[state]) ? cfg[state] : [];
-        const target = idx + delta;
-        if (target < 0 || target >= arr.length) return;
-        const tmp = arr[idx];
-        arr[idx] = arr[target];
-        arr[target] = tmp;
+        const arr = Array.isArray(cfg[state]) ? [...cfg[state]] : [];
+        const fromIdx = arr.indexOf(fromEmail);
+        const toIdx = arr.indexOf(toEmail);
+        if (fromIdx === -1 || toIdx === -1) return;
+        const [moved] = arr.splice(fromIdx, 1);
+        arr.splice(toIdx, 0, moved);
         cfg[state] = arr;
         saveAppCfg(cfg);
       };
