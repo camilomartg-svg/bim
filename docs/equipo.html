@@ -2052,6 +2052,7 @@
       renderApproversConfig();
 
       let _authGroupingBusy = false;
+      let _authGroupObs = null;
       window.__applyAuthTableGrouping = () => {
         if (_authGroupingBusy) return;
         const tbody = document.getElementById('authorized-directory-table-body');
@@ -2104,14 +2105,18 @@
           tbody.innerHTML = '';
           tbody.appendChild(frag);
         } finally {
+          if (_authGroupObs) _authGroupObs.takeRecords();
           _authGroupingBusy = false;
         }
       };
-      if (authObs) new MutationObserver(() => {
-        if (!_authGroupingBusy && (document.getElementById('auth-group-by')?.value || '')) {
-          window.__applyAuthTableGrouping();
-        }
-      }).observe(authObs, { childList: true });
+      if (authObs) {
+        _authGroupObs = new MutationObserver(() => {
+          if (!_authGroupingBusy && (document.getElementById('auth-group-by')?.value || '')) {
+            window.__applyAuthTableGrouping();
+          }
+        });
+        _authGroupObs.observe(authObs, { childList: true });
+      }
       if (qParams.get('tab') === 'approvers' && canConfigApprovers) {
         setTimeout(() => window.__openCustomTab('approvers'), 150);
       }
