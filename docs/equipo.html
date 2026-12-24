@@ -1972,7 +1972,12 @@
         ].forEach(({ state, accent }) => {
           const listEl = document.getElementById('approvers-list-' + state.toLowerCase());
           if (!listEl) return;
-          const activeArr = (Array.isArray(cfg[state]) ? cfg[state] : []).filter(em => userByEmail.has(em));
+          const rawArr = Array.isArray(cfg[state]) ? cfg[state] : [];
+          const activeArr = rawArr.filter(em => userByEmail.has(em));
+          if (activeArr.length !== rawArr.length && userByEmail.size > 0) {
+            cfg[state] = activeArr;
+            try { localStorage.setItem(appKey, JSON.stringify(cfg)); } catch (e) {}
+          }
           const activeSet = new Set(activeArr);
           const roleBar = `
             <div class="flex flex-wrap items-center gap-1.5">
