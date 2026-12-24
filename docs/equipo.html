@@ -1850,7 +1850,11 @@
         saveBim(arr);
       };
       const authObs = document.getElementById('authorized-directory-table-body');
-      if (authObs) new MutationObserver(() => { renderBimManagerCard(); renderBimTeam(); }).observe(authObs, { childList: true, subtree: true });
+      if (authObs) new MutationObserver(() => { renderBimManagerCard(); renderBimTeam(); renderApproversConfig(); }).observe(authObs, { childList: true, subtree: true });
+      const dlObsTarget = document.getElementById('delivery-leader-display');
+      if (dlObsTarget) new MutationObserver(() => { renderApproversConfig(); }).observe(dlObsTarget, { childList: true, subtree: true, characterData: true });
+      const dtObsTarget = document.getElementById('delivery-teams-container');
+      if (dtObsTarget) new MutationObserver(() => { renderApproversConfig(); }).observe(dtObsTarget, { childList: true, subtree: true });
       renderBimManagerCard();
       window.__removeBimTeamMember = (idx) => {
         const arr = loadBim();
