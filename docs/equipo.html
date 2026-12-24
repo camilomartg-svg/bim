@@ -1973,20 +1973,10 @@
           const listEl = document.getElementById('approvers-list-' + state.toLowerCase());
           if (!listEl) return;
           const rawArr = Array.isArray(cfg[state]) ? cfg[state] : [];
-          const activeArr = rawArr.filter(em => userByEmail.has(em));
-          if (userByEmail.size > 0) {
-            if (activeArr.length !== rawArr.length) {
-              cfg[state] = activeArr;
-            }
-            try {
-              localStorage.setItem(appKey, JSON.stringify(cfg));
-              for (let i = 0; i < localStorage.length; i++) {
-                const k = localStorage.key(i);
-                if (k && k.startsWith('nora_approvers_config_v1_') && k.endsWith(`_${projId}`) && k !== appKey) {
-                  localStorage.removeItem(k);
-                }
-              }
-            } catch (e) {}
+          const activeArr = leaders.length > 0 ? rawArr.filter(em => userByEmail.has(em)) : rawArr;
+          if (leaders.length > 0 && activeArr.length !== rawArr.length) {
+            cfg[state] = activeArr;
+            try { localStorage.setItem(appKey, JSON.stringify(cfg)); } catch (e) {}
           }
           const activeSet = new Set(activeArr);
           const roleBar = `
