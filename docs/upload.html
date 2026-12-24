@@ -7661,6 +7661,20 @@
         }
 
         if (targetStatusToPromote) {
+          // Congelar en mármol las firmas, roles, nombres, correos y fechas al completar la aprobación
+          if (!Array.isArray(item.frozenApprovers)) {
+            const frozen = [];
+            if (item.leaderApproval) frozen.push({ roleLabel: 'Líder de Equipo', ...item.leaderApproval });
+            if (item.deliveryLeaderApproval) frozen.push({ roleLabel: 'Líder de Entrega', ...item.deliveryLeaderApproval });
+            if (item.extraApprovals && typeof item.extraApprovals === 'object') {
+              Object.values(item.extraApprovals).forEach(ap => {
+                if (ap) frozen.push({ roleLabel: ap.roleLabel || 'Equipo BIM', ...ap });
+              });
+            }
+            if (item.projectAdminApproval) frozen.push({ roleLabel: 'Administrador del Proyecto', ...item.projectAdminApproval });
+            item.frozenApprovers = frozen;
+            item.frozenAt = new Date().toISOString();
+          }
           const apiUrl = (window.NoraDriveStore && window.NoraDriveStore.API_URL) || 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
           const projSlug = new URLSearchParams(location.search).get('project') || '';
           for (const f of item.files) {
@@ -7869,6 +7883,38 @@
               ${renderSignatureCard(item.authorName, item.authorEmail, authorSigUrl, authorSigUid, 'Solicitado el ' + new Date(item.createdAt).toLocaleString('es-CO'))}
             </div>
             ${(() => {
+              // Documentos totalmente firmados quedan congelados en mármol (nunca dependen de cambios futuros)
+              const isFinalFrozen = item.status === 'APROBADO_PUBLICADO' || item.status === 'APROBADO_LIDER';
+              if (Array.isArray(item.frozenApprovers) && item.frozenApprovers.length > 0) {
+                return item.frozenApprovers.map((ap, idx) => {
+                  const rl = ap.roleLabel || 'Aprobador';
+                  const isBim = /bim/i.test(rl);
+                  return `
+                    <div>
+                      <h4 class="font-bold uppercase ${isBim ? 'text-cyan-700' : 'text-slate-500'} mb-2">${idx + 1}. Aprobación ${rl}</h4>
+                      ${renderSignatureCard(ap.name || ap.email, ap.email, ap.signatureUrl, ap.signatureUid, 'Firmado el ' + new Date(ap.approvedAt).toLocaleString('es-CO'))}
+                    </div>`;
+                }).join('');
+              }
+              if (isFinalFrozen) {
+                const legacy = [];
+                if (item.leaderApproval) legacy.push({ roleLabel: 'Líder de Equipo', ...item.leaderApproval });
+                if (item.deliveryLeaderApproval) legacy.push({ roleLabel: 'Líder de Entrega', ...item.deliveryLeaderApproval });
+                if (item.extraApprovals && typeof item.extraApprovals === 'object') {
+                  Object.values(item.extraApprovals).forEach(ap => { if (ap) legacy.push({ roleLabel: ap.roleLabel || 'Equipo BIM', ...ap }); });
+                }
+                if (item.projectAdminApproval) legacy.push({ roleLabel: 'Administrador del Proyecto', ...item.projectAdminApproval });
+                if (legacy.length > 0) {
+                  return legacy.map((ap, idx) => {
+                    const isBim = /bim/i.test(ap.roleLabel);
+                    return `
+                      <div>
+                        <h4 class="font-bold uppercase ${isBim ? 'text-cyan-700' : 'text-slate-500'} mb-2">${idx + 1}. Aprobación ${ap.roleLabel}</h4>
+                        ${renderSignatureCard(ap.name || ap.email, ap.email, ap.signatureUrl, ap.signatureUid, 'Firmado el ' + new Date(ap.approvedAt).toLocaleString('es-CO'))}
+                      </div>`;
+                  }).join('');
+                }
+              }
               const qs = new URLSearchParams(window.location.search);
               const empK = (typeof companyId !== 'undefined' && companyId) || qs.get('empresa') || '';
               const projK = (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || qs.get('project') || '';
