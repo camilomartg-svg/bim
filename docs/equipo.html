@@ -470,6 +470,7 @@
           </div>
           <div class="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 px-3.5 py-1.5 rounded-2xl border border-slate-200/80 dark:border-slate-700">
             <span class="material-symbols-outlined text-[18px] text-slate-400">group</span>
+            <select id="auth-group-by" onchange="window.__applyAuthTableGrouping && window.__applyAuthTableGrouping()" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 py-1 pl-2 pr-7 mr-2 cursor-pointer"><option value="">Sin agrupar</option><option value="empresa">Agrupar: Empresa</option><option value="especialidad">Agrupar: Especialidad</option><option value="rama">Agrupar: Rama / Ámbito</option><option value="rol">Agrupar: Rol en Nora</option><option value="estado">Agrupar: Estado Proyecto</option></select>
             <span id="project-members-count" class="text-xs font-bold text-slate-700 dark:text-slate-200">0 Miembros Asignados</span>
           </div>
         </div>
@@ -1971,7 +1972,7 @@
         ].forEach(({ state, accent }) => {
           const listEl = document.getElementById('approvers-list-' + state.toLowerCase());
           if (!listEl) return;
-          const activeArr = Array.isArray(cfg[state]) ? cfg[state] : [];
+          const activeArr = (Array.isArray(cfg[state]) ? cfg[state] : []).filter(em => userByEmail.has(em));
           const activeSet = new Set(activeArr);
           const roleBar = `
             <div class="flex flex-wrap items-center gap-1.5">
@@ -2049,6 +2050,68 @@
       };
       renderBimTeam();
       renderApproversConfig();
+
+      let _authGroupingBusy = false;
+      window.__applyAuthTableGrouping = () => {
+        if (_authGroupingBusy) return;
+        const tbody = document.getElementById('authorized-directory-table-body');
+        const sel = document.getElementById('auth-group-by');
+        if (!tbody || !sel) return;
+        const by = sel.value || '';
+        _authGroupingBusy = true;
+        try {
+          tbody.querySelectorAll('tr[data-group-row="1"]').forEach(r => r.remove());
+          const rows = Array.from(tbody.querySelectorAll('tr')).filter(r => r.querySelectorAll('td').length >= 5);
+          if (!by || rows.length === 0) return;
+          const getKey = (tr) => {
+            const tds = tr.querySelectorAll('td');
+            if (by === 'empresa') {
+              const divs = tds[0].querySelectorAll('div');
+              return (divs[1]?.textContent || 'Sin Empresa').trim().toUpperCase();
+            }
+            if (by === 'especialidad') {
+              return (tds[1].querySelector('span')?.textContent || 'SIN CARGO').trim().toUpperCase();
+            }
+            if (by === 'rama') {
+              const s = tds[2].querySelector('select');
+              return s ? s.options[s.selectedIndex].text.replace(/^[^\wÁÉÍÓÚáéíóúÑñ]+/, '').trim() : 'Sin Selección';
+            }
+            if (by === 'rol') {
+              return (tds[3].textContent || 'MIEMBRO').trim().toUpperCase();
+            }
+            if (by === 'estado') {
+              const txt = (tds[4].textContent || '').trim().toLowerCase();
+              return txt.includes('remover') ? 'Asignado al Proyecto' : 'No Asignado';
+            }
+            return 'Otros';
+          };
+          const groups = new Map();
+          rows.forEach(r => {
+            const k = getKey(r) || 'OTROS';
+            if (!groups.has(k)) groups.set(k, []);
+            groups.get(k).push(r);
+          });
+          const sorted = Array.from(groups.entries()).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+          const frag = document.createDocumentFragment();
+          sorted.forEach(([label, gRows]) => {
+            const hdr = document.createElement('tr');
+            hdr.setAttribute('data-group-row', '1');
+            hdr.className = 'bg-slate-100/90 dark:bg-slate-800/80 border-y border-slate-200 dark:border-slate-700';
+            hdr.innerHTML = `<td colspan="5" class="py-2 px-4 text-[11px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">${label} <span class="ml-1.5 px-1.5 py-0.5 rounded-full bg-white dark:bg-slate-900 text-slate-500 text-[10px]">${gRows.length}</span></td>`;
+            frag.appendChild(hdr);
+            gRows.forEach(r => frag.appendChild(r));
+          });
+          tbody.innerHTML = '';
+          tbody.appendChild(frag);
+        } finally {
+          _authGroupingBusy = false;
+        }
+      };
+      if (authObs) new MutationObserver(() => {
+        if (!_authGroupingBusy && (document.getElementById('auth-group-by')?.value || '')) {
+          window.__applyAuthTableGrouping();
+        }
+      }).observe(authObs, { childList: true });
       if (qParams.get('tab') === 'approvers' && canConfigApprovers) {
         setTimeout(() => window.__openCustomTab('approvers'), 150);
       }
