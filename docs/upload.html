@@ -7809,6 +7809,32 @@
           leaderSigUid = leaderSigUid || resolvedLeader.signatureUid;
         }
 
+        // Detectar dinámicamente el equipo (y subdivisión) que solicita la publicación
+        let requesterTeamLabel = item.requesterTeam || '';
+        if (!requesterTeamLabel) {
+          const authEm = String(item.authorEmail || '').toLowerCase().trim();
+          const projRef = window.__noraActiveProject || (typeof activeProject !== 'undefined' && activeProject) || {};
+          const dts = (projRef.iso19650 && Array.isArray(projRef.iso19650.deliveryTeams)) ? projRef.iso19650.deliveryTeams : [];
+          const hasEm = (v) => {
+            if (!v) return false;
+            if (Array.isArray(v)) return v.some(hasEm);
+            if (typeof v === 'string') return v.toLowerCase().trim() === authEm;
+            if (typeof v === 'object') return String(v.email || '').toLowerCase().trim() === authEm;
+            return false;
+          };
+          const foundTeams = [];
+          dts.forEach(dt => {
+            if (!dt) return;
+            const ttHit = (dt.taskTeams || []).find(tt => tt && hasEm(tt.members));
+            if (ttHit) {
+              foundTeams.push(`${dt.name}${ttHit.name ? ' / ' + ttHit.name : ''}`);
+            } else if (hasEm(dt.leadEmail) || hasEm(dt.members)) {
+              foundTeams.push(dt.name);
+            }
+          });
+          requesterTeamLabel = foundTeams.length > 0 ? foundTeams.join(', ') : '—';
+        }
+
         const body = document.getElementById('approval-doc-body');
         body.innerHTML = `
           <div class="border-b-2 border-slate-900 pb-3 flex justify-between items-end">
@@ -7824,6 +7850,7 @@
           <div class="grid grid-cols-2 gap-2.5 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
             <div><strong>Responsable:</strong> ${item.authorName}${item.authorRole ? ' (' + item.authorRole + ')' : ''} — ${item.authorEmail}</div>
             <div><strong>Fecha:</strong> ${new Date(item.createdAt).toLocaleString('es-CO')}</div>
+            <div><strong>Equipo solicitante:</strong> ${requesterTeamLabel}</div>
             <div><strong>Empresa / Origen:</strong> ${item.companyName || '—'}</div>
             <div><strong>Especialidad:</strong> ${item.discipline || '—'}</div>
             <div><strong>Unidad / Sector / Nivel:</strong> ${item.unit || 'General'}</div>
