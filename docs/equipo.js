@@ -3107,12 +3107,15 @@
                 ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' 
                 : branch === 'bim'
                 ? 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/40 dark:text-cyan-300 dark:border-cyan-800'
+                : branch === 'direccion'
+                ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800'
                 : 'bg-slate-50 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
             }">
               <option value="" ${branch === '' ? 'selected' : ''}>-- Sin Selección --</option>
               <option value="delivery" ${branch === 'delivery' ? 'selected' : ''}>🟣 Equipo de Entrega</option>
               <option value="receiver" ${branch === 'receiver' ? 'selected' : ''}>🟠 Equipo Receptor</option>
               <option value="bim" ${branch === 'bim' ? 'selected' : ''}>🔷 Equipo BIM</option>
+              <option value="direccion" ${branch === 'direccion' ? 'selected' : ''}>🔵 Dirección</option>
             </select>
           </td>
           <td class="py-3 px-4 text-xs text-slate-500 font-semibold uppercase tracking-wider">${escapeHtml(displayRol)}</td>
@@ -3181,7 +3184,7 @@
     syncBackToEquiposDeTarea();
     renderAllViews();
     syncTeams();
-    const branchName = newBranch === 'delivery' ? 'Equipo de Entrega (Morado)' : newBranch === 'receiver' ? 'Equipo Receptor (Naranja)' : newBranch === 'bim' ? 'Equipo BIM (Cian)' : 'Sin Asignar';
+    const branchName = newBranch === 'delivery' ? 'Equipo de Entrega (Morado)' : newBranch === 'receiver' ? 'Equipo Receptor (Naranja)' : newBranch === 'bim' ? 'Equipo BIM (Cian)' : newBranch === 'direccion' ? 'Dirección (Azul)' : 'Sin Asignar';
     window.showToast(`${getUserRegisteredName(cleanEmail)} asignado a: ${branchName}`, 'success');
   };
 
