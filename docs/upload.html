@@ -7435,9 +7435,14 @@
 
           // Orden estricto dinámico: 1) Líder del Equipo  2) Líder de Entrega  3) Administrador del Proyecto
           // Si alguno no está asignado, salta al siguiente disponible; si se nombra luego, vuelve a activarse.
-          const hasDeliveryLeader = Boolean(norm(iso.liderEquipoEntrega));
-          const isDeliveryLeader = hasDeliveryLeader && norm(iso.liderEquipoEntrega) === email;
-          const projectAdmins = Array.isArray(iso.projectAdmins) ? iso.projectAdmins.map(norm).filter(Boolean) : [];
+          const dlRaw = norm(iso.liderEquipoEntrega || iso.deliveryLeader || iso.liderEntrega);
+          const hasDeliveryLeader = Boolean(dlRaw);
+          const isDeliveryLeader = hasDeliveryLeader && dlRaw === email;
+          const projectAdmins = []
+            .concat(Array.isArray(iso.projectAdmins) ? iso.projectAdmins : [])
+            .concat(iso.projectAdmin ? [iso.projectAdmin] : [])
+            .concat(iso.adminProyecto ? [iso.adminProyecto] : [])
+            .map(norm).filter(Boolean);
           const hasProjectAdmin = projectAdmins.length > 0;
           const isProjectAdmin = projectAdmins.includes(email);
 
