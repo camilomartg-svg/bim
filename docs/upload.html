@@ -7521,12 +7521,26 @@
                     if ((iso.deliveryTeams || []).some(dt => hasEm(dt.leadEmail, em))) return Boolean(item.leaderApproval);
                     return false;
                   };
-                  const isEmailSigned = (em) =>
-                    isRoleSlotSigned(em) ||
-                    (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === em) ||
-                    (item.deliveryLeaderApproval && String(item.deliveryLeaderApproval.email || '').toLowerCase().trim() === em) ||
-                    (item.projectAdminApproval && String(item.projectAdminApproval.email || '').toLowerCase().trim() === em) ||
-                    (item.extraApprovals && item.extraApprovals[em]);
+                  const isEmailSigned = (em) => {
+                    // Si es líder de OTRO equipo (distinto al del solicitante), no bloquea el turno
+                    const isTeamLead = (iso.deliveryTeams || []).some(dt => hasEm(dt.leadEmail, em));
+                    if (isTeamLead) {
+                      const authEm = String(item.authorEmail || '').toLowerCase().trim();
+                      const authorTeams = (iso.deliveryTeams || []).filter(dt =>
+                        hasEm(dt.leadEmail, authEm) ||
+                        hasEm(dt.members, authEm) ||
+                        (dt.taskTeams || []).some(tt => tt && hasEm(tt.members, authEm))
+                      );
+                      if (authorTeams.length > 0 && !authorTeams.some(dt => hasEm(dt.leadEmail, em))) {
+                        return true;
+                      }
+                    }
+                    return isRoleSlotSigned(em) ||
+                      (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === em) ||
+                      (item.deliveryLeaderApproval && String(item.deliveryLeaderApproval.email || '').toLowerCase().trim() === em) ||
+                      (item.projectAdminApproval && String(item.projectAdminApproval.email || '').toLowerCase().trim() === em) ||
+                      (item.extraApprovals && item.extraApprovals[em]);
+                  };
                   return orderArr.slice(0, myIdx).every(isEmailSigned);
                 }
               }
@@ -7566,12 +7580,26 @@
                     if ((iso.deliveryTeams || []).some(dt => hasEm(dt.leadEmail, em))) return Boolean(item.leaderApproval);
                     return false;
                   };
-                  const isEmailSigned = (em) =>
-                    isRoleSlotSigned(em) ||
-                    (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === em) ||
-                    (item.deliveryLeaderApproval && String(item.deliveryLeaderApproval.email || '').toLowerCase().trim() === em) ||
-                    (item.projectAdminApproval && String(item.projectAdminApproval.email || '').toLowerCase().trim() === em) ||
-                    (item.extraApprovals && item.extraApprovals[em]);
+                  const isEmailSigned = (em) => {
+                    // Si es líder de OTRO equipo (distinto al del solicitante), no bloquea el turno
+                    const isTeamLead = (iso.deliveryTeams || []).some(dt => hasEm(dt.leadEmail, em));
+                    if (isTeamLead) {
+                      const authEm = String(item.authorEmail || '').toLowerCase().trim();
+                      const authorTeams = (iso.deliveryTeams || []).filter(dt =>
+                        hasEm(dt.leadEmail, authEm) ||
+                        hasEm(dt.members, authEm) ||
+                        (dt.taskTeams || []).some(tt => tt && hasEm(tt.members, authEm))
+                      );
+                      if (authorTeams.length > 0 && !authorTeams.some(dt => hasEm(dt.leadEmail, em))) {
+                        return true;
+                      }
+                    }
+                    return isRoleSlotSigned(em) ||
+                      (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === em) ||
+                      (item.deliveryLeaderApproval && String(item.deliveryLeaderApproval.email || '').toLowerCase().trim() === em) ||
+                      (item.projectAdminApproval && String(item.projectAdminApproval.email || '').toLowerCase().trim() === em) ||
+                      (item.extraApprovals && item.extraApprovals[em]);
+                  };
                   return orderArr.slice(0, myIdx).every(isEmailSigned);
                 }
               }
