@@ -7497,8 +7497,16 @@
               const k = localStorage.key(i);
               if (k && k.startsWith('nora_approvers_config_v1_') && (!projK || k.endsWith(`_${projK}`))) {
                 const parsed = JSON.parse(localStorage.getItem(k) || 'null');
-                if (parsed && Array.isArray(parsed[stateKey]) && parsed[stateKey].map(x => String(x || '').toLowerCase().trim()).includes(uEmail)) {
-                  return true;
+                if (parsed && Array.isArray(parsed[stateKey])) {
+                  const orderArr = parsed[stateKey].map(x => String(x || '').toLowerCase().trim()).filter(Boolean);
+                  const myIdx = orderArr.indexOf(uEmail);
+                  if (myIdx === -1) continue;
+                  const isEmailSigned = (em) =>
+                    (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === em) ||
+                    (item.deliveryLeaderApproval && String(item.deliveryLeaderApproval.email || '').toLowerCase().trim() === em) ||
+                    (item.projectAdminApproval && String(item.projectAdminApproval.email || '').toLowerCase().trim() === em) ||
+                    (item.extraApprovals && item.extraApprovals[em]);
+                  return orderArr.slice(0, myIdx).every(isEmailSigned);
                 }
               }
             }
