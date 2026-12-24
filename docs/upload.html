@@ -7862,8 +7862,9 @@
                 if (hasEmail(iso.projectAdmins, em) || hasEmail(iso.projectAdmin, em) || hasEmail(iso.adminProyecto, em)) return 'Administrador del Proyecto';
                 if (hasEmail(iso.deliveryLeader, em) || hasEmail(iso.liderEntrega, em) || hasEmail(iso.liderEquipoEntrega, em)) return 'Líder de Entrega';
                 if ((iso.deliveryTeams || []).some(dt => hasEmail(dt.leadEmail, em) || (dt.taskTeams || []).some(tt => hasEmail(tt.leadEmail, em)))) return 'Líder de Equipo';
-                return 'Aprobador';
+                return null;
               };
+              const activeConfigured = configured.filter(em => getRoleLabel(em) !== null);
               const extraMap = (item.extraApprovals && typeof item.extraApprovals === 'object') ? item.extraApprovals : {};
               const findApproval = (em) => {
                 if (item.leaderApproval && String(item.leaderApproval.email || '').toLowerCase().trim() === em) return item.leaderApproval;
@@ -7872,7 +7873,7 @@
                 if (extraMap[em]) return extraMap[em];
                 return null;
               };
-              return configured.map((em, idx) => {
+              return activeConfigured.map((em, idx) => {
                 const roleLabel = getRoleLabel(em);
                 const bm = bimMap.get(em);
                 const displayName = (bm && bm.name) ? bm.name : em;
