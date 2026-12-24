@@ -7476,10 +7476,22 @@
           const uEmail = String(ua.username || ua.email || '').toLowerCase().trim();
           if (!uEmail) return false;
           if (item.extraApprovals && item.extraApprovals[uEmail]) return false;
-          const bimGroups = typeof getUserBimGroups === 'function' ? getUserBimGroups(uEmail) : [];
-          if (!bimGroups.length) return false;
           const stateKey = item.purpose === 'Publicado' ? 'PUBLICADO' : 'COMPARTIDO';
           const projK = (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || new URLSearchParams(location.search).get('project') || '';
+          let isBimMember = false;
+          try {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i);
+              if (k && k.startsWith('nora_bim_team_v1_') && (!projK || k.endsWith(`_${projK}`))) {
+                const arr = JSON.parse(localStorage.getItem(k) || '[]');
+                if (Array.isArray(arr) && arr.some(m => m && String(m.email || '').toLowerCase().trim() === uEmail && m.scope && String(m.scope).toLowerCase() !== 'unassigned')) {
+                  isBimMember = true;
+                  break;
+                }
+              }
+            }
+          } catch (e) {}
+          if (!isBimMember) return false;
           try {
             for (let i = 0; i < localStorage.length; i++) {
               const k = localStorage.key(i);
