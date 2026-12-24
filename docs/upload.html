@@ -7810,6 +7810,76 @@
                 : '<p class="text-amber-700 italic p-3 rounded-xl border border-amber-200 bg-amber-50/40">Pendiente de aprobación y firma digital del Administrador del Proyecto.</p>'}
             </div>
             ` : ''}
+            ${(() => {
+              const qs = new URLSearchParams(window.location.search);
+              const empK = (typeof companyId !== 'undefined' && companyId) || qs.get('empresa') || '';
+              const projK = (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || qs.get('project') || '';
+              const stateKey = item.purpose === 'Publicado' ? 'PUBLICADO' : 'COMPARTIDO';
+              const keys = [];
+              if (empK && projK) keys.push(`nora_approvers_cfg_v1_${empK}_${projK}`);
+              if (projK) {
+                try {
+                  for (let i = 0; i < localStorage.length; i++) {
+                    const k = localStorage.key(i);
+                    if (k && k.startsWith('nora_approvers_cfg_v1_') && k.endsWith(`_${projK}`) && !keys.includes(k)) keys.push(k);
+                  }
+                } catch (e) {}
+              }
+              let configured = [];
+              for (const k of keys) {
+                try {
+                  const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+                  if (parsed && Array.isArray(parsed[stateKey]) && parsed[stateKey].length > 0) {
+                    configured = parsed[stateKey].map(e => String(e || '').toLowerCase().trim()).filter(Boolean);
+                    break;
+                  }
+                } catch (e) {}
+              }
+              if (configured.length === 0) return '';
+              const bimMembers = [];
+              try {
+                for (let i = 0; i < localStorage.length; i++) {
+                  const k = localStorage.key(i);
+                  if (k && k.startsWith('nora_bim_team_v1_') && (!projK || k.endsWith(`_${projK}`))) {
+                    const arr = JSON.parse(localStorage.getItem(k) || '[]');
+                    if (Array.isArray(arr)) arr.forEach(m => bimMembers.push(m));
+                  }
+                }
+              } catch (e) {}
+              const bimMap = new Map(bimMembers.filter(m => m && m.email).map(m => [String(m.email).toLowerCase().trim(), m]));
+              const stdEmails = new Set();
+              if (item.leaderApproval && item.leaderApproval.email) stdEmails.add(String(item.leaderApproval.email).toLowerCase().trim());
+              if (item.deliveryLeaderApproval && item.deliveryLeaderApproval.email) stdEmails.add(String(item.deliveryLeaderApproval.email).toLowerCase().trim());
+              if (item.projectAdminApproval && item.projectAdminApproval.email) stdEmails.add(String(item.projectAdminApproval.email).toLowerCase().trim());
+              const proj = window.__noraActiveProject || (typeof activeProject !== 'undefined' && activeProject) || {};
+              const iso = proj.iso19650 || {};
+              const collectStd = (v) => {
+                if (!v) return;
+                if (Array.isArray(v)) { v.forEach(collectStd); return; }
+                if (typeof v === 'string' && v.includes('@')) stdEmails.add(v.toLowerCase().trim());
+                else if (typeof v === 'object' && v.email) stdEmails.add(String(v.email).toLowerCase().trim());
+              };
+              collectStd(iso.projectAdmin); collectStd(iso.adminProyecto); collectStd(iso.deliveryLeader); collectStd(iso.liderEntrega);
+              (iso.deliveryTeams || []).forEach(dt => {
+                collectStd(dt.leadEmail);
+                (dt.taskTeams || []).forEach(tt => collectStd(tt.leadEmail));
+              });
+              const extras = configured.filter(em => !stdEmails.has(em));
+              const extraMap = (item.extraApprovals && typeof item.extraApprovals === 'object') ? item.extraApprovals : {};
+              return extras.map(em => {
+                const bm = bimMap.get(em);
+                const roleLabel = bm && bm.scope ? (bm.scope === 'Entrega' ? 'Equipo BIM (Entrega)' : 'Equipo BIM (Mixto)') : 'Aprobador Configurado';
+                const displayName = (bm && bm.name) ? bm.name : em;
+                const ap = extraMap[em];
+                return `
+                  <div>
+                    <h4 class="font-bold uppercase text-cyan-700 mb-2">Aprobación ${roleLabel}</h4>
+                    ${ap
+                      ? renderSignatureCard(ap.name || displayName, ap.email || em, ap.signatureUrl, ap.signatureUid, 'Firmado el ' + new Date(ap.approvedAt).toLocaleString('es-CO'))
+                      : `<p class="text-cyan-800 italic p-3 rounded-xl border border-cyan-200 bg-cyan-50/40">Pendiente de aprobación y firma digital de <b>${displayName}</b> (${em}).</p>`}
+                  </div>`;
+              }).join('');
+            })()}
           </div>
         `;
         const modal = document.getElementById('modal-approval-doc');
