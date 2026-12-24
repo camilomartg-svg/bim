@@ -11,6 +11,23 @@
 </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function () {
+        const hideBanner = () => {
+          document.querySelectorAll('h1,h2,h3,h4').forEach(el => {
+            if (el.textContent && el.textContent.trim() === 'Sincronización de Parámetros') {
+              const card = el.closest('div.bg-slate-900, div.bg-slate-950, section, [class*="rounded-"]') || el.parentElement;
+              if (card) {
+                const outer = card.parentElement && card.parentElement.className && /bg-slate-9|rounded-\[/.test(card.parentElement.className) ? card.parentElement : card;
+                outer.style.display = 'none';
+              }
+            }
+          });
+        };
+        new MutationObserver(hideBanner).observe(document.documentElement, { childList: true, subtree: true });
+        document.addEventListener('DOMContentLoaded', hideBanner);
+      })();
+    </script>
   </body>
 </html>
 
