@@ -257,7 +257,7 @@
 
   async function fetchWithTimeout(url, options, timeoutMs) {
     if (!originalFetch) throw new Error('fetch no disponible');
-    var ms = typeof timeoutMs === 'number' ? timeoutMs : 5000;
+    var ms = typeof timeoutMs === 'number' ? timeoutMs : 15000;
     if (typeof AbortController === 'undefined') {
       return await originalFetch(url, options);
     }
@@ -280,7 +280,7 @@
       method: 'GET',
       cache: 'no-store',
       _noraStaticBypass: true
-    }, 5000);
+    }, 15000);
 
     if (!res.ok) {
       throw new Error('HTTP ' + res.status + ' leyendo Drive JSON');
@@ -380,7 +380,7 @@
         method: 'GET',
         cache: 'no-store',
         _noraStaticBypass: true
-      }, 5000);
+      }, 15000);
       if (res.ok) {
         var json = await res.json();
         if (json && json.source === 'drive_json' && json.status === 'success') {

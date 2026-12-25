@@ -1,5 +1,5 @@
-const CACHE_NAME = 'portal-bim-nora-v142';
-const RUNTIME_CACHE_NAME = 'portal-bim-nora-runtime-v1';
+const CACHE_NAME = 'portal-bim-nora-v143';
+const RUNTIME_CACHE_NAME = 'portal-bim-nora-runtime-v2';
 const CACHE_TTL_DAYS = 21;
 const CACHE_TTL_MS = CACHE_TTL_DAYS * 24 * 60 * 60 * 1000; // 21 días en ms
 const META_DB_NAME = 'Nora_SW_CacheMeta_v1';
