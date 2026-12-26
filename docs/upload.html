@@ -7765,21 +7765,43 @@
         wrap.id = 'modal-cond-approve';
         wrap.className = 'fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4';
         wrap.innerHTML = `
-          <div class="w-full max-w-lg bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-amber-200 dark:border-amber-800 p-6 space-y-4">
+          <div class="w-full max-w-lg bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-amber-200 dark:border-amber-800 p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div>
               <h3 class="text-base font-bold text-slate-900 dark:text-white">Aprobado con condiciones</h3>
-              <p class="text-xs text-slate-500">Se registrará tu firma digital junto con las anotaciones de condición (sin límite de texto).</p>
+              <p class="text-xs text-slate-500">Se registrará tu firma digital junto con las anotaciones y/o checklist de condiciones.</p>
             </div>
-            <textarea id="cond-approve-note" rows="5" placeholder="Escribe aquí las condiciones o anotaciones..." class="w-full rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-zinc-800 px-3 py-2 text-xs"></textarea>
+            <textarea id="cond-approve-note" rows="4" placeholder="Escribe aquí las condiciones o anotaciones..." class="w-full rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/40 dark:bg-zinc-800 px-3 py-2 text-xs"></textarea>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="text-[11px] font-bold text-slate-600 dark:text-slate-300">Checklist de condiciones (opcional)</label>
+                <button type="button" id="cond-add-pt" class="text-[11px] font-bold text-amber-600 hover:underline cursor-pointer">+ Agregar punto</button>
+              </div>
+              <div id="cond-checklist-items" class="space-y-2">
+                <div class="flex items-center gap-2">
+                  <input type="checkbox" disabled class="w-3.5 h-3.5 rounded border-slate-300 shrink-0" />
+                  <input type="text" class="cond-pt-input w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 text-xs" placeholder="Ej. Verificar nivel de cubierta" />
+                </div>
+              </div>
+            </div>
             <div class="flex justify-end gap-2">
               <button type="button" onclick="document.getElementById('modal-cond-approve').remove()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">Cancelar</button>
               <button type="button" id="cond-approve-submit" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer">Firmar con Condiciones</button>
             </div>
           </div>`;
         document.body.appendChild(wrap);
+        wrap.querySelector('#cond-add-pt').addEventListener('click', () => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-2';
+          row.innerHTML = `<input type="checkbox" disabled class="w-3.5 h-3.5 rounded border-slate-300 shrink-0" /><input type="text" class="cond-pt-input w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 text-xs" placeholder="Otro punto del checklist..." /><button type="button" class="text-slate-400 hover:text-rose-600 text-xs font-bold px-1 cursor-pointer" title="Quitar">×</button>`;
+          row.querySelector('button').addEventListener('click', () => row.remove());
+          wrap.querySelector('#cond-checklist-items').appendChild(row);
+          row.querySelector('input[type="text"]').focus();
+        });
         wrap.querySelector('#cond-approve-submit').addEventListener('click', async () => {
-          const note = (wrap.querySelector('#cond-approve-note').value || '').trim();
-          if (!note) { alert('Escribe las anotaciones del aprobado con condiciones.'); return; }
+          const textNote = (wrap.querySelector('#cond-approve-note').value || '').trim();
+          const pts = Array.from(wrap.querySelectorAll('.cond-pt-input')).map(i => (i.value || '').trim()).filter(Boolean);
+          if (!textNote && pts.length === 0) { alert('Escribe las anotaciones o agrega al menos un punto al checklist.'); return; }
+          const note = [textNote, pts.length > 0 ? 'Checklist:\n' + pts.map(p => '☐ ' + p).join('\n') : ''].filter(Boolean).join('\n\n');
           wrap.remove();
           await window.approveFormalPublish(id, note);
         });
