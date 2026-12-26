@@ -8157,7 +8157,11 @@
         const fName = String(fileObj.name || '').trim().toLowerCase();
         const list = await loadApprovals();
         const matches = list.filter(item => Array.isArray(item.files) && item.files.some(f => (fId && f.fileId === fId) || (fName && String(f.name || '').trim().toLowerCase() === fName)));
-        const approved = matches.find(x => x.status === 'APROBADO_LIDER') || matches[0];
+        const fStatus = String(fileObj.status || '').toUpperCase().trim();
+        const isPubTab = fStatus === 'PUBLICADO';
+        const approved = isPubTab
+          ? (matches.find(x => x.status === 'APROBADO_PUBLICADO') || matches.find(x => x.purpose === 'Publicado') || matches[0])
+          : (matches.find(x => x.status === 'APROBADO_LIDER') || matches.find(x => x.purpose !== 'Publicado') || matches[0]);
         if (!approved) {
           alert('Este archivo no tiene un Acta de Publicación Formal registrada.');
           return;
