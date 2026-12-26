@@ -371,12 +371,17 @@
           : 'PUBLICADO';
 
         const applyFilter = () => {
-          const pdfEls = Array.from(document.querySelectorAll('div, li, button')).filter(el => {
-            if (el.children.length > 4) return false;
+          const headers = Array.from(document.querySelectorAll('h1,h2,h3,div,span')).filter(el => (el.textContent || '').trim().toUpperCase() === 'PLANOS BIM');
+          const sidebar = headers.length > 0 ? (headers[0].closest('aside') || headers[0].closest('div[class*="w-"]') || headers[0].parentElement?.parentElement) : null;
+          if (!sidebar) return;
+          const items = Array.from(sidebar.querySelectorAll('button, li, div')).filter(el => {
+            if (el.closest('#nora-pdf-status-tabs')) return false;
             const txt = ((el.getAttribute('title') || '') + ' ' + (el.textContent || '')).trim();
-            return /\.pdf\b/i.test(txt) && txt.length < 240 && !el.closest('#nora-pdf-status-tabs');
+            if (!/\.pdf\b/i.test(txt) || txt.length > 240) return false;
+            // Only leaf-ish card elements (avoid hiding the whole sidebar/group)
+            return !Array.from(el.children).some(ch => /\.pdf\b/i.test(((ch.getAttribute('title') || '') + ' ' + (ch.textContent || '')).trim()));
           });
-          pdfEls.forEach(el => {
+          items.forEach(el => {
             const raw = (el.getAttribute('title') || el.textContent || '').trim();
             const lower = raw.toLowerCase();
             let matchedName = '';
@@ -389,7 +394,11 @@
             }
             if (!matchedName) return;
             const show = canSeeFileInTab(matchedName, activeTab);
-            el.style.display = show ? '' : 'none';
+            const card = el.closest('button') || el.closest('li') || el.parentElement || el;
+            if (card && card !== sidebar && !card.contains(headers[0])) {
+              if (show) card.style.removeProperty('display');
+              else card.style.setProperty('display', 'none', 'important');
+            }
           });
         };
 
