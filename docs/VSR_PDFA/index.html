@@ -371,15 +371,11 @@
           : 'PUBLICADO';
 
         const applyFilter = () => {
-          const headers = Array.from(document.querySelectorAll('h1,h2,h3,div,span')).filter(el => (el.textContent || '').trim().toUpperCase() === 'PLANOS BIM');
-          const sidebar = headers.length > 0 ? (headers[0].closest('aside') || headers[0].closest('div[class*="w-"]') || headers[0].parentElement?.parentElement) : null;
-          if (!sidebar) return;
-          const items = Array.from(sidebar.querySelectorAll('button, li, div')).filter(el => {
+          const items = Array.from(document.querySelectorAll('button, li, div')).filter(el => {
             if (el.closest('#nora-pdf-status-tabs')) return false;
-            const txt = ((el.getAttribute('title') || '') + ' ' + (el.textContent || '')).trim();
+            const txt = (el.textContent || '').trim();
             if (!/\.pdf\b/i.test(txt) || txt.length > 240) return false;
-            // Only leaf-ish card elements (avoid hiding the whole sidebar/group)
-            return !Array.from(el.children).some(ch => /\.pdf\b/i.test(((ch.getAttribute('title') || '') + ' ' + (ch.textContent || '')).trim()));
+            return !Array.from(el.children).some(ch => /\.pdf\b/i.test((ch.textContent || '').trim()));
           });
           items.forEach(el => {
             const raw = (el.getAttribute('title') || el.textContent || '').trim();
@@ -394,11 +390,9 @@
             }
             if (!matchedName) return;
             const show = canSeeFileInTab(matchedName, activeTab);
-            const card = el.closest('button') || el.closest('li') || el.parentElement || el;
-            if (card && card !== sidebar && !card.contains(headers[0])) {
-              if (show) card.style.removeProperty('display');
-              else card.style.setProperty('display', 'none', 'important');
-            }
+            const card = el.closest('button') || el;
+            if (show) card.style.removeProperty('display');
+            else card.style.setProperty('display', 'none', 'important');
           });
         };
 
