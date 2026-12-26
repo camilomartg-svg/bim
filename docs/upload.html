@@ -4424,9 +4424,11 @@
             }
           });
 
-          // Sincronizar flags hasProgreso, hasCompartido y hasPublicado entre extensiones gemelas (IFC, RVT, FRAG) del mismo estado y versión
+          // Sincronizar flags hasProgreso, hasCompartido y hasPublicado SOLO entre extensiones gemelas 3D (IFC, RVT, FRAG)
+          const TWIN_3D_EXTS = new Set(['ifc', 'rvt', 'frag']);
           const flagsByBaseAndState = new Map();
           rawProjectFiles.forEach(f => {
+            if (!TWIN_3D_EXTS.has(getFileExtension(f.name))) return;
             const base = (f.name || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
             if (!base) return;
             const key = `${base}|${f.status}|${f.version || 'v1.0'}`;
@@ -4437,6 +4439,7 @@
             flagsByBaseAndState.set(key, cur);
           });
           rawProjectFiles.forEach(f => {
+            if (!TWIN_3D_EXTS.has(getFileExtension(f.name))) return;
             const base = (f.name || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
             if (!base) return;
             const key = `${base}|${f.status}|${f.version || 'v1.0'}`;
