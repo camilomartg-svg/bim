@@ -172,6 +172,269 @@
     </script>
     <!-- VIEWER LOGO INJECT END -->
 
+    <!-- NORA ISO 19650 DWG/DXF STATUS TABS & VISIBILITY FILTER -->
+    <script>
+      (async function () {
+        const API_URL = 'https://script.google.com/macros/s/AKfycbx2RAQx_8K4o22xE0Mw-ETc7K_58vIoi6-PgVi64u80inuiw144ks3cgWSdCtXqIgB02g/exec';
+        const qs = new URLSearchParams(window.location.search);
+        const projectSlug = qs.get('project') || '';
+        const companyParam = qs.get('empresa') || '';
+        const ua = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+        const email = String(ua.username || ua.email || ua.userAccount || '').toLowerCase().trim();
+        if (!projectSlug || !email) return;
+
+        const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+        const emOf = (v) => String(v && typeof v === 'object' ? (v.email || v.username || '') : (v || '')).toLowerCase().trim();
+
+        let company = null;
+        let project = null;
+        try {
+          const empRes = await fetch(`../empresas.json?t=${Date.now()}`);
+          if (empRes.ok) {
+            const emps = await empRes.json();
+            const cid = companyParam.toLowerCase().trim();
+            company = (emps || []).find(e => e && (emOf(e.id) === cid || emOf(e.name) === cid || emOf(e.razonSocial) === cid)) || null;
+          }
+          const cfgUrl = company && company.configUrl ? `../${company.configUrl}` : '../portal-config.json';
+          const cfgRes = await fetch(`${cfgUrl}?t=${Date.now()}`, { cache: 'no-store' });
+          if (cfgRes.ok) {
+            const cfg = await cfgRes.json();
+            const projs = Array.isArray(cfg.projects) ? cfg.projects : [];
+            project = projs.find(p => p.slug === projectSlug || p.id === projectSlug || norm(p.name) === norm(projectSlug)) || projs[0] || null;
+          }
+        } catch (e) {}
+        if (!project) return;
+
+        const compId = (company && company.id) || companyParam || 'default';
+        project.fileVisibilityConfig = { ...(project.fileVisibilityConfig || {}) };
+        [companyParam, compId].filter(Boolean).forEach(cid => {
+          try {
+            const raw = localStorage.getItem(`nora_file_visibility_${cid}_${project.slug || projectSlug}`);
+            if (raw) Object.assign(project.fileVisibilityConfig, JSON.parse(raw) || {});
+          } catch (e) {}
+        });
+
+        const getRule = (type, teamName) => {
+          const k = norm(teamName);
+          const o = project.fileVisibilityConfig[`${type}:${k}`] || project.fileVisibilityConfig[k] || project.fileVisibilityConfig[teamName];
+          const dp = type === 'task' ? 'edit' : 'none';
+          const dc = type === 'task' ? 'download' : 'none';
+          const du = 'download';
+          if (o && typeof o === 'object') {
+            const prog = o.progresoLevel || (o.canViewProgreso === false ? 'none' : o.canViewProgreso === true ? 'view' : dp);
+            const comp = o.compartidoLevel || (o.canViewCompartido === false ? 'none' : o.canViewCompartido === true ? 'view' : dc);
+            const pub = o.publicadoLevel || (o.canViewPublicado === false ? 'none' : o.canViewPublicado === true ? 'download' : du);
+            return { canViewProgreso: prog !== 'none', canViewCompartido: comp !== 'none', canViewPublicado: pub !== 'none' };
+          }
+          return { canViewProgreso: dp !== 'none', canViewCompartido: dc !== 'none', canViewPublicado: du !== 'none' };
+        };
+
+        const iso = project.iso19650 || {};
+        const superAdmins = ['imagina3ddesign@gmail.com', 'mcmartinezg@unal.edu.co'];
+        const isSuper = superAdmins.includes(email) || ua.role === 'SUPER_ADMIN' || ua.role === 'SUPER_ADMINISTRADOR';
+        const isCompAdmin = isSuper ||
+          (Array.isArray(company?.admins) && company.admins.map(emOf).includes(email)) ||
+          (Array.isArray(company?.members) && company.members.some(m => emOf(m) === email && /ADMIN/i.test(m.role || '')));
+        const projAdmins = []
+          .concat(Array.isArray(iso.projectAdmins) ? iso.projectAdmins : [])
+          .concat(iso.projectAdmin ? [iso.projectAdmin] : [])
+          .concat(iso.adminProyecto ? [iso.adminProyecto] : [])
+          .map(emOf).filter(Boolean);
+        const dl = emOf(iso.liderEquipoEntrega || iso.deliveryLeader || iso.liderEntrega);
+        const isSpecialAdmin = isCompAdmin || projAdmins.includes(email) || (dl && dl === email);
+
+        const userTaskTeams = [];
+        const addTask = (x) => { const v = norm(x); if (v && !userTaskTeams.includes(v)) userTaskTeams.push(v); };
+        (iso.deliveryTeams || []).forEach(dt => {
+          if (emOf(dt.leadEmail) === email || (Array.isArray(dt.members) && dt.members.map(emOf).includes(email))) addTask(dt.name);
+          (dt.taskTeams || []).forEach(tt => {
+            if (emOf(tt.leadEmail) === email || (Array.isArray(tt.members) && tt.members.map(emOf).includes(email))) {
+              addTask(dt.name); addTask(tt.name);
+            }
+          });
+        });
+
+        const userReceiverTeams = [];
+        (iso.receiverTeams || []).forEach(rt => {
+          const hit = emOf(rt.leadEmail) === email ||
+            (Array.isArray(rt.members) && rt.members.map(emOf).includes(email)) ||
+            (Array.isArray(rt.taskTeams) && rt.taskTeams.some(tt => Array.isArray(tt.members) && tt.members.map(emOf).includes(email)));
+          if (hit && rt.name && !userReceiverTeams.includes(rt.name)) userReceiverTeams.push(rt.name);
+        });
+        if (userReceiverTeams.length === 0 && (emOf(iso.directorDeObra) === email || iso.memberBranches?.[email] === 'receiver')) {
+          userReceiverTeams.push((iso.receiverTeams?.[0]?.name) || 'OBRA');
+        }
+
+        const userBimGroups = [];
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('nora_bim_team_v1_') && k.endsWith(`_${project.slug || projectSlug}`)) {
+              const arr = JSON.parse(localStorage.getItem(k) || '[]');
+              if (Array.isArray(arr)) {
+                arr.forEach(m => {
+                  if (emOf(m) === email && m.scope && String(m.scope).toLowerCase() !== 'unassigned') {
+                    const sc = String(m.scope).toLowerCase();
+                    const g = sc === 'entrega' ? 'BIM ENTREGA' : sc === 'receptor' ? 'BIM RECEPTOR' : 'BIM MIXTO';
+                    if (!userBimGroups.includes(g)) userBimGroups.push(g);
+                  }
+                });
+              }
+            }
+          }
+        } catch (e) {}
+
+        let perms = { canViewProgreso: false, canViewCompartido: false, canViewPublicado: true };
+        if (isSpecialAdmin) {
+          perms = { canViewProgreso: true, canViewCompartido: true, canViewPublicado: true };
+        } else if (userReceiverTeams.length > 0 && userTaskTeams.length === 0 && userBimGroups.length === 0) {
+          perms = {
+            canViewProgreso: userReceiverTeams.some(r => getRule('receiver', r).canViewProgreso),
+            canViewCompartido: userReceiverTeams.some(r => getRule('receiver', r).canViewCompartido),
+            canViewPublicado: userReceiverTeams.some(r => getRule('receiver', r).canViewPublicado)
+          };
+        } else if (userTaskTeams.length > 0 || userBimGroups.length > 0) {
+          const allT = [...userTaskTeams, ...userBimGroups];
+          perms = {
+            canViewProgreso: allT.some(t => getRule('task', t).canViewProgreso),
+            canViewCompartido: allT.some(t => getRule('task', t).canViewCompartido),
+            canViewPublicado: allT.some(t => getRule('task', t).canViewPublicado)
+          };
+        }
+
+        const statusByName = new Map();
+        try {
+          const sUrl = (project.dataSources && project.dataSources.driveScriptUrl) || API_URL;
+          const res = await fetch(`${sUrl}?action=listStatus&project=${encodeURIComponent(projectSlug)}&t=${Date.now()}`);
+          if (res.ok) {
+            const json = await res.json();
+            const entries = Array.isArray(json?.entries) ? json.entries : [];
+            entries.sort((a, b) => new Date(a.changedAt || 0) - new Date(b.changedAt || 0));
+            entries.forEach(en => {
+              const fn = String(en.filename || '').trim().toLowerCase();
+              if (!fn) return;
+              const cur = statusByName.get(fn) || { EN_PROGRESO: true, COMPARTIDO: false, PUBLICADO: false, owner: '', teams: [] };
+              if (en.status === 'COMPARTIDO') cur.COMPARTIDO = true;
+              else if (en.status === 'DESCOMPARTIDO') cur.COMPARTIDO = false;
+              else if (en.status === 'PUBLICADO') cur.PUBLICADO = true;
+              else if (en.status === 'DESPUBLICADO') cur.PUBLICADO = false;
+              if (en.changedByEmail) cur.owner = emOf(en.changedByEmail);
+              if (Array.isArray(en.deliveryTeams) && en.deliveryTeams.length > 0) cur.teams = en.deliveryTeams.map(norm);
+              statusByName.set(fn, cur);
+            });
+          }
+        } catch (e) {}
+
+        const detectFileTeams = (fileName, entry) => {
+          const res = new Set((entry && entry.teams) || []);
+          if (res.size === 0 && entry && entry.owner) {
+            (iso.deliveryTeams || []).forEach(dt => {
+              if (emOf(dt.leadEmail) === entry.owner || (Array.isArray(dt.members) && dt.members.map(emOf).includes(entry.owner)) ||
+                (dt.taskTeams || []).some(tt => Array.isArray(tt.members) && tt.members.map(emOf).includes(entry.owner))) {
+                res.add(norm(dt.name));
+              }
+            });
+          }
+          if (res.size === 0) {
+            const up = String(fileName || '').toUpperCase();
+            if (/^EST[_-]|_EST[_.-]/.test(up)) res.add('ESTRUCTURAL');
+            if (/^ARQ[_-]|_ARQ[_.-]/.test(up)) res.add('ARQUITECTURA');
+          }
+          return Array.from(res);
+        };
+
+        const canSeeFileInTab = (fileName, tab) => {
+          const fn = String(fileName || '').trim().toLowerCase();
+          const entry = statusByName.get(fn) || { EN_PROGRESO: true, COMPARTIDO: false, PUBLICADO: false, owner: '', teams: [] };
+          if (tab === 'COMPARTIDO' && !entry.COMPARTIDO) return false;
+          if (tab === 'PUBLICADO' && !entry.PUBLICADO) return false;
+          if (isSpecialAdmin) return true;
+          if (userBimGroups.length > 0) {
+            if (tab === 'EN_PROGRESO' && userBimGroups.some(g => getRule('task', g).canViewProgreso)) return true;
+            if (tab === 'COMPARTIDO' && userBimGroups.some(g => getRule('task', g).canViewCompartido)) return true;
+            if (tab === 'PUBLICADO' && userBimGroups.some(g => getRule('task', g).canViewPublicado)) return true;
+          }
+          if (entry.owner && entry.owner === email) return true;
+          if (tab === 'EN_PROGRESO') {
+            if (!perms.canViewProgreso) return false;
+            const ft = detectFileTeams(fileName, entry);
+            return ft.length > 0 && userTaskTeams.some(t => ft.includes(t));
+          }
+          if (tab === 'COMPARTIDO') return perms.canViewCompartido;
+          if (tab === 'PUBLICADO') return perms.canViewPublicado;
+          return false;
+        };
+
+        const urlStatus = String(qs.get('status') || '').toUpperCase();
+        let activeTab = (urlStatus === 'PUBLICADO' && perms.canViewPublicado) ? 'PUBLICADO'
+          : (urlStatus === 'COMPARTIDO' && perms.canViewCompartido) ? 'COMPARTIDO'
+          : perms.canViewProgreso ? 'EN_PROGRESO'
+          : perms.canViewCompartido ? 'COMPARTIDO'
+          : 'PUBLICADO';
+
+        const applyFilter = () => {
+          const items = Array.from(document.querySelectorAll('button, li, div')).filter(el => {
+            if (el.closest('#nora-dwg-status-tabs')) return false;
+            const txt = (el.textContent || '').trim();
+            if (!/\.(dwg|dxf)/i.test(txt) || txt.length > 240) return false;
+            return !Array.from(el.children).some(ch => /\.(dwg|dxf)/i.test((ch.textContent || '').trim()));
+          });
+          items.forEach(el => {
+            const raw = (el.getAttribute('title') || el.textContent || '').trim();
+            const lower = raw.toLowerCase();
+            let matchedName = '';
+            for (const k of statusByName.keys()) {
+              if (lower.includes(k)) { matchedName = k; break; }
+            }
+            if (!matchedName) {
+              const m = raw.match(/([^\/\r\n]+?\.(?:dwg|dxf))/i);
+              if (m) matchedName = m[1].trim().toLowerCase();
+            }
+            if (!matchedName) return;
+            const show = canSeeFileInTab(matchedName, activeTab);
+            const card = el.closest('button') || el;
+            if (show) card.style.removeProperty('display');
+            else card.style.setProperty('display', 'none', 'important');
+          });
+        };
+
+        const mountTabs = () => {
+          if (document.getElementById('nora-dwg-status-tabs')) return;
+          const sidebar = document.querySelector('aside') ||
+            Array.from(document.querySelectorAll('h1,h2,h3,div,span')).find(el => /PLANOS|ARCHIVOS|DWG|DXF/i.test((el.textContent || '').trim()) && (el.textContent || '').trim().length < 24)?.closest('div[class*="w-"]');
+          if (!sidebar) return;
+
+          const bar = document.createElement('div');
+          bar.id = 'nora-dwg-status-tabs';
+          bar.style.cssText = 'display:flex;align-items:center;justify-content:space-around;gap:4px;padding:6px 8px;border-top:1px solid rgba(148,163,184,0.3);background:rgba(15,23,42,0.95);position:sticky;bottom:0;z-index:20;';
+          const defs = [
+            { id: 'EN_PROGRESO', label: 'En Progreso', show: perms.canViewProgreso, color: '#f59e0b' },
+            { id: 'COMPARTIDO', label: 'Compartido', show: perms.canViewCompartido, color: '#3b82f6' },
+            { id: 'PUBLICADO', label: 'Publicado', show: perms.canViewPublicado, color: '#10b981' }
+          ];
+          const renderBar = () => {
+            bar.innerHTML = defs.filter(d => d.show).map(d => {
+              const act = activeTab === d.id;
+              return `<button type="button" data-st="${d.id}" style="flex:1;padding:5px 4px;border-radius:8px;font-size:10px;font-weight:800;cursor:pointer;border:1px solid ${act ? d.color : 'transparent'};background:${act ? d.color + '26' : 'transparent'};color:${act ? d.color : '#94a3b8'};">${d.label}</button>`;
+            }).join('');
+            bar.querySelectorAll('button').forEach(btn => {
+              btn.addEventListener('click', () => {
+                activeTab = btn.getAttribute('data-st');
+                renderBar();
+                applyFilter();
+              });
+            });
+          };
+          renderBar();
+          sidebar.appendChild(bar);
+          applyFilter();
+        };
+
+        new MutationObserver(() => { mountTabs(); applyFilter(); }).observe(document.body, { childList: true, subtree: true });
+        mountTabs();
+      })();
+    </script>
+    <!-- NORA ISO 19650 DWG/DXF STATUS TABS & VISIBILITY FILTER END -->
 </body>
 </html>
 
