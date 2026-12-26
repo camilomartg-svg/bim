@@ -7953,8 +7953,45 @@
             <div><strong>Software nativo:</strong> ${item.software || '—'}</div>
             <div><strong>Formatos:</strong> ${item.formats || '—'}</div>
             <div><strong>Georreferenciación:</strong> ${item.georef || '—'}${item.originPoint ? ' (' + item.originPoint + ')' : ''}</div>
-            <div><strong>Estado:</strong> ${item.status === 'APROBADO_PUBLICADO' ? 'APROBADO Y PUBLICADO' : item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO' : item.status === 'PENDIENTE_ADMIN_PROYECTO' ? 'PENDIENTE ADMIN. PROYECTO' : item.status === 'PENDIENTE_LIDER_ENTREGA' ? 'PENDIENTE LÍDER DE ENTREGA' : 'PENDIENTE LÍDER DE EQUIPO'}</div>
+            <div><strong>Estado:</strong> ${item.status === 'APROBADO_PUBLICADO' ? 'APROBADO Y PUBLICADO' : item.status === 'APROBADO_LIDER' ? 'APROBADO Y COMPARTIDO' : item.status === 'PENDIENTE_ADMIN_PROYECTO' ? 'PENDIENTE ADMIN. PROYECTO' : item.status === 'PENDIENTE_LIDER_ENTREGA' ? 'PENDIENTE LÍDER DE ENTREGA' : 'PENDIENTE LÍDER DE EQUIPO'}${(() => {
+              const allCond = []
+                .concat(Array.isArray(item.frozenApprovers) ? item.frozenApprovers : [])
+                .concat([item.leaderApproval, item.deliveryLeaderApproval, item.projectAdminApproval])
+                .concat(item.extraApprovals && typeof item.extraApprovals === 'object' ? Object.values(item.extraApprovals) : []);
+              return allCond.some(a => a && a.conditionsNote) ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-black text-[10px]">CON CONDICIONES</span>' : '';
+            })()}</div>
           </div>
+          ${(() => {
+            const seenCond = new Set();
+            const condList = [];
+            const pushCond = (ap, fallbackRole) => {
+              if (!ap || !ap.conditionsNote) return;
+              const k = `${String(ap.email || '').toLowerCase()}||${String(ap.conditionsNote).trim()}`;
+              if (seenCond.has(k)) return;
+              seenCond.add(k);
+              condList.push({ role: ap.roleLabel || fallbackRole || 'Aprobador', name: ap.name || ap.email || 'Usuario', email: ap.email || '', note: String(ap.conditionsNote) });
+            };
+            if (Array.isArray(item.frozenApprovers)) item.frozenApprovers.forEach(a => pushCond(a, a?.roleLabel));
+            pushCond(item.leaderApproval, 'Líder de Equipo');
+            pushCond(item.deliveryLeaderApproval, 'Líder de Entrega');
+            if (item.extraApprovals && typeof item.extraApprovals === 'object') Object.values(item.extraApprovals).forEach(a => pushCond(a, 'Equipo BIM'));
+            pushCond(item.projectAdminApproval, 'Administrador del Proyecto');
+            if (condList.length === 0) return '';
+            return `
+              <div class="rounded-xl border border-amber-300 bg-amber-50/70 p-3.5 space-y-2">
+                <h4 class="font-black uppercase text-amber-800 text-[11px] flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[15px]">warning</span>
+                  Aprobado con condiciones (${condList.length})
+                </h4>
+                <div class="space-y-2">
+                  ${condList.map(c => `
+                    <div class="p-2.5 rounded-lg bg-white border border-amber-200 text-xs">
+                      <div class="font-bold text-amber-900 mb-1">${c.name} <span class="text-[10px] font-semibold text-amber-700">(${c.role}${c.email ? ' · ' + c.email : ''})</span></div>
+                      <div class="text-slate-700 whitespace-pre-wrap leading-relaxed">${c.note}</div>
+                    </div>`).join('')}
+                </div>
+              </div>`;
+          })()}
           <div>
             <h4 class="font-bold uppercase text-slate-500 mb-1">Tipo de entrega: ${item.type === 'CAMBIO' ? 'Cambio o actualización' : (item.type || 'Primera emisión')}</h4>
             <p class="p-3 rounded-xl border border-slate-200 bg-white">${item.description}</p>
