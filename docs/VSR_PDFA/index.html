@@ -373,13 +373,22 @@
         const applyFilter = () => {
           const pdfEls = Array.from(document.querySelectorAll('div, li, button')).filter(el => {
             if (el.children.length > 4) return false;
-            const txt = (el.textContent || '').trim();
-            return /\.pdf\b/i.test(txt) && txt.length < 180 && !el.closest('#nora-pdf-status-tabs');
+            const txt = ((el.getAttribute('title') || '') + ' ' + (el.textContent || '')).trim();
+            return /\.pdf\b/i.test(txt) && txt.length < 240 && !el.closest('#nora-pdf-status-tabs');
           });
           pdfEls.forEach(el => {
-            const match = (el.textContent || '').match(/[^\s\/\\]+\.pdf/i);
-            if (!match) return;
-            const show = canSeeFileInTab(match[0], activeTab);
+            const raw = (el.getAttribute('title') || el.textContent || '').trim();
+            const lower = raw.toLowerCase();
+            let matchedName = '';
+            for (const k of statusByName.keys()) {
+              if (lower.includes(k)) { matchedName = k; break; }
+            }
+            if (!matchedName) {
+              const m = raw.match(/([^\/\r\n]+?\.pdf)/i);
+              if (m) matchedName = m[1].trim().toLowerCase();
+            }
+            if (!matchedName) return;
+            const show = canSeeFileInTab(matchedName, activeTab);
             el.style.display = show ? '' : 'none';
           });
         };
