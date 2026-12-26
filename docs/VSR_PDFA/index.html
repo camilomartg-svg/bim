@@ -391,6 +391,7 @@
             if (!matchedName) return;
             const show = canSeeFileInTab(matchedName, activeTab);
             const card = el.closest('button') || el;
+            console.log('[NORA-PDF]', activeTab, matchedName, 'show=', show, 'entry=', statusByName.get(matchedName));
             if (show) card.style.removeProperty('display');
             else card.style.setProperty('display', 'none', 'important');
           });
