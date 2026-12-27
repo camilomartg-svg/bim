@@ -373,13 +373,17 @@
           : 'PUBLICADO';
 
         const applyFilter = () => {
-          const items = Array.from(document.querySelectorAll('button, li, div')).filter(el => {
+          const items = Array.from(document.querySelectorAll('button, li, div, p, span')).filter(el => {
             if (el.closest('#nora-dwg-status-tabs')) return false;
             const txt = (el.textContent || '').trim();
             if (!/\.(dwg|dxf)/i.test(txt) || txt.length > 240) return false;
             return !Array.from(el.children).some(ch => /\.(dwg|dxf)/i.test((ch.textContent || '').trim()));
           });
           items.forEach(el => {
+            const card = el.closest('button, li');
+            if (!card) return;
+            const cardTxt = (card.textContent || '').trim();
+            if (cardTxt.length > 260) return;
             const raw = (el.getAttribute('title') || el.textContent || '').trim();
             const lower = raw.toLowerCase();
             let matchedName = '';
@@ -392,7 +396,6 @@
             }
             if (!matchedName) return;
             const show = canSeeFileInTab(matchedName, activeTab);
-            const card = el.closest('button') || el;
             if (show) card.style.removeProperty('display');
             else card.style.setProperty('display', 'none', 'important');
           });
