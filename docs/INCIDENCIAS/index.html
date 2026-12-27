@@ -6,6 +6,7 @@
     <title>Incidencias nora</title>
     <link rel="icon" type="image/png" href="https://i.postimg.cc/W3trgjZX/FAVICON-NORA-NEGRO.png" />
   <link rel="shortcut icon" type="image/png" href="https://i.postimg.cc/W3trgjZX/FAVICON-NORA-NEGRO.png" />
+  <script src="../nora-drive-store.js"></script>
   <script type="module" crossorigin src="./assets/index-CkwbgQgs.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-BHW8_ic4.css">
 </head>
@@ -45,23 +46,91 @@
             </div>`;
           grid.prepend(card);
         };
+        let _pubIssuesCache = null;
+        let _pubIssuesLoading = false;
+        const loadCloudPubIssues = async () => {
+          if (_pubIssuesLoading || _pubIssuesCache !== null) return;
+          _pubIssuesLoading = true;
+          try {
+            const qs = new URLSearchParams(window.location.search);
+            const emp = qs.get('empresa') || 'default';
+            const proj = qs.get('project') || 'default';
+            const appKey = `nora_approvals_${emp}_${proj}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+            let approvals = [];
+            if (window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function') {
+              const res = await window.NoraDriveStore.getJson(`config-${appKey}.json`, { force: true }).catch(() => null);
+              if (Array.isArray(res)) approvals = res;
+            }
+            if (approvals.length === 0) {
+              try { approvals = JSON.parse(localStorage.getItem(appKey) || '[]') || []; } catch (e) {}
+            }
+            const out = [];
+            const seen = new Set();
+            approvals.forEach(item => {
+              if (!item) return;
+              const stamps = []
+                .concat(Array.isArray(item.frozenApprovers) ? item.frozenApprovers : [])
+                .concat([item.leaderApproval, item.deliveryLeaderApproval, item.projectAdminApproval])
+                .concat(item.extraApprovals && typeof item.extraApprovals === 'object' ? Object.values(item.extraApprovals) : []);
+              stamps.forEach(st => {
+                if (!st || !st.conditionsNote) return;
+                const k = `${item.id}||${String(st.email || '').toLowerCase()}||${String(st.conditionsNote).trim()}`;
+                if (seen.has(k)) return;
+                seen.add(k);
+                const lines = String(st.conditionsNote).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                const checklist = lines.filter(l => /^☐/.test(l)).map(l => ({ text: l.replace(/^☐\s*/, ''), done: false }));
+                const cleanNotes = lines.filter(l => !/^☐/.test(l) && !/^Checklist:$/i.test(l)).join('\n');
+                out.push({
+                  id: k,
+                  type: 'INCIDENCIA DE PUBLICACIÓN',
+                  subType: 'APROBADO CON CONDICIONES',
+                  transmittalId: item.transmittalId || item.id,
+                  revision: item.revision || 'Rev. 01',
+                  purpose: item.purpose || 'Publicado',
+                  discipline: item.discipline || '—',
+                  description: item.description || '',
+                  files: (item.files || []).map(f => f.name),
+                  authorName: st.name || st.email || 'Aprobador',
+                  authorEmail: String(st.email || '').toLowerCase(),
+                  responsibleName: item.authorName || item.authorEmail || 'Solicitante',
+                  responsibleEmail: String(item.authorEmail || '').toLowerCase(),
+                  notes: cleanNotes,
+                  checklist,
+                  createdAt: st.approvedAt || item.createdAt || ''
+                });
+              });
+            });
+            _pubIssuesCache = out;
+            renderPubIssues();
+          } catch (e) {
+            _pubIssuesCache = [];
+          } finally {
+            _pubIssuesLoading = false;
+          }
+        };
+
         const renderPubIssues = () => {
-          const qs = new URLSearchParams(window.location.search);
-          const pSlug = qs.get('project') || 'general';
-          const key = `nora_pub_issues_v1_${pSlug}`;
-          let list = [];
-          try { list = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (e) {}
+          if (_pubIssuesCache === null) { loadCloudPubIssues(); return; }
+          const list = _pubIssuesCache;
           if (!Array.isArray(list) || list.length === 0) return;
           if (document.getElementById('nora-pub-issues-panel')) return;
-          const main = document.querySelector('main') || document.getElementById('root')?.firstElementChild;
-          if (!main) return;
+          const anchor = Array.from(document.querySelectorAll('div, span')).find(el =>
+            /REGISTROS ENCONTRADOS/i.test((el.textContent || '').trim()) && el.children.length <= 2
+          )?.parentElement;
+          const target = anchor || document.querySelector('main') || document.getElementById('root')?.firstElementChild;
+          if (!target) return;
+          const qs = new URLSearchParams(window.location.search);
+          const doneKey = `nora_pub_chk_v1_${qs.get('project') || 'general'}`;
+          let doneMap = {};
+          try { doneMap = JSON.parse(localStorage.getItem(doneKey) || '{}') || {}; } catch (e) {}
+
           const wrap = document.createElement('div');
           wrap.id = 'nora-pub-issues-panel';
-          wrap.style.cssText = 'margin:16px;padding:16px;border-radius:16px;border:1px solid #d8b4fe;background:rgba(250,245,255,0.95);font-family:inherit;z-index:10;position:relative;';
+          wrap.style.cssText = 'margin:12px 0;padding:14px;border-radius:16px;border:1px solid #d8b4fe;background:#faf5ff;font-family:inherit;';
           const paint = () => {
             wrap.innerHTML = `
               <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                <div style="font-size:12px;font-weight:900;text-transform:uppercase;color:#6b21a8;">Incidencias de Publicación (${list.length})</div>
+                <div style="font-size:11px;font-weight:900;text-transform:uppercase;color:#6b21a8;">Incidencias de Publicación (${list.length})</div>
                 <button type="button" onclick="this.closest('#nora-pub-issues-panel').remove()" style="border:0;background:transparent;color:#9333ea;font-weight:800;cursor:pointer;">×</button>
               </div>
               <div style="display:grid;gap:10px;">
@@ -76,21 +145,25 @@
                     ${it.notes ? `<div style="margin-top:6px;padding:8px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;white-space:pre-wrap;">${it.notes}</div>` : ''}
                     ${Array.isArray(it.checklist) && it.checklist.length > 0 ? `
                       <div style="margin-top:6px;display:grid;gap:4px;">
-                        ${it.checklist.map((c, ci) => `<label style="display:flex;align-items:center;gap:6px;color:#334155;cursor:pointer;"><input type="checkbox" ${c.done ? 'checked' : ''} data-i="${idx}" data-ci="${ci}" /> <span style="${c.done ? 'text-decoration:line-through;color:#94a3b8;' : ''}">${c.text}</span></label>`).join('')}
+                        ${it.checklist.map((c, ci) => {
+                          const ck = `${it.id}::${ci}`;
+                          const checked = Boolean(doneMap[ck]);
+                          return `<label style="display:flex;align-items:center;gap:6px;color:#334155;cursor:pointer;"><input type="checkbox" ${checked ? 'checked' : ''} data-ck="${ck.replace(/"/g, '&quot;')}" /> <span style="${checked ? 'text-decoration:line-through;color:#94a3b8;' : ''}">${c.text}</span></label>`;
+                        }).join('')}
                       </div>` : ''}
                   </div>`).join('')}
               </div>`;
             wrap.querySelectorAll('input[type="checkbox"]').forEach(cb => {
               cb.addEventListener('change', () => {
-                const i = Number(cb.dataset.i), ci = Number(cb.dataset.ci);
-                list[i].checklist[ci].done = cb.checked;
-                localStorage.setItem(key, JSON.stringify(list));
+                doneMap[cb.dataset.ck] = cb.checked;
+                localStorage.setItem(doneKey, JSON.stringify(doneMap));
                 paint();
               });
             });
           };
           paint();
-          main.prepend(wrap);
+          if (anchor) anchor.insertAdjacentElement('afterend', wrap);
+          else target.prepend(wrap);
         };
         const runPatches = () => { hideBanner(); ensureFixedDeliveryType(); renderPubIssues(); };
         new MutationObserver(runPatches).observe(document.documentElement, { childList: true, subtree: true });
