@@ -24,8 +24,30 @@
             }
           });
         };
-        new MutationObserver(hideBanner).observe(document.documentElement, { childList: true, subtree: true });
-        document.addEventListener('DOMContentLoaded', hideBanner);
+        const ensureFixedDeliveryType = () => {
+          if (document.getElementById('nora-fixed-pub-type')) return;
+          const headers = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span')).filter(el =>
+            el.textContent && el.textContent.trim().toUpperCase().startsWith('2. TIPOS DE EQUIPO DE ENTREGA')
+          );
+          if (headers.length === 0) return;
+          const section = headers[0].closest('div[class*="rounded-"]') || headers[0].parentElement?.parentElement?.parentElement;
+          if (!section) return;
+          const grid = section.querySelector('div[class*="grid"]');
+          if (!grid) return;
+          const card = document.createElement('div');
+          card.id = 'nora-fixed-pub-type';
+          card.className = 'flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-purple-200 bg-purple-50/40 dark:bg-purple-950/20';
+          card.innerHTML = `
+            <span class="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white">INCIDENCIA DE PUBLICACIÓN</span>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-purple-100 text-purple-700 border border-purple-200">ENTREGA</span>
+              <span class="text-[10px] font-bold text-slate-400" title="Tipo fijo del sistema (no se puede eliminar)">🔒 Fijo</span>
+            </div>`;
+          grid.prepend(card);
+        };
+        const runPatches = () => { hideBanner(); ensureFixedDeliveryType(); };
+        new MutationObserver(runPatches).observe(document.documentElement, { childList: true, subtree: true });
+        document.addEventListener('DOMContentLoaded', runPatches);
       })();
     </script>
   </body>
