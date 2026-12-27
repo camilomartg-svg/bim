@@ -7405,6 +7405,38 @@
           status: 'PENDIENTE_LIDER',
           leaderApproval: null
         });
+        // Si firmó con condiciones, crear automáticamente una Incidencia de Publicación
+        if (typeof conditionsNote !== 'undefined' && conditionsNote) {
+          try {
+            const pSlug = new URLSearchParams(location.search).get('project') || (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || 'general';
+            const pubIssuesKey = `nora_pub_issues_v1_${pSlug}`;
+            const existingIssues = JSON.parse(localStorage.getItem(pubIssuesKey) || '[]') || [];
+            const lines = String(conditionsNote).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            const checklist = lines.filter(l => /^☐/.test(l)).map(l => ({ text: l.replace(/^☐\s*/, ''), done: false }));
+            const cleanNotes = lines.filter(l => !/^☐/.test(l) && !/^Checklist:$/i.test(l)).join('\n');
+            existingIssues.unshift({
+              id: `pub-inc-${Date.now()}`,
+              type: 'INCIDENCIA DE PUBLICACIÓN',
+              subType: 'APROBADO CON CONDICIONES',
+              transmittalId: item.transmittalId || item.id,
+              revision: item.revision || 'Rev. 01',
+              purpose: item.purpose || 'Publicado',
+              discipline: item.discipline || '—',
+              description: item.description || '',
+              files: (item.files || []).map(f => f.name),
+              authorName: ua.name || email,
+              authorEmail: email,
+              responsibleName: item.authorName || item.authorEmail,
+              responsibleEmail: item.authorEmail || '',
+              notes: cleanNotes,
+              checklist,
+              createdAt: new Date().toISOString(),
+              status: 'ACTIVA'
+            });
+            localStorage.setItem(pubIssuesKey, JSON.stringify(existingIssues));
+          } catch (e) { console.warn('Error creando Incidencia de Publicación:', e); }
+        }
+
         await saveApprovals(list);
         window.closeFormalPublishModal();
         document.getElementById('form-formal-publish').reset();
@@ -7757,6 +7789,38 @@
             }
           }
         }
+        // Si firmó con condiciones, crear automáticamente una Incidencia de Publicación
+        if (typeof conditionsNote !== 'undefined' && conditionsNote) {
+          try {
+            const pSlug = new URLSearchParams(location.search).get('project') || (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || 'general';
+            const pubIssuesKey = `nora_pub_issues_v1_${pSlug}`;
+            const existingIssues = JSON.parse(localStorage.getItem(pubIssuesKey) || '[]') || [];
+            const lines = String(conditionsNote).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            const checklist = lines.filter(l => /^☐/.test(l)).map(l => ({ text: l.replace(/^☐\s*/, ''), done: false }));
+            const cleanNotes = lines.filter(l => !/^☐/.test(l) && !/^Checklist:$/i.test(l)).join('\n');
+            existingIssues.unshift({
+              id: `pub-inc-${Date.now()}`,
+              type: 'INCIDENCIA DE PUBLICACIÓN',
+              subType: 'APROBADO CON CONDICIONES',
+              transmittalId: item.transmittalId || item.id,
+              revision: item.revision || 'Rev. 01',
+              purpose: item.purpose || 'Publicado',
+              discipline: item.discipline || '—',
+              description: item.description || '',
+              files: (item.files || []).map(f => f.name),
+              authorName: ua.name || email,
+              authorEmail: email,
+              responsibleName: item.authorName || item.authorEmail,
+              responsibleEmail: item.authorEmail || '',
+              notes: cleanNotes,
+              checklist,
+              createdAt: new Date().toISOString(),
+              status: 'ACTIVA'
+            });
+            localStorage.setItem(pubIssuesKey, JSON.stringify(existingIssues));
+          } catch (e) { console.warn('Error creando Incidencia de Publicación:', e); }
+        }
+
         await saveApprovals(list);
         window.openApprovalsListModal();
         alert('✅ Publicación aprobada con firma digital y archivos pasados a COMPARTIDO.');
@@ -7859,7 +7923,39 @@
           if (!item) return;
           item.status = 'RECHAZADO';
           item.rejection = { name: ua.name || email, email, rejectedAt: new Date().toISOString(), comments, checklist };
-          await saveApprovals(list);
+          // Si firmó con condiciones, crear automáticamente una Incidencia de Publicación
+        if (typeof conditionsNote !== 'undefined' && conditionsNote) {
+          try {
+            const pSlug = new URLSearchParams(location.search).get('project') || (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || 'general';
+            const pubIssuesKey = `nora_pub_issues_v1_${pSlug}`;
+            const existingIssues = JSON.parse(localStorage.getItem(pubIssuesKey) || '[]') || [];
+            const lines = String(conditionsNote).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            const checklist = lines.filter(l => /^☐/.test(l)).map(l => ({ text: l.replace(/^☐\s*/, ''), done: false }));
+            const cleanNotes = lines.filter(l => !/^☐/.test(l) && !/^Checklist:$/i.test(l)).join('\n');
+            existingIssues.unshift({
+              id: `pub-inc-${Date.now()}`,
+              type: 'INCIDENCIA DE PUBLICACIÓN',
+              subType: 'APROBADO CON CONDICIONES',
+              transmittalId: item.transmittalId || item.id,
+              revision: item.revision || 'Rev. 01',
+              purpose: item.purpose || 'Publicado',
+              discipline: item.discipline || '—',
+              description: item.description || '',
+              files: (item.files || []).map(f => f.name),
+              authorName: ua.name || email,
+              authorEmail: email,
+              responsibleName: item.authorName || item.authorEmail,
+              responsibleEmail: item.authorEmail || '',
+              notes: cleanNotes,
+              checklist,
+              createdAt: new Date().toISOString(),
+              status: 'ACTIVA'
+            });
+            localStorage.setItem(pubIssuesKey, JSON.stringify(existingIssues));
+          } catch (e) { console.warn('Error creando Incidencia de Publicación:', e); }
+        }
+
+        await saveApprovals(list);
           wrap.remove();
           await window.openApprovalsListModal();
           alert('Publicación rechazada y puesta en pausa. Se notificó al solicitante.');
@@ -7871,6 +7967,38 @@
         const item = list.find(x => x.id === id);
         if (!item) return;
         item.status = 'PENDIENTE_LIDER';
+        // Si firmó con condiciones, crear automáticamente una Incidencia de Publicación
+        if (typeof conditionsNote !== 'undefined' && conditionsNote) {
+          try {
+            const pSlug = new URLSearchParams(location.search).get('project') || (typeof activeProject !== 'undefined' && activeProject && activeProject.slug) || 'general';
+            const pubIssuesKey = `nora_pub_issues_v1_${pSlug}`;
+            const existingIssues = JSON.parse(localStorage.getItem(pubIssuesKey) || '[]') || [];
+            const lines = String(conditionsNote).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            const checklist = lines.filter(l => /^☐/.test(l)).map(l => ({ text: l.replace(/^☐\s*/, ''), done: false }));
+            const cleanNotes = lines.filter(l => !/^☐/.test(l) && !/^Checklist:$/i.test(l)).join('\n');
+            existingIssues.unshift({
+              id: `pub-inc-${Date.now()}`,
+              type: 'INCIDENCIA DE PUBLICACIÓN',
+              subType: 'APROBADO CON CONDICIONES',
+              transmittalId: item.transmittalId || item.id,
+              revision: item.revision || 'Rev. 01',
+              purpose: item.purpose || 'Publicado',
+              discipline: item.discipline || '—',
+              description: item.description || '',
+              files: (item.files || []).map(f => f.name),
+              authorName: ua.name || email,
+              authorEmail: email,
+              responsibleName: item.authorName || item.authorEmail,
+              responsibleEmail: item.authorEmail || '',
+              notes: cleanNotes,
+              checklist,
+              createdAt: new Date().toISOString(),
+              status: 'ACTIVA'
+            });
+            localStorage.setItem(pubIssuesKey, JSON.stringify(existingIssues));
+          } catch (e) { console.warn('Error creando Incidencia de Publicación:', e); }
+        }
+
         await saveApprovals(list);
         await window.openApprovalsListModal();
       };

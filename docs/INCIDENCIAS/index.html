@@ -45,7 +45,54 @@
             </div>`;
           grid.prepend(card);
         };
-        const runPatches = () => { hideBanner(); ensureFixedDeliveryType(); };
+        const renderPubIssues = () => {
+          const qs = new URLSearchParams(window.location.search);
+          const pSlug = qs.get('project') || 'general';
+          const key = `nora_pub_issues_v1_${pSlug}`;
+          let list = [];
+          try { list = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (e) {}
+          if (!Array.isArray(list) || list.length === 0) return;
+          if (document.getElementById('nora-pub-issues-panel')) return;
+          const main = document.querySelector('main') || document.getElementById('root')?.firstElementChild;
+          if (!main) return;
+          const wrap = document.createElement('div');
+          wrap.id = 'nora-pub-issues-panel';
+          wrap.style.cssText = 'margin:16px;padding:16px;border-radius:16px;border:1px solid #d8b4fe;background:rgba(250,245,255,0.95);font-family:inherit;z-index:10;position:relative;';
+          const paint = () => {
+            wrap.innerHTML = `
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                <div style="font-size:12px;font-weight:900;text-transform:uppercase;color:#6b21a8;">Incidencias de Publicación (${list.length})</div>
+                <button type="button" onclick="this.closest('#nora-pub-issues-panel').remove()" style="border:0;background:transparent;color:#9333ea;font-weight:800;cursor:pointer;">×</button>
+              </div>
+              <div style="display:grid;gap:10px;">
+                ${list.map((it, idx) => `
+                  <div style="padding:12px;border-radius:12px;background:#fff;border:1px solid #e9d5ff;font-size:12px;">
+                    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                      <strong style="color:#0f172a;">${it.subType} — ${it.transmittalId} (${it.revision})</strong>
+                      <span style="padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;background:#f3e8ff;color:#7e22ce;">${it.type}</span>
+                    </div>
+                    <div style="color:#475569;margin-bottom:4px;"><b>Autor (Aprobador):</b> ${it.authorName} (${it.authorEmail}) · <b>Responsable (Solicitante):</b> ${it.responsibleName} (${it.responsibleEmail})</div>
+                    <div style="color:#475569;margin-bottom:4px;"><b>Publicación:</b> ${it.purpose} · ${it.discipline} · ${(it.files || []).join(', ')}</div>
+                    ${it.notes ? `<div style="margin-top:6px;padding:8px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;white-space:pre-wrap;">${it.notes}</div>` : ''}
+                    ${Array.isArray(it.checklist) && it.checklist.length > 0 ? `
+                      <div style="margin-top:6px;display:grid;gap:4px;">
+                        ${it.checklist.map((c, ci) => `<label style="display:flex;align-items:center;gap:6px;color:#334155;cursor:pointer;"><input type="checkbox" ${c.done ? 'checked' : ''} data-i="${idx}" data-ci="${ci}" /> <span style="${c.done ? 'text-decoration:line-through;color:#94a3b8;' : ''}">${c.text}</span></label>`).join('')}
+                      </div>` : ''}
+                  </div>`).join('')}
+              </div>`;
+            wrap.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+              cb.addEventListener('change', () => {
+                const i = Number(cb.dataset.i), ci = Number(cb.dataset.ci);
+                list[i].checklist[ci].done = cb.checked;
+                localStorage.setItem(key, JSON.stringify(list));
+                paint();
+              });
+            });
+          };
+          paint();
+          main.prepend(wrap);
+        };
+        const runPatches = () => { hideBanner(); ensureFixedDeliveryType(); renderPubIssues(); };
         new MutationObserver(runPatches).observe(document.documentElement, { childList: true, subtree: true });
         document.addEventListener('DOMContentLoaded', runPatches);
       })();
