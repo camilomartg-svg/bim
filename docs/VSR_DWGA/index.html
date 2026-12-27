@@ -403,8 +403,9 @@
 
         const mountTabs = () => {
           if (document.getElementById('nora-dwg-status-tabs')) return;
-          const sidebar = document.querySelector('aside') ||
-            Array.from(document.querySelectorAll('h1,h2,h3,div,span')).find(el => /PLANOS|ARCHIVOS|DWG|DXF/i.test((el.textContent || '').trim()) && (el.textContent || '').trim().length < 24)?.closest('div[class*="w-"]');
+          const galHeader = Array.from(document.querySelectorAll('h1,h2,h3,div,span')).find(el => /^GALER[IÍ]A$/i.test((el.textContent || '').trim()));
+          const sidebar = (galHeader && (galHeader.closest('aside') || galHeader.closest('div[class*="w-"]') || galHeader.parentElement?.parentElement)) ||
+            Array.from(document.querySelectorAll('aside')).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0];
           if (!sidebar) return;
 
           const bar = document.createElement('div');
