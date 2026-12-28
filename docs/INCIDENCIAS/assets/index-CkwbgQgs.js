@@ -3977,7 +3977,32 @@ async function _syncPubCondIssues(r,n,p,g){
         const safeItemId=String(item.id||"").replace(/[^a-zA-Z0-9_-]/g,"_");
         const safeEmail=apEmail.replace(/[^a-zA-Z0-9]/g,"_");
         const pubId="pub_cond_"+safeItemId+"_"+safeEmail;
-        if(existingIds.has(pubId))return;
+        const _revMap=new Map();
+        const _addRev=(em,nm)=>{const _e=String(em||"").toLowerCase().trim();if(!_e||_e===apEmail||_e===String(item.authorEmail||"").toLowerCase().trim())return;if(!_revMap.has(_e))_revMap.set(_e,nm||_e);};
+        stamps.forEach(s2=>{if(s2&&s2.email)_addRev(s2.email,s2.name||s2.email);});
+        try{
+          const _sKey=item.purpose==="Publicado"?"PUBLICADO":"COMPARTIDO";
+          for(let _i=0;_i<localStorage.length;_i++){
+            const _k=localStorage.key(_i);
+            if(_k&&_k.startsWith("nora_approvers_config_v1_")&&_k.endsWith("_"+n)){
+              const _p=JSON.parse(localStorage.getItem(_k)||"null");
+              if(_p&&Array.isArray(_p[_sKey]))_p[_sKey].forEach(em=>_addRev(em,em));
+            }
+          }
+        }catch{}
+        const _revEmails=Array.from(_revMap.keys());
+        const _revNames=Array.from(_revMap.values());
+        if(existingIds.has(pubId)){
+          const _ex=p.find(x=>x&&x.id===pubId)||g.get(pubId);
+          if(_ex&&_revEmails.length>0){
+            const _curE=new Set((_ex.reviewerEmails||[]).map(x=>String(x||"").toLowerCase().trim()));
+            const _curN=new Set(_ex.reviewers||[]);
+            let _chg=!1;
+            _revEmails.forEach((em,idx)=>{if(!_curE.has(em)){_curE.add(em);_curN.add(_revNames[idx]||em);_chg=!0;}});
+            if(_chg){_ex.reviewerEmails=Array.from(_curE);_ex.reviewers=Array.from(_curN);}
+          }
+          return;
+        }
         existingIds.add(pubId);
         const lines=String(st.conditionsNote).split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
         const checklist=lines.filter(l=>/^☐/.test(l)).map(l=>({text:l.replace(/^☐\s*/,""),done:!1}));
@@ -4013,8 +4038,8 @@ async function _syncPubCondIssues(r,n,p,g){
           dueDate:dueIso,
           attachments:[],
           comments:[],
-          reviewers:[],
-          reviewerEmails:[],
+          reviewers:_revNames,
+          reviewerEmails:_revEmails,
           locations:{units:item.unit?[item.unit]:[],levels:[],spaces:[]},
           publicationData:{
             approvalItemId:item.id,
