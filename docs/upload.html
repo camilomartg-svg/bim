@@ -7694,7 +7694,13 @@
                   <a href="${linkUrl}" target="_blank" class="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700 hover:underline">Ver incidencia cerrada (${ci.code || ciId}) →</a>
                 </div>`;
               }
-              return `<div class="text-[11px] text-amber-800 bg-amber-100/70 border border-amber-200 rounded-lg px-2.5 py-1.5 whitespace-pre-wrap"><strong>Condición (${a.name}):</strong> ${_renderCondNoteWithChecks(a.conditionsNote, ci, false)}</div>`;
+              return `<div class="text-[11px] text-amber-800 bg-amber-100/70 border border-amber-200 rounded-lg px-2.5 py-1.5 space-y-1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <strong>Condición (${a.name})</strong>
+                  <a href="${linkUrl}" target="_blank" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-200/80 hover:bg-amber-300/80 text-amber-900 text-[10px] font-bold whitespace-nowrap">Ver incidencia (${(ci && ci.code) || (item.transmittalId || 'PUB') + '-COND'}) →</a>
+                </div>
+                <div class="whitespace-pre-wrap leading-relaxed">${_renderCondNoteWithChecks(a.conditionsNote, ci, false)}</div>
+              </div>`;
             }).join('');
           const rejHtml = (isRejected && item.rejection) ? `
             <div class="p-2.5 rounded-lg bg-rose-100/70 border border-rose-200 text-rose-900 space-y-1.5 text-[11px]">
