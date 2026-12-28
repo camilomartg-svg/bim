@@ -41,61 +41,98 @@
     return map;
   };
 
+  const getActiveTabState = () => {
+    try {
+      const btns = Array.from(document.querySelectorAll('button'));
+      for (const b of btns) {
+        const t = (b.textContent || '').trim().toUpperCase();
+        if (t !== 'PUBLICADO' && t !== 'COMPARTIDO' && t !== 'EN PROGRESO') continue;
+        const cls = String(b.className || '');
+        const st = String(b.getAttribute('style') || '');
+        if (/active|selected|emerald|sky|blue-600|amber-500/i.test(cls) || /border-color|background:\s*(rgb|#)/i.test(st)) {
+          if (t === 'PUBLICADO') return 'PUBLICADO';
+          if (t === 'COMPARTIDO') return 'COMPARTIDO';
+          if (t === 'EN PROGRESO') return 'EN_PROGRESO';
+        }
+      }
+    } catch (e) {}
+    return '';
+  };
+
   const getOpenConditionsForFile = (fileName, approvals) => {
     if (!fileName || !Array.isArray(approvals) || approvals.length === 0) return [];
+    const activeTab = getActiveTabState();
+    if (activeTab === 'EN_PROGRESO') return [];
+
     const fnLower = String(fileName).toLowerCase().trim();
     const fnBase = baseName(fnLower);
     const fnIsModel = isModelExt(fnLower);
     const issuesMap = loadIssuesMap();
-    const out = [];
-    const seen = new Set();
 
-    approvals.forEach(item => {
-      if (!item || !Array.isArray(item.files)) return;
-      const matches = item.files.some(f => {
+    const fileMatches = (item) => {
+      if (!item || !Array.isArray(item.files)) return false;
+      return item.files.some(f => {
         const fName = String((f && f.name) || f || '').toLowerCase().trim();
         if (!fName) return false;
         if (fName === fnLower) return true;
         if (fnIsModel && isModelExt(fName) && baseName(fName) === fnBase) return true;
         return false;
       });
-      if (!matches) return;
+    };
 
-      const stamps = []
-        .concat(Array.isArray(item.frozenApprovers) ? item.frozenApprovers : [])
-        .concat([
-          item.leaderApproval ? { roleLabel: 'Líder de Equipo', ...item.leaderApproval } : null,
-          item.deliveryLeaderApproval ? { roleLabel: 'Líder de Entrega', ...item.deliveryLeaderApproval } : null,
-          item.projectAdminApproval ? { roleLabel: 'Administrador del Proyecto', ...item.projectAdminApproval } : null
-        ])
-        .concat(item.extraApprovals && typeof item.extraApprovals === 'object'
-          ? Object.values(item.extraApprovals).map(a => (a ? { roleLabel: a.roleLabel || 'Equipo BIM', ...a } : null))
-          : []);
+    const sorted = [...approvals]
+      .filter(fileMatches)
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
-      stamps.forEach(st => {
-        if (!st || !st.conditionsNote) return;
-        const apEmail = String(st.email || '').toLowerCase().trim();
-        const k = `${item.id}||${apEmail}`;
-        if (seen.has(k)) return;
-        seen.add(k);
+    let targetItem = null;
+    if (activeTab === 'PUBLICADO') {
+      targetItem = sorted.find(it => it.status === 'APROBADO_PUBLICADO') || null;
+    } else if (activeTab === 'COMPARTIDO') {
+      targetItem = sorted.find(it => it.status === 'APROBADO_LIDER') || null;
+    } else {
+      targetItem = sorted.find(it => it.status === 'APROBADO_PUBLICADO')
+        || sorted.find(it => it.status === 'APROBADO_LIDER')
+        || null;
+    }
+    if (!targetItem) return [];
 
-        const safeItemId = String(item.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
-        const safeEmail = apEmail.replace(/[^a-zA-Z0-9]/g, '_');
-        const issueId = `pub_cond_${safeItemId}_${safeEmail}`;
-        const linked = issuesMap[issueId] || null;
-        const isResolved = Boolean(linked && String(linked.status || '').toUpperCase() === 'RESUELTA');
-        if (isResolved) return;
+    const out = [];
+    const seen = new Set();
+    const item = targetItem;
+    const stamps = []
+      .concat(Array.isArray(item.frozenApprovers) ? item.frozenApprovers : [])
+      .concat([
+        item.leaderApproval ? { roleLabel: 'Líder de Equipo', ...item.leaderApproval } : null,
+        item.deliveryLeaderApproval ? { roleLabel: 'Líder de Entrega', ...item.deliveryLeaderApproval } : null,
+        item.projectAdminApproval ? { roleLabel: 'Administrador del Proyecto', ...item.projectAdminApproval } : null
+      ])
+      .concat(item.extraApprovals && typeof item.extraApprovals === 'object'
+        ? Object.values(item.extraApprovals).map(a => (a ? { roleLabel: a.roleLabel || 'Equipo BIM', ...a } : null))
+        : []);
 
-        out.push({
-          transmittalId: item.transmittalId || item.id,
-          revision: item.revision || 'Rev. 01',
-          purpose: item.purpose || 'Publicado',
-          approverName: st.name || apEmail || 'Aprobador',
-          roleLabel: st.roleLabel || 'Aprobador',
-          note: String(st.conditionsNote),
-          issueId,
-          issueCode: (linked && linked.code) || `${item.transmittalId || 'PUB'}-COND`
-        });
+    stamps.forEach(st => {
+      if (!st || !st.conditionsNote) return;
+      const apEmail = String(st.email || '').toLowerCase().trim();
+      const k = `${item.id}||${apEmail}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+
+      const safeItemId = String(item.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeEmail = apEmail.replace(/[^a-zA-Z0-9]/g, '_');
+      const issueId = `pub_cond_${safeItemId}_${safeEmail}`;
+      const linked = issuesMap[issueId] || null;
+      const isResolved = Boolean(linked && String(linked.status || '').toUpperCase() === 'RESUELTA');
+      if (isResolved) return;
+
+      out.push({
+        transmittalId: item.transmittalId || item.id,
+        revision: item.revision || 'Rev. 01',
+        purpose: item.purpose || 'Publicado',
+        approverName: st.name || apEmail || 'Aprobador',
+        roleLabel: st.roleLabel || 'Aprobador',
+        note: String(st.conditionsNote),
+        issueId,
+        issueCode: (linked && linked.code) || `${item.transmittalId || 'PUB'}-COND`
       });
     });
 
