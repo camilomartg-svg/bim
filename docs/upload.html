@@ -8481,6 +8481,8 @@
                 if (extraMap[em]) return extraMap[em];
                 return null;
               };
+              const _curUa = JSON.parse(sessionStorage.getItem('userAccount') || localStorage.getItem('userAccount') || 'null') || {};
+              const _curEmail = String(_curUa.username || _curUa.email || '').toLowerCase().trim();
               return activeConfigured.map((em, idx) => {
                 const roleLabel = getRoleLabel(em);
                 const bm = bimMap.get(em);
@@ -8489,12 +8491,22 @@
                 const isBim = roleLabel.startsWith('BIM ');
                 const titleCls = isBim ? 'text-cyan-700' : 'text-slate-500';
                 const pendCls = isBim ? 'text-cyan-800 border-cyan-200 bg-cyan-50/40' : 'text-amber-700 border-amber-200 bg-amber-50/40';
+                const prevAllSigned = activeConfigured.slice(0, idx).every(pe => Boolean(findApproval(pe)));
+                const canSignHere = !ap && item.status !== 'RECHAZADO' && _curEmail === em && prevAllSigned;
                 return `
                   <div>
                     <h4 class="font-bold uppercase ${titleCls} mb-2">${idx + 1}. Aprobación ${roleLabel}</h4>
                     ${ap
                       ? renderSignatureCard(ap.name || displayName, ap.email || em, ap.signatureUrl || leaderSigUrl, ap.signatureUid || leaderSigUid, 'Firmado el ' + new Date(ap.approvedAt).toLocaleString('es-CO'))
-                      : `<p class="${pendCls} italic p-3 rounded-xl border">Pendiente de aprobación y firma digital de <b>${displayName}</b> (${em}).</p>`}
+                      : `<div class="${pendCls} p-3 rounded-xl border space-y-2.5">
+                          <p class="italic">Pendiente de aprobación y firma digital de <b>${displayName}</b> (${em}).</p>
+                          ${canSignHere ? `
+                            <div class="no-print flex flex-wrap items-center gap-1.5 pt-1">
+                              <button type="button" onclick="window.approveFormalPublish('${item.id}').then(() => window.openApprovalDoc('${item.id}'))" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">Aprobar y Firmar</button>
+                              <button type="button" onclick="window.openConditionalApproveModal('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer">Aprobado con condiciones</button>
+                              <button type="button" onclick="window.openRejectModal('${item.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer">Rechazado</button>
+                            </div>` : ''}
+                        </div>`}
                   </div>`;
               }).join('');
             })()}
