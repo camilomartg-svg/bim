@@ -7717,6 +7717,7 @@
           <div class="p-4 rounded-xl border ${isRejected ? 'border-rose-300 bg-rose-50/40' : isFinalApproved ? 'border-emerald-200 bg-emerald-50/40' : 'border-amber-200 bg-amber-50/40'} space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
+                <span class="mr-1.5 px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-bold">${item.transmittalId || item.id}</span>
                 <span class="font-bold text-slate-900">${item.authorName}</span>
                 <span class="text-slate-500 ml-1">(${new Date(item.createdAt).toLocaleString('es-CO')})</span>
                 <span class="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">${item.purpose || 'Compartido'}</span>
