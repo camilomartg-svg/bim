@@ -7639,6 +7639,25 @@
           const safeEmail = String(email || '').toLowerCase().trim().replace(/[^a-zA-Z0-9]/g, '_');
           return `pub_cond_${safeItemId}_${safeEmail}`;
         };
+        const _renderCondNoteWithChecks = (note, linkedIssue, isResolved) => {
+          const chkList = (linkedIssue && linkedIssue.publicationData && Array.isArray(linkedIssue.publicationData.checklist))
+            ? linkedIssue.publicationData.checklist
+            : null;
+          let idx = 0;
+          return String(note || '').split(/\r?\n/).map(line => {
+            if (/^\s*☐/.test(line)) {
+              const itemText = line.replace(/^\s*☐\s*/, '').trim();
+              const matched = chkList ? (chkList.find(c => String(c.text || '').trim().toLowerCase() === itemText.toLowerCase()) || chkList[idx]) : null;
+              idx++;
+              const isDone = Boolean(isResolved || (matched && matched.done));
+              if (isDone) {
+                return `<span class="inline-flex items-center gap-1.5 text-emerald-700 font-semibold"><span class="text-emerald-600 font-black">☑</span>${itemText}</span>`;
+              }
+              return `☐ ${itemText}`;
+            }
+            return line;
+          }).join('\n');
+        };
         const _actaIssuesMap = _loadActaIssuesMap();
 
         container.innerHTML = list.map(item => {
@@ -7671,10 +7690,11 @@
                     <span class="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-black uppercase">APROBADO</span>
                   </div>
                   <div class="text-[10.5px] text-emerald-800">Los requerimientos han sido atendidos a satisfacción de las partes.</div>
+                  <div class="text-slate-700 whitespace-pre-wrap leading-relaxed text-[10.5px]">${_renderCondNoteWithChecks(a.conditionsNote, ci, true)}</div>
                   <a href="${linkUrl}" target="_blank" class="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700 hover:underline">Ver incidencia cerrada (${ci.code || ciId}) →</a>
                 </div>`;
               }
-              return `<div class="text-[11px] text-amber-800 bg-amber-100/70 border border-amber-200 rounded-lg px-2.5 py-1.5 whitespace-pre-wrap"><strong>Condición (${a.name}):</strong> ${a.conditionsNote}</div>`;
+              return `<div class="text-[11px] text-amber-800 bg-amber-100/70 border border-amber-200 rounded-lg px-2.5 py-1.5 whitespace-pre-wrap"><strong>Condición (${a.name}):</strong> ${_renderCondNoteWithChecks(a.conditionsNote, ci, false)}</div>`;
             }).join('');
           const rejHtml = (isRejected && item.rejection) ? `
             <div class="p-2.5 rounded-lg bg-rose-100/70 border border-rose-200 text-rose-900 space-y-1.5 text-[11px]">
@@ -8186,6 +8206,26 @@
         })();
         const _allCondResolved = _docCondList.length > 0 && _docCondList.every(c => c.resolved);
 
+        const _formatDocCondNote = (c) => {
+          const linked = _docIssuesMap[c.issueId] || null;
+          const chkList = (linked && linked.publicationData && Array.isArray(linked.publicationData.checklist))
+            ? linked.publicationData.checklist
+            : null;
+          let idx = 0;
+          return String(c.note || '').split(/\r?\n/).map(line => {
+            if (/^\s*☐/.test(line)) {
+              const itemText = line.replace(/^\s*☐\s*/, '').trim();
+              const matched = chkList ? (chkList.find(x => String(x.text || '').trim().toLowerCase() === itemText.toLowerCase()) || chkList[idx]) : null;
+              idx++;
+              const isDone = Boolean(c.resolved || (matched && matched.done));
+              if (isDone) {
+                return `<span class="inline-flex items-center gap-1.5 text-emerald-700 font-semibold"><span class="text-emerald-600 font-black">☑</span>${itemText}</span>`;
+              }
+              return `☐ ${itemText}`;
+            }
+            return line;
+          }).join('\n');
+        };
         const body = document.getElementById('approval-doc-body');
         body.innerHTML = `
           <div class="border-b-2 border-slate-900 pb-3 flex justify-between items-end">
@@ -8237,7 +8277,7 @@
                           <div class="font-bold text-emerald-900">${c.name} <span class="text-[10px] font-semibold text-emerald-700">(${c.role}${c.email ? ' · ' + c.email : ''})</span></div>
                           <a href="${c.issueLink}" target="_blank" class="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-bold">Ver incidencia cerrada (${c.issueCode}) →</a>
                         </div>
-                        <div class="text-slate-600 whitespace-pre-wrap leading-relaxed text-[11px]">${c.note}</div>
+                        <div class="text-slate-600 whitespace-pre-wrap leading-relaxed text-[11px]">${_formatDocCondNote(c)}</div>
                       </div>`).join('')}
                   </div>
                 </div>`;
@@ -8258,7 +8298,7 @@
                           : `<a href="${c.issueLink}" target="_blank" class="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-bold">Ver incidencia (${c.issueCode}) →</a>`}
                       </div>
                       ${c.resolved ? '<div class="text-[10.5px] font-semibold text-emerald-800">Requerimientos atendidos a satisfacción de las partes.</div>' : ''}
-                      <div class="text-slate-700 whitespace-pre-wrap leading-relaxed">${c.note}</div>
+                      <div class="text-slate-700 whitespace-pre-wrap leading-relaxed">${_formatDocCondNote(c)}</div>
                     </div>`).join('')}
                 </div>
               </div>`;
