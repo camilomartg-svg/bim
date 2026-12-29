@@ -371,6 +371,74 @@
           : perms.canViewCompartido ? 'COMPARTIDO'
           : 'PUBLICADO';
 
+        // Load approvals to resolve the exact fileId for COMPARTIDO / PUBLICADO versions
+        let approvalsForVersion = [];
+        try {
+          const appKey = (`nora_approvals_${emp}_${proj}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+          if (window.NoraDriveStore && typeof window.NoraDriveStore.getJson === 'function') {
+            const res = await window.NoraDriveStore.getJson(`config-${appKey}.json`).catch(() => null);
+            if (Array.isArray(res)) approvalsForVersion = res;
+          }
+          if (approvalsForVersion.length === 0) {
+            approvalsForVersion = JSON.parse(localStorage.getItem(appKey) || '[]') || [];
+          }
+        } catch (e) {}
+
+        const getStateFileId = (fileName, tab) => {
+          const fn = String(fileName || '').trim().toLowerCase();
+          if (!fn || tab === 'EN_PROGRESO' || !Array.isArray(approvalsForVersion)) return '';
+          const wantStatus = tab === 'PUBLICADO' ? 'APROBADO_PUBLICADO' : 'APROBADO_LIDER';
+          const sorted = [...approvalsForVersion]
+            .filter(it => it && it.status === wantStatus && Array.isArray(it.files))
+            .sort((a, b) => new Date(b.frozenAt || b.createdAt || 0).getTime() - new Date(a.frozenAt || a.createdAt || 0).getTime());
+          for (const it of sorted) {
+            const f = it.files.find(x => x && String(x.name || '').trim().toLowerCase() === fn && x.fileId);
+            if (f && f.fileId) return String(f.fileId).trim();
+          }
+          return '';
+        };
+
+        const navigateToVersion = (fileName, tab) => {
+          const targetId = getStateFileId(fileName, tab);
+          const u = new URL(window.location.href);
+          const curId = (u.searchParams.get('fileId') || '').trim();
+          const curStatus = (u.searchParams.get('status') || '').toUpperCase().trim();
+          if (tab === 'EN_PROGRESO') {
+            if (!curId && curStatus === 'EN_PROGRESO') return;
+            u.searchParams.set('status', 'EN_PROGRESO');
+            u.searchParams.set('file', fileName);
+            u.searchParams.delete('fileId');
+            u.searchParams.set('autoload', '1');
+            window.location.href = u.toString();
+            return;
+          }
+          if (targetId && (curId !== targetId || curStatus !== tab)) {
+            u.searchParams.set('status', tab);
+            u.searchParams.set('file', fileName);
+            u.searchParams.set('fileId', targetId);
+            u.searchParams.set('autoload', '1');
+            window.location.href = u.toString();
+          }
+        };
+
+        document.addEventListener('click', (ev) => {
+          if (activeTab === 'EN_PROGRESO') return;
+          const card = ev.target && ev.target.closest && ev.target.closest('button, li');
+          if (!card || card.closest('#nora-pdf-status-tabs')) return;
+          const txt = (card.textContent || '').trim();
+          const m = txt.match(/([^\/\r\n]+?\.pdf)/i);
+          if (!m) return;
+          const fn = m[1].trim();
+          const targetId = getStateFileId(fn, activeTab);
+          if (!targetId) return;
+          const curId = (new URLSearchParams(window.location.search).get('fileId') || '').trim();
+          if (curId !== targetId) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            navigateToVersion(fn, activeTab);
+          }
+        }, true);
+
         const applyFilter = () => {
           const items = Array.from(document.querySelectorAll('button, li, div, p, span')).filter(el => {
             if (el.closest('#nora-pdf-status-tabs')) return false;
@@ -425,6 +493,8 @@
                 activeTab = btn.getAttribute('data-st');
                 renderBar();
                 applyFilter();
+                const curFile = (new URLSearchParams(window.location.search).get('file') || '').trim();
+                if (curFile) navigateToVersion(curFile, activeTab);
               });
             });
           };
